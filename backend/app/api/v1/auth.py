@@ -48,7 +48,7 @@ from app.models.entities import (
     ConversationSession,
     McpServer,
 )
-from app.services.email_service import send_password_reset_email
+from app.services.email_service import send_password_reset_email, send_verification_email
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -139,6 +139,20 @@ class ForgotPasswordResponse(BaseModel):
     """Response after requesting a password reset."""
 
     message: str
+
+
+class RegisterResponse(BaseModel):
+    """Response returned after local registration when email verification is required."""
+
+    verification_required: bool = True
+    email: str
+    message: str
+
+
+class VerifyEmailRequest(BaseModel):
+    """Payload to verify a newly registered user's email address."""
+
+    token: str = Field(..., min_length=8)
 
 
 class ResetPasswordRequest(BaseModel):
@@ -240,43 +254,37 @@ def _backfill_legacy_records(db: Session, workspace_id: str, user_id: str) -> No
 
 
 @router.get("/bootstrap-status", response_model=BootstrapStatusResponse)
-def get_bootstrap_status(db: Annotated[Session, Depends(get_db)]) -> BootstrapStatusResponse:
-    """Reports whether the instance has any registered users yet (self-hosted setup check).
-
-    Args:
-        db (Session): Database session dependency.
+def get_bootstrap_status() -> BootstrapStatusResponse:
+    """Reports instance authentication and public signup policy flags.
 
     Returns:
         BootstrapStatusResponse: Bootstrap and signup policy flags.
     """
     settings = get_settings()
-    has_user = db.query(User.id).first() is not None
     return BootstrapStatusResponse(
-        needs_setup=not has_user,
+        needs_setup=False,
         deployment_mode=settings.deployment_mode,
         auth_mode=settings.auth_mode,
         allow_public_signup=settings.allow_public_signup,
     )
 
 
-@router.post("/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/minute")
 def register(
     payload: RegisterRequest,
     request: Request,
-    response: Response,
     db: Annotated[Session, Depends(get_db)],
-) -> AuthTokenResponse:
-    """Registers a new user, provisions a personal workspace, and issues initial tokens.
+) -> RegisterResponse:
+    """Registers a new local user, provisions a personal workspace, and sends a verification email.
 
     Args:
         payload (RegisterRequest): Registration credentials and optional invitation token.
         request (Request): Incoming HTTP request.
-        response (Response): HTTP response for setting the HttpOnly refresh cookie.
         db (Session): Database session dependency.
 
     Returns:
-        AuthTokenResponse: Access token, user profile, and workspace list.
+        RegisterResponse: Confirmation that the account was created and verification email sent.
     """
     ip = _client_ip(request)
     settings = get_settings()
@@ -284,7 +292,6 @@ def register(
         raise DomainError("Local registration is disabled in OIDC-only mode.", status_code=403)
 
     email = _normalize_email(payload.email)
-    is_first_user = db.query(User.id).first() is None
 
     invitation: WorkspaceInvitation | None = None
     if payload.invitation_token:
@@ -305,7 +312,7 @@ def register(
             <= now
         ):
             raise DomainError("Invalid or expired workspace invitation.", status_code=400)
-    elif not is_first_user and not settings.allow_public_signup:
+    elif not settings.allow_public_signup:
         raise DomainError(
             "Public registration is disabled. Please request a workspace invitation.",
             error_code="SIGNUP_DISABLED",
@@ -319,9 +326,9 @@ def register(
         email=email,
         full_name=payload.full_name.strip() if payload.full_name else None,
         password_hash=hash_password(payload.password),
-        is_superadmin=is_first_user,
+        email_verified=False,
+        is_superadmin=False,
         auth_provider="local",
-        last_login_at=datetime.now(UTC),
     )
     db.add(user)
     db.flush()
@@ -329,12 +336,10 @@ def register(
     ws_name = (
         payload.workspace_name.strip()
         if payload.workspace_name and payload.workspace_name.strip()
-        else ("Default Workspace" if is_first_user else "Personal Workspace")
+        else "Personal Workspace"
     )
     requested_tier = (payload.plan_tier or "").strip().lower()
-    if is_first_user:
-        resolved_tier = "self_hosted"
-    elif requested_tier in {"personal", "team", "enterprise", "self_hosted"}:
+    if requested_tier in {"personal", "team", "enterprise", "self_hosted"}:
         resolved_tier = requested_tier
     elif payload.workspace_name and payload.workspace_name.strip():
         resolved_tier = "team"
@@ -368,16 +373,14 @@ def register(
         )
         invitation.accepted_at = datetime.now(UTC)
 
-    if is_first_user:
-        # [Migration] Attach pre-auth orphaned local rows to the first admin workspace
-        _backfill_legacy_records(db, personal_ws.id, user.id)
-
-    raw_refresh, _ = issue_refresh_token(
-        db=db,
-        user_id=user.id,
-        ip_address=ip,
-        user_agent=request.headers.get("user-agent"),
+    raw_verify_token = f"ver_{secrets.token_urlsafe(32)}"
+    auth_cache.set_json(
+        f"email_verify:{hash_token(raw_verify_token)}",
+        {"user_id": user.id},
+        ttl_seconds=86400,
     )
+    send_verification_email(to_email=user.email, verification_token=raw_verify_token)
+
     record_audit_event(
         db=db,
         action="auth.register",
@@ -385,27 +388,15 @@ def register(
         actor_user_id=user.id,
         resource_type="user",
         resource_id=user.id,
-        metadata={"is_superadmin": is_first_user},
+        metadata={"email_verified": False},
         ip_address=ip,
     )
     db.commit()
 
-    active_ws_id = invitation.workspace_id if invitation is not None else personal_ws.id
-    access_token = create_access_token(user.id, user.token_version, workspace_id=active_ws_id)
-    _set_refresh_cookie(response, raw_refresh)
-
-    return AuthTokenResponse(
-        access_token=access_token,
-        expires_in=settings.access_token_expire_minutes * 60,
-        user=UserSummary(
-            id=user.id,
-            email=user.email,
-            full_name=user.full_name,
-            is_superadmin=user.is_superadmin,
-            auth_provider=user.auth_provider,
-        ),
-        active_workspace_id=active_ws_id,
-        workspaces=_list_user_workspaces(db, user.id),
+    return RegisterResponse(
+        verification_required=True,
+        email=user.email,
+        message="Account created. Please check your email to verify your address before signing in.",
     )
 
 
@@ -438,6 +429,12 @@ def login(
         )
     if not user.is_active:
         raise DomainError("User account is disabled.", error_code="USER_INACTIVE", status_code=403)
+    if not user.email_verified:
+        raise DomainError(
+            "Please verify your email address before signing in.",
+            error_code="EMAIL_NOT_VERIFIED",
+            status_code=403,
+        )
 
     workspaces = _list_user_workspaces(db, user.id)
     if not workspaces:
@@ -585,6 +582,101 @@ def get_me(
     )
 
 
+@router.post("/verify-email", response_model=AuthTokenResponse)
+def verify_email(
+    payload: VerifyEmailRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> AuthTokenResponse:
+    """Confirms a user's email address using a single-use token and issues an active session."""
+    cache_key = f"email_verify:{hash_token(payload.token.strip())}"
+    cached = auth_cache.get_json(cache_key)
+    if not cached or not cached.get("user_id"):
+        raise DomainError(
+            "Invalid or expired email verification link.",
+            error_code="INVALID_VERIFICATION_TOKEN",
+            status_code=400,
+        )
+
+    user = db.query(User).filter(User.id == cached["user_id"]).first()
+    if not user or not user.is_active:
+        raise DomainError("User account not found or inactive.", status_code=404)
+
+    workspaces = _list_user_workspaces(db, user.id)
+    if not workspaces:
+        raise DomainError("User has no workspace membership.", status_code=403)
+
+    active_ws_id = workspaces[0].id
+    user.email_verified = True
+    user.last_login_at = datetime.now(UTC)
+    ip = _client_ip(request)
+    raw_refresh, _ = issue_refresh_token(
+        db=db,
+        user_id=user.id,
+        ip_address=ip,
+        user_agent=request.headers.get("user-agent"),
+    )
+    record_audit_event(
+        db=db,
+        action="auth.email_verified",
+        workspace_id=active_ws_id,
+        actor_user_id=user.id,
+        resource_type="user",
+        resource_id=user.id,
+        ip_address=ip,
+    )
+    db.commit()
+    auth_cache.delete(cache_key)
+
+    settings = get_settings()
+    access_token = create_access_token(user.id, user.token_version, workspace_id=active_ws_id)
+    _set_refresh_cookie(response, raw_refresh)
+
+    return AuthTokenResponse(
+        access_token=access_token,
+        expires_in=settings.access_token_expire_minutes * 60,
+        user=UserSummary(
+            id=user.id,
+            email=user.email,
+            full_name=user.full_name,
+            is_superadmin=user.is_superadmin,
+            auth_provider=user.auth_provider,
+        ),
+        active_workspace_id=active_ws_id,
+        workspaces=workspaces,
+    )
+
+
+@router.post("/resend-verification", response_model=ForgotPasswordResponse)
+@limiter.limit("3/minute")
+def resend_verification_email(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> ForgotPasswordResponse:
+    """Re-sends the email verification link for an unverified local account."""
+    email = _normalize_email(payload.email)
+    user = (
+        db.query(User)
+        .filter(User.email == email, User.is_active == True, User.email_verified == False)  # noqa: E712
+        .first()
+    )
+    if user:
+        raw_verify_token = f"ver_{secrets.token_urlsafe(32)}"
+        auth_cache.set_json(
+            f"email_verify:{hash_token(raw_verify_token)}",
+            {"user_id": user.id},
+            ttl_seconds=86400,
+        )
+        send_verification_email(to_email=user.email, verification_token=raw_verify_token)
+
+    return ForgotPasswordResponse(
+        message="If an unverified account matches that address, a verification email has been sent.",
+    )
+
+
 @router.post("/forgot-password", response_model=ForgotPasswordResponse)
 @limiter.limit("5/minute")
 def forgot_password(
@@ -712,11 +804,11 @@ def _complete_oauth_login(
     normalized = _normalize_email(email)
     user = db.query(User).filter(User.email == normalized).first()
     if not user:
-        is_first_user = db.query(User.id).first() is None
         user = User(
             email=normalized,
             full_name=full_name,
-            is_superadmin=is_first_user,
+            email_verified=True,
+            is_superadmin=False,
             auth_provider=provider,
             external_subject=external_subject,
             last_login_at=datetime.now(UTC),
@@ -724,17 +816,20 @@ def _complete_oauth_login(
         db.add(user)
         db.flush()
         ws = Workspace(
-            name="Default Workspace" if is_first_user else "Personal Workspace",
+            name="Personal Workspace",
             slug=_slugify(normalized.split("@")[0]),
-            plan_tier="self_hosted" if is_first_user else "personal",
+            plan_tier="personal",
             owner_id=user.id,
         )
         db.add(ws)
         db.flush()
         db.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role=WorkspaceRole.OWNER.value))
-        if is_first_user:
-            _backfill_legacy_records(db, ws.id, user.id)
     else:
+        if not user.email_verified:
+            # [Security] Neutralize any unverified local password when a verified OAuth provider claims the email
+            user.email_verified = True
+            user.password_hash = None
+            user.token_version += 1
         user.last_login_at = datetime.now(UTC)
 
     raw_refresh, _ = issue_refresh_token(
@@ -882,8 +977,13 @@ async def social_oauth_callback(
         user_resp.raise_for_status()
         profile = user_resp.json()
 
-        email = profile.get("email")
-        if not email and cfg["provider"] == "github":
+        email: str | None = None
+        if cfg["provider"] == "google":
+            if profile.get("email_verified") is not True:
+                raise DomainError("Google account email address is not verified.", status_code=400)
+            email = profile.get("email")
+        elif cfg["provider"] == "github":
+            # [Security] Always query /user/emails so we only accept a verified primary address
             emails_resp = await client.get(
                 "https://api.github.com/user/emails",
                 headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
@@ -894,6 +994,8 @@ async def social_oauth_callback(
                     None,
                 )
                 email = primary.get("email") if primary else None
+        else:
+            email = profile.get("email")
 
     if not email:
         raise DomainError(
@@ -999,11 +1101,11 @@ async def oidc_callback(
 
     user = db.query(User).filter(User.email == email).first()
     if not user:
-        is_first_user = db.query(User.id).first() is None
         user = User(
             email=email,
             full_name=str(full_name) if full_name else None,
-            is_superadmin=is_first_user,
+            email_verified=True,
+            is_superadmin=False,
             auth_provider="oidc",
             external_subject=sub or None,
             last_login_at=datetime.now(UTC),
@@ -1011,15 +1113,19 @@ async def oidc_callback(
         db.add(user)
         db.flush()
         ws = Workspace(
-            name="Default Workspace" if is_first_user else "Personal Workspace",
+            name="Personal Workspace",
             slug=_slugify(email.split("@")[0]),
-            plan_tier="self_hosted" if is_first_user else "personal",
+            plan_tier="personal",
             owner_id=user.id,
         )
         db.add(ws)
         db.flush()
         db.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role=WorkspaceRole.OWNER.value))
     else:
+        if not user.email_verified:
+            user.email_verified = True
+            user.password_hash = None
+            user.token_version += 1
         user.last_login_at = datetime.now(UTC)
 
     raw_refresh, _ = issue_refresh_token(

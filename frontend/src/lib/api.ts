@@ -23,6 +23,7 @@ import {
   AuthTokenResponse,
   BootstrapStatusResponse,
   InvitationDto,
+  RegisterResponse,
   WorkspaceMemberDto,
   WorkspaceSummary,
 } from '@/types/auth';
@@ -555,7 +556,7 @@ export async function registerUser(params: {
   workspaceName?: string;
   planTier?: string;
   invitationToken?: string;
-}): Promise<AuthTokenResponse> {
+}): Promise<RegisterResponse> {
   const res = await fetch(`${API_BASE_URL}/auth/register`, {
     method: 'POST',
     credentials: 'include',
@@ -571,6 +572,31 @@ export async function registerUser(params: {
   });
   if (!res.ok) {
     throw new Error(await _parseErrorDetail(res, `Registration failed (${res.status})`));
+  }
+  return res.json();
+}
+
+export async function verifyEmail(token: string): Promise<AuthTokenResponse> {
+  const res = await fetch(`${API_BASE_URL}/auth/verify-email`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  if (!res.ok) {
+    throw new Error(await _parseErrorDetail(res, `Verification failed (${res.status})`));
+  }
+  return res.json();
+}
+
+export async function resendVerificationEmail(email: string): Promise<{ message: string }> {
+  const res = await fetch(`${API_BASE_URL}/auth/resend-verification`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    throw new Error(await _parseErrorDetail(res, `Request failed (${res.status})`));
   }
   return res.json();
 }

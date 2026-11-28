@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertCircle, Building2, Eye, EyeOff, Info, KeyRound } from "lucide-react";
+import { AlertCircle, Building2, Eye, EyeOff, Info } from "lucide-react";
 import { toast } from "@/components/ui/toast";
+import { resendVerificationEmail } from "@/lib/api";
 import { SocialAuthButtons } from "./SocialAuthButtons";
 
 interface SignInFormProps {
@@ -202,7 +203,27 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
                 className="flex gap-[10px] items-start px-3 py-[10px] border border-[#cf222e] rounded-[8px] bg-[#ffebe9] text-[13px]"
               >
                 <AlertCircle className="w-4 h-4 text-[#cf222e] shrink-0 mt-0.5" />
-                <span className="text-[#1f2328]">{alertState.msg}</span>
+                <div className="flex flex-col gap-1.5">
+            <span className="text-[#1f2328]">{alertState.msg}</span>
+            {alertState.msg.toLowerCase().includes("verify your email") && email.trim() && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await resendVerificationEmail(email.trim());
+                    setAlertState({ type: "info", msg: res.message });
+                  } catch (err) {
+                    const msg =
+                      err instanceof Error ? err.message : "Failed to resend verification email.";
+                    toast.add({ title: "Error", description: msg, variant: "destructive" });
+                  }
+                }}
+                className="self-start text-[12px] font-medium text-[#0969da] hover:underline cursor-pointer"
+              >
+                Resend verification email
+              </button>
+            )}
+          </div>
               </div>
             )}
             <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#9a6700] rounded-[8px] bg-[#fff8c5] text-[13px]">
@@ -241,42 +262,37 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
           ) : (
             <Info className="w-4 h-4 text-[#0550ae] shrink-0 mt-0.5" />
           )}
-          <span className="text-[#1f2328]">{alertState.msg}</span>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[#1f2328]">{alertState.msg}</span>
+            {alertState.msg.toLowerCase().includes("verify your email") && email.trim() && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await resendVerificationEmail(email.trim());
+                    setAlertState({ type: "info", msg: res.message });
+                  } catch (err) {
+                    const msg =
+                      err instanceof Error ? err.message : "Failed to resend verification email.";
+                    toast.add({ title: "Error", description: msg, variant: "destructive" });
+                  }
+                }}
+                className="self-start text-[12px] font-medium text-[#0969da] hover:underline cursor-pointer"
+              >
+                Resend verification email
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       <SocialAuthButtons onInfoMessage={(msg) => setAlertState({ type: "info", msg })} />
-
-      <button
-        type="button"
-        onClick={() =>
-          setAlertState({
-            type: "info",
-            msg: "Passkeys (WebAuthn) will be enabled soon. Please sign in with your email below.",
-          })
-        }
-        className="w-full h-[36px] px-[14px] inline-flex items-center justify-center gap-2 border border-[#d1d9e0] rounded-[6px] bg-white text-[13px] font-medium hover:bg-[#f6f8fa] cursor-pointer"
-      >
-        <KeyRound className="w-[15px] h-[15px]" />
-        <span>Sign in with a passkey</span>
-      </button>
 
       <div className="flex items-center gap-3 text-[12px] text-[#59636e] before:content-[''] before:flex-1 before:h-px before:bg-[#d1d9e0] after:content-[''] after:flex-1 after:h-px after:bg-[#d1d9e0]">
         <span>or with your email</span>
       </div>
 
       {renderPasswordForm(true)}
-
-      <p className="m-0 text-center text-[13px] text-[#59636e]">
-        Does your organization use SSO?{" "}
-        <button
-          type="button"
-          onClick={() => onNavigate("sso")}
-          className="font-medium text-[#0969da] hover:underline cursor-pointer"
-        >
-          SSO sign in
-        </button>
-      </p>
     </>
   );
 };

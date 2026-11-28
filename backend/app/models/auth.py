@@ -34,7 +34,8 @@ class User(Base):
         full_name (str | None): Display name of the user.
         password_hash (str | None): Argon2id password hash (null for OIDC-only accounts).
         is_active (bool): Whether the account is permitted to authenticate.
-        is_superadmin (bool): Platform-wide administrator flag (e.g., first self-hosted admin).
+        email_verified (bool): Whether the user's email address has been verified.
+        is_superadmin (bool): Platform-wide administrator flag (enabled manually by operator).
         auth_provider (str): Identity source (`local` or `oidc`).
         external_subject (str | None): OIDC `sub` identifier when federated.
         token_version (int): Monotonic counter allowing instant JWT invalidation across devices.
@@ -50,6 +51,9 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
+    )
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
     )
     is_superadmin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()

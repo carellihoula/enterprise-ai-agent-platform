@@ -6,22 +6,27 @@ import { AuthShell } from "./AuthShell";
 import { SignInForm } from "./SignInForm";
 import { SignUpForm } from "./SignUpForm";
 import { ForgotPasswordView, SsoLookupView } from "./AuthSecondaryViews";
+import { VerifyEmailTokenView } from "./VerifyEmailView";
 
-type AuthViewMode = "signin" | "signup" | "forgot" | "sso";
+type AuthViewMode = "signin" | "signup" | "forgot" | "sso" | "verify";
 
 export const LoginView: React.FC = () => {
-  const { login, register, needsSetup, authMode, allowPublicSignup } = useAuth();
+  const { login, register, verifyEmailWithToken, needsSetup, authMode, allowPublicSignup } =
+    useAuth();
   const initialParams =
     typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
   const resetTokenParam = initialParams?.get("reset_token");
+  const verifyTokenParam = initialParams?.get("verify_token");
   const inviteTokenParam = initialParams?.get("invite_token");
 
   const [view, setView] = useState<AuthViewMode>(
-    resetTokenParam
-      ? "forgot"
-      : inviteTokenParam || needsSetup
-        ? "signup"
-        : "signin",
+    verifyTokenParam
+      ? "verify"
+      : resetTokenParam
+        ? "forgot"
+        : inviteTokenParam || needsSetup
+          ? "signup"
+          : "signin",
   );
 
   const activeView: AuthViewMode = needsSetup ? "signup" : view;
@@ -80,6 +85,14 @@ export const LoginView: React.FC = () => {
           allowPublicSignup={allowPublicSignup}
           initialInviteToken={inviteTokenParam}
           onRegister={register}
+          onBackToSignIn={() => setView("signin")}
+        />
+      )}
+      {activeView === "verify" && verifyTokenParam && (
+        <VerifyEmailTokenView
+          token={verifyTokenParam}
+          onVerify={verifyEmailWithToken}
+          onBack={() => setView("signin")}
         />
       )}
       {activeView === "forgot" && (

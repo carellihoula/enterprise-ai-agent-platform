@@ -29,6 +29,12 @@ export interface AuthTokenResponse {
   workspaces: WorkspaceSummary[];
 }
 
+export interface RegisterResponse {
+  verification_required: boolean;
+  email: string;
+  message: string;
+}
+
 export interface AuthMeResponse {
   user: UserSummary;
   active_workspace_id: string;

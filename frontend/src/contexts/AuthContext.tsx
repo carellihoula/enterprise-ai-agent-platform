@@ -13,8 +13,9 @@ import {
   setActiveWorkspaceId,
   setAuthSession,
   setOnUnauthorizedCallback,
+  verifyEmail,
 } from "@/lib/api";
-import { AuthTokenResponse, UserSummary, WorkspaceSummary } from "@/types/auth";
+import { AuthTokenResponse, RegisterResponse, UserSummary, WorkspaceSummary } from "@/types/auth";
 
 interface AuthContextValue {
   user: UserSummary | null;
@@ -35,7 +36,8 @@ interface AuthContextValue {
     workspaceName?: string;
     planTier?: string;
     invitationToken?: string;
-  }) => Promise<void>;
+  }) => Promise<RegisterResponse>;
+  verifyEmailWithToken: (token: string) => Promise<void>;
   logout: () => Promise<void>;
   switchWorkspace: (workspaceId: string) => Promise<void>;
   createNewWorkspace: (name: string, planTier?: string) => Promise<WorkspaceSummary>;
@@ -140,7 +142,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       planTier?: string;
       invitationToken?: string;
     }) => {
-      const data = await registerUser(params);
+      return registerUser(params);
+    },
+    [],
+  );
+
+  const verifyEmailWithToken = useCallback(
+    async (token: string) => {
+      const data = await verifyEmail(token);
       await applyTokenResponse(data);
     },
     [applyTokenResponse],
@@ -193,6 +202,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         allowPublicSignup,
         login,
         register,
+        verifyEmailWithToken,
         logout,
         switchWorkspace,
         createNewWorkspace,

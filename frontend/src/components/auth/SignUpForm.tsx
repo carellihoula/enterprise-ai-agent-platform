@@ -3,7 +3,9 @@
 import React, { useMemo, useState } from "react";
 import { AlertCircle, Check, Circle, Eye, EyeOff, Info } from "lucide-react";
 import { toast } from "@/components/ui/toast";
+import type { RegisterResponse } from "@/types/auth";
 import { SocialAuthButtons } from "./SocialAuthButtons";
+import { VerifyEmailPendingView } from "./VerifyEmailView";
 
 interface SignUpFormProps {
   needsSetup: boolean;
@@ -16,7 +18,8 @@ interface SignUpFormProps {
     workspaceName?: string;
     planTier?: string;
     invitationToken?: string;
-  }) => Promise<void>;
+  }) => Promise<RegisterResponse>;
+  onBackToSignIn: () => void;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -49,7 +52,9 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
   allowPublicSignup,
   initialInviteToken,
   onRegister,
+  onBackToSignIn,
 }) => {
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [usage, setUsage] = useState<"me" | "team">("me");
   const [workspaceName, setWorkspaceName] = useState("");
   const [fullName, setFullName] = useState("");
@@ -99,7 +104,7 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
     setAlertState(null);
     setIsSubmitting(true);
     try {
-      await onRegister({
+      const res = await onRegister({
         email: email.trim(),
         password,
         fullName: fullName.trim() || undefined,
@@ -107,6 +112,9 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
         planTier: usage === "team" ? "team" : "personal",
         invitationToken: invitationToken.trim() || undefined,
       });
+      if (res.verification_required) {
+        setPendingVerificationEmail(res.email);
+      }
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : "Account creation failed.";
       const isExisting =
@@ -125,6 +133,15 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  if (pendingVerificationEmail) {
+    return (
+      <VerifyEmailPendingView
+        email={pendingVerificationEmail}
+        onBackToSignIn={onBackToSignIn}
+      />
+    );
+  }
 
   return (
     <>
