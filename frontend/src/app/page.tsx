@@ -93,7 +93,8 @@ function AuthenticatedAppShell({
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false);
-  const [chatViewMode, setChatViewMode] = useState<"playground" | "config">("playground");
+  const [agentsViewMode, setAgentsViewMode] = useState<"list" | "config">("list");
+  const [returnToAgentConfig, setReturnToAgentConfig] = useState(false);
 
   const [modelConfig, setModelConfig] = useState<ModelConfigState>({
     providerId: PRESET_PROVIDERS[0].id,
@@ -128,14 +129,14 @@ function AuthenticatedAppShell({
 
   const handleOpenConfigForNew = () => {
     setAgentToEdit(null);
-    setActiveTab("chat");
-    setChatViewMode("config");
+    setActiveTab("agents");
+    setAgentsViewMode("config");
   };
 
   const handleOpenConfigForEdit = (agent: Agent) => {
     setAgentToEdit(agent);
-    setActiveTab("chat");
-    setChatViewMode("config");
+    setActiveTab("agents");
+    setAgentsViewMode("config");
   };
 
   const handleUpdateModelConfig = (updatedConfig: ModelConfigState) => {
@@ -175,7 +176,6 @@ function AuthenticatedAppShell({
     activeAssistantId: activeAgent?.id,
     onSessionSelected: () => {
       setActiveTab("chat");
-      setChatViewMode("playground");
     },
     onAssistantMatched: (matchedAgentId) => {
       selectAgentById(matchedAgentId);
@@ -185,7 +185,6 @@ function AuthenticatedAppShell({
   const handleChatWithAgent = (agent: Agent) => {
     selectAgent(agent);
     setActiveTab("chat");
-    setChatViewMode("playground");
     handleNewSession(`Chat with ${agent.name}`, agent.id);
   };
 
@@ -237,68 +236,74 @@ function AuthenticatedAppShell({
             onOpenSettings={handleOpenConfigForNew}
             onLaunchAgentChat={() => {
               setActiveTab("chat");
-              setChatViewMode("playground");
               handleNewSession("New Conversation", activeAgent?.id);
             }}
           />
         </div>
 
-        {/* 2. Interactive Chat Playground / Agent Config View */}
+        {/* 2. Interactive Chat Playground */}
         <div className={activeTab === "chat" ? "flex-1 flex flex-col h-full overflow-hidden bg-white" : "hidden"}>
-          {chatViewMode === "config" ? (
+          <EngineSubBar
+            modelConfig={modelConfig}
+            onToggleViewMode={() => {
+              if (activeAgent) {
+                handleOpenConfigForEdit(activeAgent);
+              } else {
+                handleOpenConfigForNew();
+              }
+            }}
+          />
+          <ChatPlaygroundView
+            messages={messages}
+            isLoadingMessages={isLoadingMessages}
+            isStreaming={isStreaming}
+            pendingApproval={pendingApproval}
+            isResolvingApproval={isResolvingApproval}
+            onApprovalDecision={handleApprovalDecision}
+            pendingAttachments={pendingAttachments}
+            isUploadingAttachment={isUploadingAttachment}
+            onAttachFiles={handleAttachFiles}
+            onRemoveAttachment={handleRemoveAttachment}
+            onSendMessage={handleSendMessage}
+            onStopStreaming={handleStopStreaming}
+            onRetryLastMessage={handleRetryLastMessage}
+            onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
+            activeAssistantName={activeAgent?.name}
+            enableReasoning={Boolean(modelConfig.enableReasoning)}
+            reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
+            onReasoningEffortChange={(effort) =>
+              handleUpdateModelConfig({ ...modelConfig, reasoningEffort: effort })
+            }
+          />
+        </div>
+
+        {/* 3. Agents Catalog & Agent Config View */}
+        <div className={activeTab === "agents" ? "flex-1 flex flex-col h-full overflow-hidden" : "hidden"}>
+          {agentsViewMode === "config" ? (
             <AgentConfigView
               config={modelConfig}
               assistantToEdit={agentToEdit}
               onSaveConfig={handleUpdateModelConfig}
-              onNavigateToPlayground={() => setChatViewMode("playground")}
+              onNavigateToPlayground={() => setAgentsViewMode("list")}
               onCreateAssistant={createAgent}
               onUpdateAssistant={updateAgent}
-              onOpenModelsConfig={() => setActiveTab("models")}
+              onOpenModelsConfig={() => {
+                setReturnToAgentConfig(true);
+                setActiveTab("models");
+              }}
             />
           ) : (
-            <>
-              <EngineSubBar
-                modelConfig={modelConfig}
-                onToggleViewMode={() => setChatViewMode("config")}
-              />
-              <ChatPlaygroundView
-                messages={messages}
-                isLoadingMessages={isLoadingMessages}
-                isStreaming={isStreaming}
-                pendingApproval={pendingApproval}
-                isResolvingApproval={isResolvingApproval}
-                onApprovalDecision={handleApprovalDecision}
-                pendingAttachments={pendingAttachments}
-                isUploadingAttachment={isUploadingAttachment}
-                onAttachFiles={handleAttachFiles}
-                onRemoveAttachment={handleRemoveAttachment}
-                onSendMessage={handleSendMessage}
-                onStopStreaming={handleStopStreaming}
-                onRetryLastMessage={handleRetryLastMessage}
-                onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
-                activeAssistantName={activeAgent?.name}
-                enableReasoning={Boolean(modelConfig.enableReasoning)}
-                reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
-                onReasoningEffortChange={(effort) =>
-                  handleUpdateModelConfig({ ...modelConfig, reasoningEffort: effort })
-                }
-              />
-            </>
+            <AgentsListView
+              assistants={agents}
+              activeAssistantId={activeAgent?.id}
+              onSelectAssistant={selectAgent}
+              onCreateAssistant={handleOpenConfigForNew}
+              onEditAssistant={handleOpenConfigForEdit}
+              onDeleteAssistant={(agent) => deleteAgent(agent.id)}
+              onChatWithAssistant={handleChatWithAgent}
+              isLoading={isLoadingAgents}
+            />
           )}
-        </div>
-
-        {/* 3. Agents Catalog View */}
-        <div className={activeTab === "agents" ? "flex-1 flex flex-col h-full overflow-hidden" : "hidden"}>
-          <AgentsListView
-            assistants={agents}
-            activeAssistantId={activeAgent?.id}
-            onSelectAssistant={selectAgent}
-            onCreateAssistant={handleOpenConfigForNew}
-            onEditAssistant={handleOpenConfigForEdit}
-            onDeleteAssistant={(agent) => deleteAgent(agent.id)}
-            onChatWithAssistant={handleChatWithAgent}
-            isLoading={isLoadingAgents}
-          />
         </div>
 
         {/* 4. MCP Servers Configuration View */}
@@ -318,7 +323,17 @@ function AuthenticatedAppShell({
         {/* 5b. Models & Providers Configuration View */}
         {activeTab === "models" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <ModelsConfigView />
+            <ModelsConfigView
+              onBackToAgentConfig={
+                returnToAgentConfig
+                  ? () => {
+                      setReturnToAgentConfig(false);
+                      setActiveTab("agents");
+                      setAgentsViewMode("config");
+                    }
+                  : undefined
+              }
+            />
           </div>
         )}
 

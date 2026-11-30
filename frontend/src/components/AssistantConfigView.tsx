@@ -89,6 +89,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     handleRemoveModel,
     handleResetProviderModels,
     handleSubmitAssistant,
+    handleCancelAssistant,
   } = useAssistantConfig({
     config,
     assistantToEdit,
@@ -193,7 +194,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           <Button
             variant="outline"
             size="sm"
-            onClick={onNavigateToPlayground}
+            onClick={handleCancelAssistant}
             className="text-xs rounded-md border-zinc-200 text-zinc-700 hover:bg-zinc-50 shadow-none px-4 py-1.5"
           >
             Cancel

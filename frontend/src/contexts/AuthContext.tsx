@@ -64,6 +64,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     clearAuthSession();
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(ACTIVE_WORKSPACE_STORAGE_KEY);
+      // [Security] Clear any unsaved agent config drafts on logout
+      for (let i = window.localStorage.length - 1; i >= 0; i--) {
+        const key = window.localStorage.key(i);
+        if (key?.startsWith("agent_config_draft:")) {
+          window.localStorage.removeItem(key);
+        }
+      }
     }
     setUser(null);
     setWorkspaces([]);

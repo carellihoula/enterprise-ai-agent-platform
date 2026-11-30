@@ -53,6 +53,13 @@ export const AgentModelSelector: React.FC<AgentModelSelectorProps> = ({
 
   useEffect(() => {
     void loadConfigs();
+    const onUpdated = () => {
+      void loadConfigs();
+    };
+    window.addEventListener("provider-configs-updated", onUpdated);
+    return () => {
+      window.removeEventListener("provider-configs-updated", onUpdated);
+    };
   }, [loadConfigs]);
 
   const isCustom = selectedProviderId === "custom";

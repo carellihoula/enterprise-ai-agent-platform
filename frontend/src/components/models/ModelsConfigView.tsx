@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity, AlertCircle, Check, CheckCircle2, Loader2, Plus, Trash2 } from "lucide-react";
+import { Activity, AlertCircle, Check, CheckCircle2, ChevronLeft, Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,11 +23,15 @@ import {
 import type { WorkspaceProviderConfigDto } from "@/types/agent";
 import { CustomHeadersEditor, HeaderEntry } from "./CustomHeadersEditor";
 
+interface ModelsConfigViewProps {
+  onBackToAgentConfig?: () => void;
+}
+
 /**
  * Workspace-level Models & Provider Credentials configuration view,
  * supporting multiple named Custom OpenAI-compatible providers and enterprise gateways.
  */
-export const ModelsConfigView: React.FC = () => {
+export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgentConfig }) => {
   const [selectedProviderId, setSelectedProviderId] = useState<string>("gemini");
   const [allConfigs, setAllConfigs] = useState<WorkspaceProviderConfigDto[]>([]);
   const [selectedCustomId, setSelectedCustomId] = useState<string | "new">("new");
@@ -236,6 +240,9 @@ export const ModelsConfigView: React.FC = () => {
         : [...allConfigs, updated];
       setAllConfigs(nextRows);
       syncSelection(selectedProviderId, nextRows, selectedProviderId === "custom" ? "new" : updated.id);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("provider-configs-updated"));
+      }
       toast.add({
         title: "Provider saved",
         description: `Models and encrypted credentials updated for ${
@@ -292,6 +299,9 @@ export const ModelsConfigView: React.FC = () => {
       const nextRows = allConfigs.filter((c) => c.id !== activeConfig.id);
       setAllConfigs(nextRows);
       syncSelection(selectedProviderId, nextRows, selectedProviderId === "custom" ? "new" : undefined);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("provider-configs-updated"));
+      }
       toast.add({
         title: "Provider removed",
         description: "The provider configuration has been removed.",
@@ -319,13 +329,27 @@ export const ModelsConfigView: React.FC = () => {
   return (
     <div className="flex-1 overflow-y-auto bg-white p-4 sm:p-6 md:p-8">
       <div className="max-w-5xl mx-auto space-y-6">
-        <div className="pb-4 border-b border-zinc-200">
-          <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-            Models &amp; Providers
-          </h1>
-          <p className="text-xs text-zinc-500 mt-1">
-            Configure LLM provider API keys (encrypted at rest) and available models for your organization.
-          </p>
+        <div className="pb-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
+              Models &amp; Providers
+            </h1>
+            <p className="text-xs text-zinc-500 mt-1">
+              Configure LLM provider API keys (encrypted at rest) and available models for your organization.
+            </p>
+          </div>
+          {onBackToAgentConfig && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onBackToAgentConfig}
+              className="h-8 text-xs gap-1 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Back to Agent Config</span>
+            </Button>
+          )}
         </div>
 
         {isLoading ? (

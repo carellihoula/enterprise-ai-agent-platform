@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { ModelConfigState } from "@/types/chat";
 import {
   Agent,
@@ -31,6 +32,10 @@ export function useAssistantConfig({
   onCreateAssistant,
   onUpdateAssistant,
 }: UseAssistantConfigProps) {
+  const { activeWorkspaceId } = useAuth();
+  const draftKey = `agent_config_draft:${activeWorkspaceId || "default"}:${assistantToEdit?.id || "new"}`;
+  const hydratedKeyRef = useRef<string | null>(null);
+
   const [name, setName] = useState<string>(assistantToEdit?.name || "");
   const [description, setDescription] = useState<string>(assistantToEdit?.description || "");
   const [avatar, setAvatar] = useState<string>(assistantToEdit?.avatar || "bot");
@@ -112,8 +117,39 @@ export function useAssistantConfig({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // [Sync] Update state when assistantToEdit changes
+  // [Sync] Restore unsaved localStorage draft if present, otherwise hydrate from assistantToEdit
   useEffect(() => {
+    hydratedKeyRef.current = null;
+    if (typeof window !== "undefined") {
+      try {
+        const rawDraft = window.localStorage.getItem(draftKey);
+        if (rawDraft) {
+          const d = JSON.parse(rawDraft);
+          if (typeof d.name === "string") setName(d.name);
+          if (typeof d.description === "string") setDescription(d.description);
+          if (typeof d.avatar === "string") setAvatar(d.avatar);
+          if (typeof d.isDefault === "boolean") setIsDefault(d.isDefault);
+          if (typeof d.visibility === "string") setVisibility(d.visibility);
+          if (Array.isArray(d.sharedGroupIds)) setSharedGroupIds(d.sharedGroupIds);
+          if (Array.isArray(d.sharedUserIds)) setSharedUserIds(d.sharedUserIds);
+          if (typeof d.selectedProviderId === "string") setSelectedProviderId(d.selectedProviderId);
+          if ("selectedProviderConfigId" in d) setSelectedProviderConfigId(d.selectedProviderConfigId ?? null);
+          if (typeof d.activeModel === "string") setActiveModel(d.activeModel);
+          if (typeof d.temperature === "number") setTemperature(d.temperature);
+          if (typeof d.enableReasoning === "boolean") setEnableReasoning(d.enableReasoning);
+          if (typeof d.reasoningEffort === "string") setReasoningEffort(d.reasoningEffort);
+          if (typeof d.systemPrompt === "string") setSystemPrompt(d.systemPrompt);
+          if (Array.isArray(d.knowledge)) setKnowledge(d.knowledge);
+          if (Array.isArray(d.tools)) setTools(d.tools);
+          if (d.policies && typeof d.policies === "object") setPolicies(d.policies);
+          hydratedKeyRef.current = draftKey;
+          return;
+        }
+      } catch {
+        // Ignore malformed localStorage draft
+      }
+    }
+
     if (assistantToEdit) {
       const provId = assistantToEdit.model?.provider_id || assistantToEdit.provider_id || "groq";
       const modelName = assistantToEdit.model?.model_name || assistantToEdit.model_name || "";
@@ -197,7 +233,69 @@ export function useAssistantConfig({
       setEnableReasoning(false);
       setReasoningEffort("medium");
     }
-  }, [assistantToEdit]);
+    hydratedKeyRef.current = draftKey;
+  }, [assistantToEdit, draftKey]);
+
+  // [Draft Persistence] Auto-save in-progress edits silently to localStorage
+  useEffect(() => {
+    if (typeof window === "undefined" || hydratedKeyRef.current !== draftKey) return;
+    try {
+      window.localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          name,
+          description,
+          avatar,
+          isDefault,
+          visibility,
+          sharedGroupIds,
+          sharedUserIds,
+          selectedProviderId,
+          selectedProviderConfigId,
+          activeModel,
+          temperature,
+          enableReasoning,
+          reasoningEffort,
+          systemPrompt,
+          knowledge,
+          tools,
+          policies,
+        }),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    draftKey,
+    name,
+    description,
+    avatar,
+    isDefault,
+    visibility,
+    sharedGroupIds,
+    sharedUserIds,
+    selectedProviderId,
+    selectedProviderConfigId,
+    activeModel,
+    temperature,
+    enableReasoning,
+    reasoningEffort,
+    systemPrompt,
+    knowledge,
+    tools,
+    policies,
+  ]);
+
+  const clearDraft = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(draftKey);
+    }
+  }, [draftKey]);
+
+  const handleCancelAssistant = useCallback(() => {
+    clearDraft();
+    onNavigateToPlayground();
+  }, [clearDraft, onNavigateToPlayground]);
 
   const currentProviderDef: ProviderDefinition =
     SUPPORTED_PROVIDERS.find((p) => p.id === selectedProviderId) || SUPPORTED_PROVIDERS[0];
@@ -341,6 +439,7 @@ export function useAssistantConfig({
         availableModels: currentModelList,
       });
 
+      clearDraft();
       onNavigateToPlayground();
     } catch (err: any) {
       setValidationError(err.message || "Failed to save agent");
@@ -400,5 +499,6 @@ export function useAssistantConfig({
     handleRemoveModel,
     handleResetProviderModels,
     handleSubmitAssistant,
+    handleCancelAssistant,
   };
 }
