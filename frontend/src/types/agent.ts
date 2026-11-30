@@ -108,6 +108,7 @@ export interface WorkspaceProviderConfigDto {
   base_url?: string | null;
   has_api_key: boolean;
   masked_api_key?: string | null;
+  custom_header_keys?: string[];
   updated_at: string;
 }
 
@@ -116,4 +117,20 @@ export interface ProviderConfigUpsertPayload {
   models: string[];
   base_url?: string | null;
   api_key?: string;
+  custom_headers?: Record<string, string>;
+}
+
+export interface ProviderTestPayload {
+  provider_id: string;
+  config_id?: string | null;
+  model_name: string;
+  base_url?: string | null;
+  api_key?: string;
+  custom_headers?: Record<string, string>;
+}
+
+export interface ProviderTestResponse {
+  ok: boolean;
+  latency_ms: number;
+  message: string;
 }

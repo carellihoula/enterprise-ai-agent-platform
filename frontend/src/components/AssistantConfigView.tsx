@@ -98,6 +98,11 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     onUpdateAssistant,
   });
 
+  const canSaveAgent =
+    name.trim().length > 0 &&
+    activeModel.trim().length > 0 &&
+    (selectedProviderId !== "custom" || Boolean(selectedProviderConfigId));
+
   return (
     <div className="flex-1 overflow-y-auto bg-white p-4 sm:p-6 md:p-8">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -196,9 +201,9 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
 
           <Button
             size="sm"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !canSaveAgent}
             onClick={handleSubmitAssistant}
-            className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 shadow-none transition-colors"
+            className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 shadow-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {isSubmitting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />

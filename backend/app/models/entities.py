@@ -438,6 +438,7 @@ class WorkspaceProviderConfig(Base):
     models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    custom_headers_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_by: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("users.id", ondelete="SET NULL"),

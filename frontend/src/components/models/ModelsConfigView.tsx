@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, Loader2, Plus, Trash2 } from "lucide-react";
+import { Activity, AlertCircle, Check, CheckCircle2, Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,14 +16,16 @@ import {
   createCustomProviderConfig,
   deleteProviderConfigById,
   listProviderConfigs,
+  testProviderConnection,
   updateProviderConfigById,
   upsertProviderConfig,
 } from "@/lib/api";
 import type { WorkspaceProviderConfigDto } from "@/types/agent";
+import { CustomHeadersEditor, HeaderEntry } from "./CustomHeadersEditor";
 
 /**
  * Workspace-level Models & Provider Credentials configuration view,
- * supporting multiple named Custom OpenAI-compatible providers.
+ * supporting multiple named Custom OpenAI-compatible providers and enterprise gateways.
  */
 export const ModelsConfigView: React.FC = () => {
   const [selectedProviderId, setSelectedProviderId] = useState<string>("gemini");
@@ -35,8 +37,12 @@ export const ModelsConfigView: React.FC = () => {
   const [models, setModels] = useState<string[]>([]);
   const [activeModel, setActiveModel] = useState<string>("");
   const [newModelInput, setNewModelInput] = useState<string>("");
+  const [pendingHeaders, setPendingHeaders] = useState<HeaderEntry[]>([]);
+  const [clearSavedHeaders, setClearSavedHeaders] = useState<boolean>(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isTesting, setIsTesting] = useState<boolean>(false);
 
   const hydrateFromConfig = useCallback(
     (provId: string, cfg: WorkspaceProviderConfigDto | undefined) => {
@@ -53,6 +59,9 @@ export const ModelsConfigView: React.FC = () => {
               : ""),
       );
       setNewModelInput("");
+      setPendingHeaders([]);
+      setClearSavedHeaders(false);
+      setTestResult(null);
     },
     [],
   );
@@ -135,6 +144,25 @@ export const ModelsConfigView: React.FC = () => {
         : customConfigs.find((c) => c.id === selectedCustomId)
       : allConfigs.find((c) => c.provider_id === selectedProviderId);
 
+  const buildPendingKey = (): string | undefined => {
+    const masked = activeConfig?.masked_api_key;
+    const trimmedKey = apiKey.trim();
+    if (trimmedKey === (masked || "")) return undefined;
+    if (trimmedKey === "") return "";
+    if (!trimmedKey.includes("•")) return trimmedKey;
+    return undefined;
+  };
+
+  const buildHeadersPayload = (): Record<string, string> | undefined => {
+    if (pendingHeaders.length > 0) {
+      return Object.fromEntries(pendingHeaders.map((h) => [h.key, h.value]));
+    }
+    if (clearSavedHeaders) {
+      return {};
+    }
+    return undefined;
+  };
+
   const handleSave = async () => {
     if (selectedProviderId === "custom" && !customName.trim()) {
       toast.add({
@@ -145,19 +173,34 @@ export const ModelsConfigView: React.FC = () => {
       return;
     }
 
+    const pendingModel = newModelInput.trim();
+    const modelsToSave =
+      pendingModel && !models.includes(pendingModel) ? [...models, pendingModel] : models;
+
+    if (modelsToSave.length === 0) {
+      toast.add({
+        title: "Model required",
+        description: "Please add at least one model before saving.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const trimmedKey = apiKey.trim();
+    if (selectedProviderId !== "custom" && !trimmedKey && !activeConfig?.has_api_key) {
+      toast.add({
+        title: "API key required",
+        description: `Please enter an API key for ${selectedProviderId}.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsSaving(true);
     try {
-      const masked = activeConfig?.masked_api_key;
-      const trimmedKey = apiKey.trim();
-      let apiKeyToSend: string | undefined = undefined;
-      if (trimmedKey !== (masked || "")) {
-        if (trimmedKey === "") {
-          apiKeyToSend = "";
-        } else if (!trimmedKey.includes("•")) {
-          apiKeyToSend = trimmedKey;
-        }
-      }
-
+      const apiKeyToSend = buildPendingKey();
+      const customHeadersToSend =
+        selectedProviderId === "custom" ? buildHeadersPayload() : undefined;
       const isCustomEndpoint =
         selectedProviderId === "custom" || selectedProviderId === "openrouter";
 
@@ -166,21 +209,23 @@ export const ModelsConfigView: React.FC = () => {
         if (selectedCustomId === "new") {
           updated = await createCustomProviderConfig({
             custom_name: customName.trim(),
-            models,
+            models: modelsToSave,
             base_url: baseUrl.trim() || null,
             api_key: apiKeyToSend,
+            custom_headers: customHeadersToSend,
           });
         } else {
           updated = await updateProviderConfigById(selectedCustomId, {
             custom_name: customName.trim(),
-            models,
+            models: modelsToSave,
             base_url: baseUrl.trim() || null,
             api_key: apiKeyToSend,
+            custom_headers: customHeadersToSend,
           });
         }
       } else {
         updated = await upsertProviderConfig(selectedProviderId, {
-          models,
+          models: modelsToSave,
           base_url: isCustomEndpoint ? baseUrl.trim() || null : null,
           api_key: apiKeyToSend,
         });
@@ -206,22 +251,55 @@ export const ModelsConfigView: React.FC = () => {
     }
   };
 
-  const handleDeleteCustom = async () => {
-    if (selectedProviderId !== "custom" || selectedCustomId === "new") return;
+  const handleTestConnection = async () => {
+    const modelToTest = activeModel || newModelInput.trim() || models[0];
+    if (!modelToTest) {
+      toast.add({
+        title: "Model required",
+        description: "Add or select a model to test connectivity.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsTesting(true);
+    setTestResult(null);
+    try {
+      const isCustomEndpoint =
+        selectedProviderId === "custom" || selectedProviderId === "openrouter";
+      const res = await testProviderConnection({
+        provider_id: selectedProviderId,
+        config_id: activeConfig?.id || null,
+        model_name: modelToTest,
+        base_url: isCustomEndpoint ? baseUrl.trim() || null : null,
+        api_key: buildPendingKey(),
+        custom_headers: selectedProviderId === "custom" ? buildHeadersPayload() : undefined,
+      });
+      setTestResult({ ok: res.ok, message: res.message });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Connection test failed.";
+      setTestResult({ ok: false, message: msg });
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
+  const handleDeleteActiveProvider = async () => {
+    if (!activeConfig) return;
     setIsSaving(true);
     try {
-      await deleteProviderConfigById(selectedCustomId);
-      const nextRows = allConfigs.filter((c) => c.id !== selectedCustomId);
+      await deleteProviderConfigById(activeConfig.id);
+      const nextRows = allConfigs.filter((c) => c.id !== activeConfig.id);
       setAllConfigs(nextRows);
-      syncSelection("custom", nextRows);
+      syncSelection(selectedProviderId, nextRows, selectedProviderId === "custom" ? "new" : undefined);
       toast.add({
-        title: "Custom provider deleted",
-        description: "The custom provider configuration has been removed.",
+        title: "Provider removed",
+        description: "The provider configuration has been removed.",
         variant: "success",
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to delete custom provider.";
-      toast.add({ title: "Delete failed", description: msg, variant: "destructive" });
+      const msg = err instanceof Error ? err.message : "Failed to remove provider.";
+      toast.add({ title: "Remove failed", description: msg, variant: "destructive" });
     } finally {
       setIsSaving(false);
     }
@@ -229,6 +307,14 @@ export const ModelsConfigView: React.FC = () => {
 
   const currentProviderDef =
     SUPPORTED_PROVIDERS.find((p) => p.id === selectedProviderId) || SUPPORTED_PROVIDERS[0];
+
+  const hasValidName = selectedProviderId !== "custom" || customName.trim().length > 0;
+  const hasAtLeastOneModel = models.length > 0 || newModelInput.trim().length > 0;
+  const hasRequiredApiKey =
+    selectedProviderId === "custom" ||
+    apiKey.trim().length > 0 ||
+    Boolean(activeConfig?.has_api_key);
+  const canSaveProvider = hasValidName && hasAtLeastOneModel && hasRequiredApiKey;
 
   return (
     <div className="flex-1 overflow-y-auto bg-white p-4 sm:p-6 md:p-8">
@@ -314,7 +400,7 @@ export const ModelsConfigView: React.FC = () => {
                       variant="outline"
                       size="sm"
                       disabled={isSaving}
-                      onClick={handleDeleteCustom}
+                      onClick={handleDeleteActiveProvider}
                       className="h-9 text-xs text-rose-600 border-rose-200 hover:bg-rose-50 gap-1.5 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -335,6 +421,20 @@ export const ModelsConfigView: React.FC = () => {
               hasApiKey={activeConfig?.has_api_key}
             />
 
+            {selectedProviderId === "custom" && (
+              <CustomHeadersEditor
+                existingHeaderKeys={
+                  clearSavedHeaders ? [] : activeConfig?.custom_header_keys || []
+                }
+                headers={pendingHeaders}
+                onChange={setPendingHeaders}
+                onClearExisting={() => {
+                  setClearSavedHeaders(true);
+                  setPendingHeaders([]);
+                }}
+              />
+            )}
+
             <ModelListManager
               currentProviderDef={currentProviderDef}
               currentModelList={models}
@@ -350,25 +450,76 @@ export const ModelsConfigView: React.FC = () => {
               }}
             />
 
-            <div className="flex justify-end pt-2 pb-10">
-              <Button
-                type="button"
-                size="sm"
-                disabled={isSaving}
-                onClick={handleSave}
-                className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 cursor-pointer"
+            {testResult && (
+              <div
+                className={`flex items-start gap-2 px-3 py-2.5 rounded-md border text-xs ${
+                  testResult.ok
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-rose-200 bg-rose-50 text-rose-800"
+                }`}
               >
-                {isSaving ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                {testResult.ok ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
                 ) : (
-                  <Check className="w-3.5 h-3.5 text-white" />
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
                 )}
-                <span>
-                  {selectedProviderId === "custom" && selectedCustomId === "new"
-                    ? "Create Custom Provider"
-                    : "Save Provider"}
-                </span>
-              </Button>
+                <span className="break-all">{testResult.message}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 pb-10">
+              <div>
+                {selectedProviderId !== "custom" && activeConfig && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSaving}
+                    onClick={handleDeleteActiveProvider}
+                    className="text-xs text-rose-600 border-rose-200 hover:bg-rose-50 gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove Provider</span>
+                  </Button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isTesting || isSaving}
+                  onClick={handleTestConnection}
+                  className="text-xs gap-1.5 cursor-pointer"
+                >
+                  {isTesting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Activity className="w-3.5 h-3.5" />
+                  )}
+                  <span>Test Connection</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isSaving || !canSaveProvider}
+                  onClick={handleSave}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {isSaving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5 text-white" />
+                  )}
+                  <span>
+                    {selectedProviderId === "custom" && selectedCustomId === "new"
+                      ? "Create Custom Provider"
+                      : "Save Provider"}
+                  </span>
+                </Button>
+              </div>
             </div>
           </>
         )}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import time
 from datetime import datetime
 from typing import Annotated
 
@@ -16,6 +18,8 @@ from app.core.errors import DomainError
 from app.core.permissions import Permission
 from app.core.security import decrypt_api_key, encrypt_api_key, mask_api_key
 from app.models.entities import WorkspaceProviderConfig
+from app.providers.llm.base import ChatMessage, MessageRole, ModelConfig
+from app.providers.llm.langchain_provider import ProviderAdapterRegistry
 
 router = APIRouter(prefix="/models", tags=["Models"])
 
@@ -30,6 +34,10 @@ class ProviderConfigUpsertRequest(BaseModel):
         default=None,
         description="Plaintext API key (encrypted at rest); omit to keep existing, empty string to clear.",
     )
+    custom_headers: dict[str, str] | None = Field(
+        default=None,
+        description="Optional HTTP headers for enterprise AI gateways (encrypted at rest); omit to keep existing.",
+    )
 
 
 class ProviderConfigResponse(BaseModel):
@@ -42,12 +50,49 @@ class ProviderConfigResponse(BaseModel):
     base_url: str | None = None
     has_api_key: bool
     masked_api_key: str | None = None
+    custom_header_keys: list[str] = Field(default_factory=list)
     updated_at: datetime
+
+
+class ProviderTestRequest(BaseModel):
+    """Payload to test live connectivity to a configured or unsaved LLM provider."""
+
+    provider_id: str = Field(..., min_length=1)
+    config_id: str | None = Field(default=None)
+    model_name: str = Field(..., min_length=1)
+    base_url: str | None = Field(default=None, max_length=255)
+    api_key: str | None = Field(default=None)
+    custom_headers: dict[str, str] | None = Field(default=None)
+
+
+class ProviderTestResponse(BaseModel):
+    """Connectivity test outcome returned to the Models UI."""
+
+    ok: bool
+    latency_ms: int
+    message: str
+
+
+def _decrypt_headers(cipher: str | None) -> dict[str, str]:
+    """Decrypts stored custom HTTP headers JSON or returns an empty dictionary."""
+    if not cipher:
+        return {}
+    raw = decrypt_api_key(cipher)
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return {str(k): str(v) for k, v in parsed.items() if str(k).strip()}
+    except ValueError:
+        return {}
+    return {}
 
 
 def _to_response(cfg: WorkspaceProviderConfig) -> ProviderConfigResponse:
     """Converts a WorkspaceProviderConfig ORM entity into a masked public response."""
     plain_key = decrypt_api_key(cfg.api_key_encrypted) if cfg.api_key_encrypted else None
+    headers = _decrypt_headers(cfg.custom_headers_encrypted)
     return ProviderConfigResponse(
         id=cfg.id,
         provider_id=cfg.provider_id,
@@ -56,6 +101,7 @@ def _to_response(cfg: WorkspaceProviderConfig) -> ProviderConfigResponse:
         base_url=cfg.base_url,
         has_api_key=bool(cfg.api_key_encrypted),
         masked_api_key=mask_api_key(plain_key),
+        custom_header_keys=list(headers.keys()),
         updated_at=cfg.updated_at,
     )
 
@@ -65,8 +111,11 @@ def _apply_payload(
     payload: ProviderConfigUpsertRequest,
     user_id: str,
 ) -> list[str]:
-    """Applies model list, endpoint, and encrypted API key updates onto a config entity."""
+    """Applies model list, endpoint, and encrypted API key/header updates onto a config entity."""
     clean_models = list(dict.fromkeys(m.strip() for m in payload.models if m.strip()))
+    if not clean_models:
+        raise DomainError("At least one model is required.", status_code=400)
+
     record.custom_name = payload.custom_name.strip() if payload.custom_name else None
     record.models = clean_models
     record.base_url = payload.base_url.strip() if payload.base_url else None
@@ -79,6 +128,22 @@ def _apply_payload(
             record.api_key_encrypted = encrypt_api_key(stripped_key)
         else:
             record.api_key_encrypted = None
+
+    if payload.custom_headers is not None:
+        clean_headers = {
+            k.strip(): v.strip()
+            for k, v in payload.custom_headers.items()
+            if k.strip() and v.strip()
+        }
+        record.custom_headers_encrypted = (
+            encrypt_api_key(json.dumps(clean_headers)) if clean_headers else None
+        )
+
+    if record.provider_id != "custom" and not record.api_key_encrypted:
+        raise DomainError(
+            f"An API key is required for provider '{record.provider_id}'.",
+            status_code=400,
+        )
     return clean_models
 
 
@@ -97,6 +162,79 @@ def list_provider_configs(
         .all()
     )
     return [_to_response(r) for r in rows]
+
+
+@router.post("/test", response_model=ProviderTestResponse, status_code=status.HTTP_200_OK)
+async def test_provider_connection(
+    payload: ProviderTestRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ProviderTestResponse:
+    """Tests live connectivity to an LLM provider or enterprise gateway with a minimal 1-token call."""
+    stored: WorkspaceProviderConfig | None = None
+    if payload.config_id:
+        stored = (
+            db.query(WorkspaceProviderConfig)
+            .filter(
+                WorkspaceProviderConfig.id == payload.config_id,
+                WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
+            )
+            .first()
+        )
+    elif payload.provider_id.strip().lower() != "custom":
+        stored = (
+            db.query(WorkspaceProviderConfig)
+            .filter(
+                WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
+                WorkspaceProviderConfig.provider_id == payload.provider_id.strip().lower(),
+            )
+            .first()
+        )
+
+    resolved_key = payload.api_key.strip() if payload.api_key and payload.api_key.strip() else None
+    if not resolved_key and stored and stored.api_key_encrypted:
+        resolved_key = decrypt_api_key(stored.api_key_encrypted)
+
+    resolved_base_url = (
+        payload.base_url.strip() if payload.base_url and payload.base_url.strip() else None
+    )
+    if not resolved_base_url and stored and stored.base_url:
+        resolved_base_url = stored.base_url
+
+    resolved_headers = (
+        {k.strip(): v.strip() for k, v in payload.custom_headers.items() if k.strip() and v.strip()}
+        if payload.custom_headers is not None
+        else (_decrypt_headers(stored.custom_headers_encrypted) if stored else {})
+    )
+
+    provider_params = {"default_headers": resolved_headers} if resolved_headers else {}
+    started = time.perf_counter()
+    try:
+        provider = ProviderAdapterRegistry.get_provider(
+            ModelConfig(
+                provider_id=payload.provider_id.strip().lower(),
+                model_name=payload.model_name.strip(),
+                temperature=0.0,
+                max_tokens=8,
+                base_url=resolved_base_url,
+                api_key=resolved_key,
+                provider_params=provider_params,
+            )
+        )
+        await provider.generate([ChatMessage(role=MessageRole.USER, content="Reply with OK.")])
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        return ProviderTestResponse(
+            ok=True,
+            latency_ms=latency_ms,
+            message=f"Connected to {payload.model_name.strip()} in {latency_ms} ms.",
+        )
+    except Exception as exc:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        return ProviderTestResponse(
+            ok=False,
+            latency_ms=latency_ms,
+            message=str(exc) or "Connection failed.",
+        )
 
 
 @router.post("/custom", response_model=ProviderConfigResponse, status_code=status.HTTP_201_CREATED)
@@ -199,7 +337,7 @@ def delete_provider_config_by_id(
     ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
-    """Deletes a custom provider configuration from the active workspace."""
+    """Deletes a provider configuration from the active workspace."""
     record = (
         db.query(WorkspaceProviderConfig)
         .filter(

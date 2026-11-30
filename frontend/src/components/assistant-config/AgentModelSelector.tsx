@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Cpu } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Cpu, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -24,8 +24,7 @@ interface AgentModelSelectorProps {
 }
 
 /**
- * Allows selecting a pre-configured model (and specific custom provider instance when applicable)
- * from the Models menu.
+ * Allows selecting a pre-configured model (or custom provider instance) from the Models menu.
  */
 export const AgentModelSelector: React.FC<AgentModelSelectorProps> = ({
   selectedProviderId,
@@ -37,57 +36,78 @@ export const AgentModelSelector: React.FC<AgentModelSelectorProps> = ({
 }) => {
   const [allConfigs, setAllConfigs] = useState<WorkspaceProviderConfigDto[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    listProviderConfigs()
-      .then((rows) => {
-        if (active) setAllConfigs(rows);
-      })
-      .catch(() => {
-        // Ignore; empty catalog handled gracefully in UI
-      })
-      .finally(() => {
-        if (active) setLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
+  const loadConfigs = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      const rows = await listProviderConfigs();
+      setAllConfigs(rows);
+    } catch {
+      // Ignore; empty catalog handled gracefully in UI
+    } finally {
+      setLoaded(true);
+      setIsRefreshing(false);
+    }
   }, []);
 
-  const customConfigs = allConfigs.filter((c) => c.provider_id === "custom");
-  const providerCfg =
-    selectedProviderId === "custom"
-      ? customConfigs.find((c) => c.id === selectedProviderConfigId) || customConfigs[0]
-      : allConfigs.find((c) => c.provider_id === selectedProviderId);
-
-  // [Auto-Select Custom] When switching to custom and no config ID is bound yet, bind the first available one
   useEffect(() => {
-    if (!loaded) return;
-    if (selectedProviderId === "custom") {
-      if (customConfigs.length > 0 && !customConfigs.some((c) => c.id === selectedProviderConfigId)) {
-        onSelectProviderConfigId(customConfigs[0].id);
-      }
-    } else if (selectedProviderConfigId !== null) {
-      onSelectProviderConfigId(null);
-    }
-  }, [loaded, selectedProviderId, selectedProviderConfigId, customConfigs, onSelectProviderConfigId]);
+    void loadConfigs();
+  }, [loadConfigs]);
 
-  const availableModels = providerCfg?.models || [];
+  const isCustom = selectedProviderId === "custom";
+  const customConfigs = allConfigs.filter((c) => c.provider_id === "custom");
+  const selectedCustomCfg = isCustom
+    ? customConfigs.find((c) => c.id === selectedProviderConfigId) || customConfigs[0]
+    : undefined;
+
+  const standardCfg = !isCustom
+    ? allConfigs.find((c) => c.provider_id === selectedProviderId)
+    : undefined;
+  const availableModels = isCustom
+    ? selectedCustomCfg?.models || []
+    : standardCfg?.models || [];
+
   // [Compatibility] Preserve an agent's previously saved model even if not yet in the workspace catalog
   const selectableModels =
-    activeModel && !availableModels.includes(activeModel)
+    !isCustom && activeModel && !availableModels.includes(activeModel)
       ? [activeModel, ...availableModels]
       : availableModels;
 
   useEffect(() => {
-    if (loaded && !activeModel && availableModels.length > 0) {
-      onSelectModel(availableModels[0]);
+    if (!loaded) return;
+    if (isCustom) {
+      if (selectedCustomCfg) {
+        if (selectedProviderConfigId !== selectedCustomCfg.id) {
+          onSelectProviderConfigId(selectedCustomCfg.id);
+        }
+        if (!activeModel && selectedCustomCfg.models.length > 0) {
+          onSelectModel(selectedCustomCfg.models[0]);
+        }
+      }
+    } else {
+      if (selectedProviderConfigId !== null) {
+        onSelectProviderConfigId(null);
+      }
+      if (!activeModel && availableModels.length > 0) {
+        onSelectModel(availableModels[0]);
+      }
     }
-  }, [loaded, activeModel, availableModels, onSelectModel]);
+  }, [
+    loaded,
+    isCustom,
+    selectedCustomCfg,
+    selectedProviderConfigId,
+    activeModel,
+    availableModels,
+    onSelectProviderConfigId,
+    onSelectModel,
+  ]);
+
+  const hasNoConfig = isCustom ? customConfigs.length === 0 : selectableModels.length === 0;
 
   return (
-    <div className="space-y-3 pb-6 border-b border-zinc-200">
+    <div className="space-y-2.5 pb-6 border-b border-zinc-200">
       <div className="flex items-center justify-between gap-2">
         <Label className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
           <Cpu className="w-3.5 h-3.5 text-zinc-500" />
@@ -104,67 +124,115 @@ export const AgentModelSelector: React.FC<AgentModelSelectorProps> = ({
         )}
       </div>
 
-      {selectedProviderId === "custom" && customConfigs.length > 0 && (
-        <div className="space-y-1.5">
-          <Label className="text-[11px] font-medium text-zinc-600">Custom Provider Instance</Label>
-          <Select
-            value={providerCfg?.id || ""}
-            onValueChange={(id) => {
-              onSelectProviderConfigId(id);
-              const nextCfg = customConfigs.find((c) => c.id === id);
-              onSelectModel(nextCfg?.models?.[0] || "");
-            }}
-          >
-            <SelectTrigger className="max-w-md h-9 bg-white">
-              <SelectValue placeholder="Select a custom provider..." />
-            </SelectTrigger>
-            <SelectContent>
-              {customConfigs.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.custom_name || c.base_url || "Custom Provider"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {selectableModels.length === 0 ? (
+      {hasNoConfig ? (
         <div className="p-3 rounded-md border border-dashed border-zinc-300 bg-zinc-50/70 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-zinc-600">
-            No models configured for{" "}
-            <strong>
-              {selectedProviderId === "custom" && providerCfg?.custom_name
-                ? providerCfg.custom_name
-                : selectedProviderId}
-            </strong>{" "}
-            yet.
+            No models configured for <strong>{selectedProviderId}</strong> yet.
           </span>
           {onOpenModelsConfig && (
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isRefreshing}
+                onClick={() => void loadConfigs()}
+                title="Refresh models list"
+                aria-label="Refresh models list"
+                className="h-7 w-7 p-0 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenModelsConfig}
+                className="h-7 text-xs cursor-pointer"
+              >
+                Configure in Models
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : isCustom ? (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 max-w-md">
+            <Select
+              value={selectedCustomCfg?.id || ""}
+              onValueChange={(id) => {
+                onSelectProviderConfigId(id);
+                const nextCfg = customConfigs.find((c) => c.id === id);
+                onSelectModel(nextCfg?.models?.[0] || "");
+              }}
+            >
+              <SelectTrigger className="flex-1 h-9 bg-white">
+                <SelectValue placeholder="Select a custom provider..." />
+              </SelectTrigger>
+              <SelectContent>
+                {customConfigs.map((cfg) => (
+                  <SelectItem key={cfg.id} value={cfg.id}>
+                    {cfg.custom_name || cfg.base_url || "Custom"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={onOpenModelsConfig}
-              className="h-7 text-xs cursor-pointer"
+              disabled={isRefreshing}
+              onClick={() => void loadConfigs()}
+              title="Refresh models list"
+              aria-label="Refresh models list"
+              className="h-9 w-9 p-0 shrink-0 cursor-pointer"
             >
-              Configure in Models
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
             </Button>
+          </div>
+
+          {availableModels.length > 1 && (
+            <Select value={activeModel} onValueChange={onSelectModel}>
+              <SelectTrigger className="max-w-md h-9 bg-white">
+                <SelectValue placeholder="Select a model..." />
+              </SelectTrigger>
+              <SelectContent>
+                {availableModels.map((model) => (
+                  <SelectItem key={model} value={model} className="font-mono">
+                    {model}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
         </div>
       ) : (
-        <Select value={activeModel} onValueChange={onSelectModel}>
-          <SelectTrigger className="max-w-md h-9 bg-white">
-            <SelectValue placeholder="Select a model..." />
-          </SelectTrigger>
-          <SelectContent>
-            {selectableModels.map((model) => (
-              <SelectItem key={model} value={model} className="font-mono">
-                {model}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex items-center gap-2 max-w-md">
+          <Select value={activeModel} onValueChange={onSelectModel}>
+            <SelectTrigger className="flex-1 h-9 bg-white">
+              <SelectValue placeholder="Select a model..." />
+            </SelectTrigger>
+            <SelectContent>
+              {selectableModels.map((model) => (
+                <SelectItem key={model} value={model} className="font-mono">
+                  {model}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isRefreshing}
+            onClick={() => void loadConfigs()}
+            title="Refresh models list"
+            aria-label="Refresh models list"
+            className="h-9 w-9 p-0 shrink-0 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
       )}
     </div>
   );

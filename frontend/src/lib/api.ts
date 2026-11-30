@@ -14,6 +14,8 @@ import {
   AssistantCreatePayload,
   AssistantUpdatePayload,
   ProviderConfigUpsertPayload,
+  ProviderTestPayload,
+  ProviderTestResponse,
   WorkspaceProviderConfigDto,
 } from '@/types/agent';
 import { McpConfigResponseDto, McpServerDto, McpTestResponseDto } from '@/types/mcp';
@@ -886,4 +888,16 @@ export async function deleteProviderConfigById(configId: string): Promise<void> 
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to delete provider config (${res.status})`));
+}
+
+export async function testProviderConnection(
+  payload: ProviderTestPayload,
+): Promise<ProviderTestResponse> {
+  const res = await apiFetch(`${API_BASE_URL}/models/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Connection test failed (${res.status})`));
+  return res.json();
 }

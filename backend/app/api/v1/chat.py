@@ -138,6 +138,7 @@ def _get_provider(
     system_instruction: str | None = None,
     enable_reasoning: bool = False,
     reasoning_effort: Literal["low", "medium", "high"] = "medium",
+    default_headers: dict[str, str] | None = None,
 ) -> ModelProvider:
     """Factory helper to instantiate a concrete ModelProvider instance via ProviderAdapterRegistry.
 
@@ -165,6 +166,7 @@ def _get_provider(
         system_prompt=system_instruction,
         base_url=base_url,
         api_key=api_key,
+        provider_params={"default_headers": default_headers} if default_headers else {},
     )
     return ProviderAdapterRegistry.get_provider(config)
 
@@ -567,11 +569,12 @@ def _resolve_provider_credentials(
     request: ChatRequest,
     db: Session,
     workspace_id: str | None = None,
-) -> tuple[str | None, str | None, str | None]:
-    """Resolves API key, base URL, and system instruction from request or persisted database config."""
+) -> tuple[str | None, str | None, str | None, dict[str, str]]:
+    """Resolves API key, base URL, system instruction, and custom gateway headers."""
     api_key = request.api_key
     base_url = request.base_url
     system_instruction = request.system_instruction
+    custom_headers: dict[str, str] = {}
 
     # [Agent Override] If agent_id (or legacy assistant_id) provided, adopt agent's persona and model configuration
     target_agent_id = request.agent_id or request.assistant_id
@@ -606,7 +609,11 @@ def _resolve_provider_credentials(
             if not system_instruction and matched_agent.instructions:
                 system_instruction = matched_agent.instructions
 
-    if workspace_id and request.provider_name and (not api_key or not base_url):
+    if (
+        workspace_id
+        and request.provider_name
+        and (not api_key or not base_url or not custom_headers)
+    ):
         # [Workspace Models Fallback] Prefer the exact provider_config_id when bound (multi-custom), else match provider_id
         prov_cfg: WorkspaceProviderConfig | None = None
         if agent and agent.provider_config_id:
@@ -632,8 +639,19 @@ def _resolve_provider_credentials(
                 api_key = decrypt_api_key(prov_cfg.api_key_encrypted)
             if not base_url and prov_cfg.base_url:
                 base_url = prov_cfg.base_url
+            if prov_cfg.custom_headers_encrypted:
+                raw_hdrs = decrypt_api_key(prov_cfg.custom_headers_encrypted)
+                if raw_hdrs:
+                    try:
+                        parsed_hdrs = json.loads(raw_hdrs)
+                        if isinstance(parsed_hdrs, dict):
+                            custom_headers = {
+                                str(k): str(v) for k, v in parsed_hdrs.items() if str(k).strip()
+                            }
+                    except ValueError:
+                        pass
 
-    return api_key, base_url, system_instruction
+    return api_key, base_url, system_instruction, custom_headers
 
 
 def _resolve_target_agent(
@@ -761,8 +779,8 @@ async def generate_chat(
     db: Annotated[Session, Depends(get_db)],
 ) -> ChatResponse:
     """Synchronous chat endpoint generating a complete response."""
-    resolved_api_key, resolved_base_url, resolved_system_prompt = _resolve_provider_credentials(
-        payload, db, workspace_id=ctx.workspace_id
+    resolved_api_key, resolved_base_url, resolved_system_prompt, resolved_headers = (
+        _resolve_provider_credentials(payload, db, workspace_id=ctx.workspace_id)
     )
     target_agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
     resolved_enable_reasoning = (
@@ -787,6 +805,7 @@ async def generate_chat(
         system_instruction=resolved_system_prompt,
         enable_reasoning=resolved_enable_reasoning,
         reasoning_effort=resolved_reasoning_effort,
+        default_headers=resolved_headers,
     )
     agent_policy = parse_agent_policies(target_agent.policies if target_agent else None)
     agent_tools = await build_langchain_tools_for_agent(target_agent, db)
@@ -898,8 +917,8 @@ async def stream_chat(
     db: Annotated[Session, Depends(get_db)],
 ) -> StreamingResponse:
     """Streaming chat endpoint serving real-time Server-Sent Events (SSE)."""
-    resolved_api_key, resolved_base_url, resolved_system_prompt = _resolve_provider_credentials(
-        payload, db, workspace_id=ctx.workspace_id
+    resolved_api_key, resolved_base_url, resolved_system_prompt, resolved_headers = (
+        _resolve_provider_credentials(payload, db, workspace_id=ctx.workspace_id)
     )
     target_agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
     resolved_enable_reasoning = (
@@ -924,6 +943,7 @@ async def stream_chat(
         system_instruction=resolved_system_prompt,
         enable_reasoning=resolved_enable_reasoning,
         reasoning_effort=resolved_reasoning_effort,
+        default_headers=resolved_headers,
     )
     agent_policy = parse_agent_policies(target_agent.policies if target_agent else None)
     agent_tools = await build_langchain_tools_for_agent(target_agent, db)
