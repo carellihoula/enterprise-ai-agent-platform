@@ -9,3 +9,4 @@ export * from "./ReasoningToggle";
 export * from "./SystemPromptEditor";
 export * from "./ToolsEditor";
 export * from "./PoliciesEditor";
+export * from "./AgentVisibilitySelector";

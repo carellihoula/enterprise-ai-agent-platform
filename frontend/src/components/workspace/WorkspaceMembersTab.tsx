@@ -6,6 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   createWorkspaceInvitation,
   listWorkspaceMembers,
   removeWorkspaceMember,
@@ -29,7 +36,7 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
   const [members, setMembers] = useState<WorkspaceMemberDto[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("member");
-  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+  const [sentInvite, setSentInvite] = useState<{ email: string; link: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,10 +66,15 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setGeneratedToken(null);
+    setSentInvite(null);
     try {
-      const inv = await createWorkspaceInvitation(workspaceId, inviteEmail, inviteRole);
-      setGeneratedToken(inv.invite_token);
+      const targetEmail = inviteEmail.trim();
+      const inv = await createWorkspaceInvitation(workspaceId, targetEmail, inviteRole);
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      setSentInvite({
+        email: targetEmail,
+        link: `${origin}/?invite_token=${encodeURIComponent(inv.invite_token)}`,
+      });
       setInviteEmail("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invitation failed");
@@ -89,9 +101,9 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
     }
   };
 
-  const copyToken = () => {
-    if (!generatedToken) return;
-    navigator.clipboard.writeText(generatedToken);
+  const copyInviteLink = () => {
+    if (!sentInvite) return;
+    navigator.clipboard.writeText(sentInvite.link);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -122,25 +134,44 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
               placeholder="colleague@company.com"
               className="flex-1 min-w-[200px] h-8 text-xs bg-white"
             />
-            <select
-              value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value)}
-              className="h-8 px-2.5 rounded-md border border-zinc-200 bg-white text-xs text-zinc-800"
-            >
-              <option value="admin">Admin</option>
-              <option value="builder">Builder</option>
-              <option value="member">Member</option>
-              <option value="viewer">Viewer</option>
-            </select>
+            <Select value={inviteRole} onValueChange={setInviteRole}>
+              <SelectTrigger className="w-[120px] h-8 bg-white">
+                <SelectValue placeholder="Role" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="admin">Admin</SelectItem>
+                <SelectItem value="builder">Builder</SelectItem>
+                <SelectItem value="member">Member</SelectItem>
+                <SelectItem value="viewer">Viewer</SelectItem>
+              </SelectContent>
+            </Select>
             <Button type="submit" size="sm" className="h-8 text-xs bg-zinc-900 text-white cursor-pointer">
-              Generate Invite
+              Send Invite
             </Button>
           </div>
-          {generatedToken && (
-            <div className="flex items-center justify-between gap-2 p-2 rounded bg-white border border-zinc-200 text-xs">
-              <span className="font-mono truncate text-zinc-700">{generatedToken}</span>
-              <Button type="button" variant="outline" size="sm" onClick={copyToken} className="h-7 px-2 text-xs">
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+          {sentInvite && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+              <span>
+                Invitation sent to <strong>{sentInvite.email}</strong>.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={copyInviteLink}
+                className="h-7 px-2.5 text-xs gap-1.5 bg-white text-zinc-800 cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy invite link</span>
+                  </>
+                )}
               </Button>
             </div>
           )}
@@ -161,17 +192,18 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {canManageMembers && m.user_id !== currentUserId ? (
-                <select
-                  value={m.role}
-                  onChange={(e) => handleRoleChange(m.user_id, e.target.value)}
-                  className="h-8 px-2 rounded-md border border-zinc-200 bg-white text-xs text-zinc-800"
-                >
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                <Select value={m.role} onValueChange={(val) => handleRoleChange(m.user_id, val)}>
+                  <SelectTrigger className="w-[110px] h-8 bg-white capitalize">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ROLES.map((r) => (
+                      <SelectItem key={r} value={r} className="capitalize">
+                        {r}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               ) : (
                 <Badge variant="secondary" className="text-xs capitalize">
                   {m.role}

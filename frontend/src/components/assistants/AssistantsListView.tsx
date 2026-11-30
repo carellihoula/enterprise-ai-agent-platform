@@ -58,16 +58,20 @@ export const AssistantsListView: React.FC<AssistantsListViewProps> = ({
             </div>
             <h3 className="text-xs font-semibold text-zinc-900">No Agents Configured</h3>
             <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-              Create your first specialized agent to start chatting with tailored personas, knowledge bases, and tools.
+              {canWriteAgents
+                ? "Create your first specialized agent to start chatting with tailored personas, knowledge bases, and tools."
+                : "No agents have been shared with you in this organization yet."}
             </p>
-            <Button
-              size="sm"
-              onClick={onCreateAssistant}
-              className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-3.5 py-1.5 gap-1.5 shadow-none transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5 text-white" />
-              <span>Create Agent</span>
-            </Button>
+            {canWriteAgents && (
+              <Button
+                size="sm"
+                onClick={onCreateAssistant}
+                className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-3.5 py-1.5 gap-1.5 shadow-none transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5 text-white" />
+                <span>Create Agent</span>
+              </Button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

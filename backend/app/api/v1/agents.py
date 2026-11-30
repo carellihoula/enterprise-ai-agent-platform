@@ -18,15 +18,164 @@ from app.models.agent import (
     AgentCreate,
     AgentResponse,
     AgentUpdate,
+    AgentVisibility,
     KnowledgeSource,
     ModelSpec,
+)
+from app.models.auth import (
+    AgentGroupShare,
+    AgentUserShare,
+    User,
+    WorkspaceGroup,
+    WorkspaceGroupMember,
+    WorkspaceMember,
 )
 from app.models.entities import Agent
 
 router = APIRouter(prefix="/agents", tags=["Agents"])
 
+_VALID_VISIBILITIES: set[str] = {"private", "groups", "shared", "workspace_public"}
 
-def _to_response(agent: Agent) -> AgentResponse:
+
+def _user_group_ids(db: Session, workspace_id: str, user_id: str) -> set[str]:
+    """Returns the set of group IDs the user belongs to inside the active workspace."""
+    rows = (
+        db.query(WorkspaceGroupMember.group_id)
+        .join(WorkspaceGroup, WorkspaceGroup.id == WorkspaceGroupMember.group_id)
+        .filter(
+            WorkspaceGroup.workspace_id == workspace_id,
+            WorkspaceGroupMember.user_id == user_id,
+        )
+        .all()
+    )
+    return {row[0] for row in rows}
+
+
+def _agent_group_ids_map(db: Session, agent_ids: list[str]) -> dict[str, list[str]]:
+    """Loads shared group UUIDs keyed by agent ID for a batch of agents."""
+    if not agent_ids:
+        return {}
+    rows = (
+        db.query(AgentGroupShare.agent_id, AgentGroupShare.group_id)
+        .filter(AgentGroupShare.agent_id.in_(agent_ids))
+        .all()
+    )
+    mapping: dict[str, list[str]] = {}
+    for agent_id, group_id in rows:
+        mapping.setdefault(agent_id, []).append(group_id)
+    return mapping
+
+
+def _agent_user_ids_map(db: Session, agent_ids: list[str]) -> dict[str, list[str]]:
+    """Loads shared user UUIDs keyed by agent ID for a batch of agents."""
+    if not agent_ids:
+        return {}
+    rows = (
+        db.query(AgentUserShare.agent_id, AgentUserShare.user_id)
+        .filter(AgentUserShare.agent_id.in_(agent_ids))
+        .all()
+    )
+    mapping: dict[str, list[str]] = {}
+    for agent_id, user_id in rows:
+        mapping.setdefault(agent_id, []).append(user_id)
+    return mapping
+
+
+def _can_access_agent(
+    agent: Agent,
+    ctx: AuthContext,
+    user_groups: set[str],
+    agent_groups: set[str],
+    agent_users: set[str],
+) -> bool:
+    """Evaluates whether the caller can view/use an agent based on workspace and sharing rules."""
+    if agent.workspace_id != ctx.workspace_id:
+        return False
+    if ctx.role in {"owner", "admin"} or agent.created_by == ctx.user_id:
+        return True
+    if agent.visibility == "workspace_public":
+        return True
+    if agent.visibility in {"groups", "shared"}:
+        return (ctx.user_id in agent_users) or bool(user_groups & agent_groups)
+    return False
+
+
+def _can_modify_agent(agent: Agent, ctx: AuthContext) -> bool:
+    """Restricts agent edits/deletions to workspace admins/owners or the agent's creator."""
+    return ctx.role in {"owner", "admin"} or agent.created_by == ctx.user_id
+
+
+def _sync_agent_groups(
+    db: Session,
+    agent_id: str,
+    workspace_id: str,
+    group_ids: list[str],
+) -> list[str]:
+    """Replaces group share links for an agent after validating groups belong to the workspace."""
+    unique_ids = list(dict.fromkeys(gid.strip() for gid in group_ids if gid.strip()))
+    valid_ids: list[str] = []
+    if unique_ids:
+        rows = (
+            db.query(WorkspaceGroup.id)
+            .filter(
+                WorkspaceGroup.workspace_id == workspace_id,
+                WorkspaceGroup.id.in_(unique_ids),
+            )
+            .all()
+        )
+        valid_ids = [r[0] for r in rows]
+
+    db.query(AgentGroupShare).filter(AgentGroupShare.agent_id == agent_id).delete(
+        synchronize_session=False
+    )
+    for gid in valid_ids:
+        db.add(AgentGroupShare(agent_id=agent_id, group_id=gid))
+    return valid_ids
+
+
+def _sync_agent_users(
+    db: Session,
+    agent_id: str,
+    workspace_id: str,
+    user_ids: list[str],
+) -> list[str]:
+    """Replaces individual user share links for an agent after validating workspace membership."""
+    unique_ids = list(dict.fromkeys(uid.strip() for uid in user_ids if uid.strip()))
+    valid_ids: list[str] = []
+    if unique_ids:
+        rows = (
+            db.query(WorkspaceMember.user_id)
+            .filter(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.user_id.in_(unique_ids),
+            )
+            .all()
+        )
+        valid_ids = [r[0] for r in rows]
+
+    db.query(AgentUserShare).filter(AgentUserShare.agent_id == agent_id).delete(
+        synchronize_session=False
+    )
+    for uid in valid_ids:
+        db.add(AgentUserShare(agent_id=agent_id, user_id=uid))
+    return valid_ids
+
+
+def _creator_info_map(db: Session, user_ids: list[str | None]) -> dict[str, tuple[str | None, str]]:
+    """Loads (full_name, email) tuples keyed by user ID for agent owner attribution."""
+    clean_ids = list({uid for uid in user_ids if uid})
+    if not clean_ids:
+        return {}
+    rows = db.query(User.id, User.full_name, User.email).filter(User.id.in_(clean_ids)).all()
+    return {uid: (full_name, email) for uid, full_name, email in rows}
+
+
+def _to_response(
+    agent: Agent,
+    shared_group_ids: list[str] | None = None,
+    shared_user_ids: list[str] | None = None,
+    creator_info: tuple[str | None, str] | None = None,
+) -> AgentResponse:
     """Converts an Agent ORM entity into a public AgentResponse schema with masked credentials.
 
     Args:
@@ -60,8 +209,16 @@ def _to_response(agent: Agent) -> AgentResponse:
         KnowledgeSource(**k) if isinstance(k, dict) else k for k in (agent.knowledge or [])
     ]
 
+    visibility: AgentVisibility = cast(
+        AgentVisibility,
+        agent.visibility if agent.visibility in _VALID_VISIBILITIES else "private",
+    )
+
     return AgentResponse(
         id=agent.id,
+        created_by=agent.created_by,
+        created_by_name=creator_info[0] if creator_info else None,
+        created_by_email=creator_info[1] if creator_info else None,
         name=agent.name,
         description=agent.description,
         instructions=agent.instructions,
@@ -71,6 +228,9 @@ def _to_response(agent: Agent) -> AgentResponse:
         knowledge=knowledge_sources,
         policies=agent.policies or {},
         is_default=agent.is_default,
+        visibility=visibility,
+        shared_group_ids=shared_group_ids or [],
+        shared_user_ids=shared_user_ids or [],
         has_api_key=bool(agent.api_key_encrypted),
         created_at=agent.created_at,
         updated_at=agent.updated_at,
@@ -82,15 +242,38 @@ def list_agents(
     ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_READ.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[AgentResponse]:
-    """Retrieves all registered agents in the active workspace."""
-    # [Query] Scope agents strictly to the caller's active workspace
+    """Retrieves all accessible agents in the active workspace based on visibility, users, and groups."""
     records = (
         db.query(Agent)
         .filter(Agent.workspace_id == ctx.workspace_id)
         .order_by(Agent.is_default.desc(), Agent.created_at.asc())
         .all()
     )
-    return [_to_response(record) for record in records]
+    agent_ids = [r.id for r in records]
+    user_groups = _user_group_ids(db, ctx.workspace_id, ctx.user_id)
+    groups_map = _agent_group_ids_map(db, agent_ids)
+    users_map = _agent_user_ids_map(db, agent_ids)
+    visible = [
+        r
+        for r in records
+        if _can_access_agent(
+            r,
+            ctx,
+            user_groups,
+            set(groups_map.get(r.id, [])),
+            set(users_map.get(r.id, [])),
+        )
+    ]
+    creators_map = _creator_info_map(db, [r.created_by for r in visible])
+    return [
+        _to_response(
+            r,
+            groups_map.get(r.id, []),
+            users_map.get(r.id, []),
+            creators_map.get(r.created_by) if r.created_by else None,
+        )
+        for r in visible
+    ]
 
 
 @router.post("", response_model=AgentResponse, status_code=status.HTTP_201_CREATED)
@@ -135,12 +318,24 @@ def create_agent(
         api_key_encrypted=encrypted_key,
         base_url=payload.model.base_url.strip() if payload.model.base_url else None,
         is_default=payload.is_default,
+        visibility=payload.visibility,
         tools=payload.tools,
         knowledge=serialized_knowledge,
         policies=payload.policies,
     )
     db.add(record)
     db.flush()
+    is_shared = payload.visibility in {"groups", "shared"}
+    shared_ids = (
+        _sync_agent_groups(db, record.id, ctx.workspace_id, payload.shared_group_ids)
+        if is_shared
+        else []
+    )
+    shared_uids = (
+        _sync_agent_users(db, record.id, ctx.workspace_id, payload.shared_user_ids)
+        if is_shared
+        else []
+    )
     record_audit_event(
         db=db,
         action="agent.create",
@@ -148,12 +343,18 @@ def create_agent(
         actor_user_id=ctx.user_id,
         resource_type="agent",
         resource_id=record.id,
-        metadata={"name": record.name},
+        metadata={"name": record.name, "visibility": payload.visibility},
     )
     db.commit()
     db.refresh(record)
 
-    return _to_response(record)
+    creators_map = _creator_info_map(db, [record.created_by])
+    return _to_response(
+        record,
+        shared_ids,
+        shared_uids,
+        creators_map.get(record.created_by) if record.created_by else None,
+    )
 
 
 @router.get("/{agent_id}", response_model=AgentResponse, status_code=status.HTTP_200_OK)
@@ -162,7 +363,7 @@ def get_agent(
     ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_READ.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> AgentResponse:
-    """Retrieves an existing agent configuration by UUID within the active workspace."""
+    """Retrieves an existing agent configuration by UUID if accessible to the caller."""
     record = (
         db.query(Agent).filter(Agent.id == agent_id, Agent.workspace_id == ctx.workspace_id).first()
     )
@@ -171,7 +372,21 @@ def get_agent(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Agent '{agent_id}' not found",
         )
-    return _to_response(record)
+    shared_ids = _agent_group_ids_map(db, [record.id]).get(record.id, [])
+    shared_uids = _agent_user_ids_map(db, [record.id]).get(record.id, [])
+    user_groups = _user_group_ids(db, ctx.workspace_id, ctx.user_id)
+    if not _can_access_agent(record, ctx, user_groups, set(shared_ids), set(shared_uids)):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Agent '{agent_id}' not found",
+        )
+    creators_map = _creator_info_map(db, [record.created_by])
+    return _to_response(
+        record,
+        shared_ids,
+        shared_uids,
+        creators_map.get(record.created_by) if record.created_by else None,
+    )
 
 
 @router.put("/{agent_id}", response_model=AgentResponse, status_code=status.HTTP_200_OK)
@@ -189,6 +404,11 @@ def update_agent(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Agent '{agent_id}' not found",
+        )
+    if not _can_modify_agent(record, ctx):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only workspace admins or the agent creator can modify this agent.",
         )
 
     if payload.is_default is True:
@@ -234,11 +454,44 @@ def update_agent(
         record.knowledge = [k.model_dump() for k in payload.knowledge]
     if payload.policies is not None:
         record.policies = payload.policies
+    if payload.visibility is not None:
+        record.visibility = payload.visibility
+
+    is_shared = record.visibility in {"groups", "shared"}
+    if payload.shared_group_ids is not None or payload.visibility is not None:
+        target_ids = (
+            payload.shared_group_ids
+            if payload.shared_group_ids is not None
+            else _agent_group_ids_map(db, [record.id]).get(record.id, [])
+        )
+        shared_ids = _sync_agent_groups(
+            db, record.id, ctx.workspace_id, target_ids if is_shared else []
+        )
+    else:
+        shared_ids = _agent_group_ids_map(db, [record.id]).get(record.id, [])
+
+    if payload.shared_user_ids is not None or payload.visibility is not None:
+        target_uids = (
+            payload.shared_user_ids
+            if payload.shared_user_ids is not None
+            else _agent_user_ids_map(db, [record.id]).get(record.id, [])
+        )
+        shared_uids = _sync_agent_users(
+            db, record.id, ctx.workspace_id, target_uids if is_shared else []
+        )
+    else:
+        shared_uids = _agent_user_ids_map(db, [record.id]).get(record.id, [])
 
     db.commit()
     db.refresh(record)
 
-    return _to_response(record)
+    creators_map = _creator_info_map(db, [record.created_by])
+    return _to_response(
+        record,
+        shared_ids,
+        shared_uids,
+        creators_map.get(record.created_by) if record.created_by else None,
+    )
 
 
 @router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -255,6 +508,11 @@ def delete_agent(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Agent '{agent_id}' not found",
+        )
+    if not _can_modify_agent(record, ctx):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only workspace admins or the agent creator can delete this agent.",
         )
     record_audit_event(
         db=db,

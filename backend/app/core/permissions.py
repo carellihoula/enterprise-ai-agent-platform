@@ -34,6 +34,7 @@ class Permission(StrEnum):
     MEMORIES_WRITE = "memories:write"
     MEMBERS_READ = "members:read"
     MEMBERS_MANAGE = "members:manage"
+    GROUPS_MANAGE = "groups:manage"
     WORKSPACE_MANAGE = "workspace:manage"
     APIKEYS_MANAGE = "apikeys:manage"
     AUDIT_READ = "audit:read"
@@ -74,6 +75,7 @@ _BUILDER_PERMISSIONS: frozenset[str] = _MEMBER_PERMISSIONS | frozenset(
 _ADMIN_PERMISSIONS: frozenset[str] = _BUILDER_PERMISSIONS | frozenset(
     {
         Permission.MEMBERS_MANAGE.value,
+        Permission.GROUPS_MANAGE.value,
         Permission.WORKSPACE_MANAGE.value,
         Permission.APIKEYS_MANAGE.value,
         Permission.AUDIT_READ.value,

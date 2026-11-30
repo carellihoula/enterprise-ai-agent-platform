@@ -66,6 +66,12 @@ export interface InvitationDto {
   expires_at: string;
 }
 
+export interface InvitationPreviewResponse {
+  workspace_name: string;
+  email: string;
+  role: string;
+}
+
 export interface ApiKeyDto {
   id: string;
   name: string;
@@ -89,5 +95,14 @@ export interface AuditLogDto {
   resource_id?: string | null;
   metadata_json: Record<string, unknown>;
   ip_address?: string | null;
+  created_at: string;
+}
+
+export interface WorkspaceGroupDto {
+  id: string;
+  workspace_id: string;
+  name: string;
+  description?: string | null;
+  member_user_ids: string[];
   created_at: string;
 }

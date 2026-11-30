@@ -23,7 +23,9 @@ import {
   AuthTokenResponse,
   BootstrapStatusResponse,
   InvitationDto,
+  InvitationPreviewResponse,
   RegisterResponse,
+  WorkspaceGroupDto,
   WorkspaceMemberDto,
   WorkspaceSummary,
 } from '@/types/auth';
@@ -536,6 +538,17 @@ export async function fetchBootstrapStatus(): Promise<BootstrapStatusResponse> {
   return res.json();
 }
 
+export async function fetchInvitationPreview(token: string): Promise<InvitationPreviewResponse> {
+  const res = await fetch(
+    `${API_BASE_URL}/auth/invitation-preview?token=${encodeURIComponent(token)}`,
+    { cache: 'no-store' },
+  );
+  if (!res.ok) {
+    throw new Error(await _parseErrorDetail(res, 'Invalid or expired workspace invitation.'));
+  }
+  return res.json();
+}
+
 export async function loginUser(email: string, password: string): Promise<AuthTokenResponse> {
   const res = await fetch(`${API_BASE_URL}/auth/login`, {
     method: 'POST',
@@ -727,6 +740,48 @@ export async function listWorkspaceAuditLogs(workspaceId: string, limit = 50): P
   });
   if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to fetch audit logs (${res.status})`));
   return res.json();
+}
+
+export async function listWorkspaceGroups(workspaceId: string): Promise<WorkspaceGroupDto[]> {
+  const res = await apiFetch(`${API_BASE_URL}/workspaces/${workspaceId}/groups`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to load groups (${res.status})`));
+  return res.json();
+}
+
+export async function createWorkspaceGroup(
+  workspaceId: string,
+  name: string,
+  description?: string,
+  memberUserIds: string[] = [],
+): Promise<WorkspaceGroupDto> {
+  const res = await apiFetch(`${API_BASE_URL}/workspaces/${workspaceId}/groups`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, description, member_user_ids: memberUserIds }),
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to create group (${res.status})`));
+  return res.json();
+}
+
+export async function updateWorkspaceGroupMembers(
+  workspaceId: string,
+  groupId: string,
+  memberUserIds: string[],
+): Promise<WorkspaceGroupDto> {
+  const res = await apiFetch(`${API_BASE_URL}/workspaces/${workspaceId}/groups/${groupId}/members`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ member_user_ids: memberUserIds }),
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to update group members (${res.status})`));
+  return res.json();
+}
+
+export async function deleteWorkspaceGroup(workspaceId: string, groupId: string): Promise<void> {
+  const res = await apiFetch(`${API_BASE_URL}/workspaces/${workspaceId}/groups/${groupId}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to delete group (${res.status})`));
 }
 
 export async function requestPasswordReset(email: string): Promise<{ message: string }> {

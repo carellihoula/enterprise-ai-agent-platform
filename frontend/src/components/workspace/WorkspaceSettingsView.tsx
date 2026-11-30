@@ -1,14 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { Building2, LogOut, Plus, Shield } from "lucide-react";
+import { Building2, LogOut, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
-import { acceptWorkspaceInvitation } from "@/lib/api";
 import { WorkspaceMembersTab } from "./WorkspaceMembersTab";
+import { WorkspaceGroupsTab } from "./WorkspaceGroupsTab";
 import { WorkspaceApiKeysTab } from "./WorkspaceApiKeysTab";
 import { WorkspaceAuditTab } from "./WorkspaceAuditTab";
 
@@ -21,41 +20,19 @@ export const WorkspaceSettingsView: React.FC = () => {
     activeRole,
     hasPermission,
     switchWorkspace,
-    createNewWorkspace,
-    refreshProfile,
     logout,
   } = useAuth();
 
-  const [newWsName, setNewWsName] = useState("");
-  const [inviteToken, setInviteToken] = useState("");
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<"members" | "apikeys" | "audit">("members");
+  const [activeSubTab, setActiveSubTab] = useState<"members" | "groups" | "apikeys" | "audit">(
+    "members",
+  );
 
   if (!user || !activeWorkspaceId || !activeWorkspace) return null;
 
   const canManageMembers = hasPermission("members:manage");
+  const canManageGroups = hasPermission("groups:manage");
   const canManageApiKeys = hasPermission("apikeys:manage");
   const canReadAudit = hasPermission("audit:read");
-
-  const handleCreateWorkspace = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newWsName.trim()) return;
-    setStatusMsg(null);
-    await createNewWorkspace(newWsName.trim(), "team");
-    setNewWsName("");
-    setStatusMsg("Workspace created and activated.");
-  };
-
-  const handleAcceptInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteToken.trim()) return;
-    setStatusMsg(null);
-    const joined = await acceptWorkspaceInvitation(inviteToken.trim());
-    setInviteToken("");
-    await refreshProfile();
-    await switchWorkspace(joined.id);
-    setStatusMsg(`Joined workspace '${joined.name}'.`);
-  };
 
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-6">
@@ -81,17 +58,11 @@ export const WorkspaceSettingsView: React.FC = () => {
         </Button>
       </div>
 
-      {statusMsg && (
-        <div className="p-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
-          {statusMsg}
-        </div>
-      )}
-
-      <div className="grid md:grid-cols-2 gap-4">
+      {workspaces.length > 1 && (
         <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-3">
           <div className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
             <Building2 className="w-3.5 h-3.5" />
-            <span>Switch or Create Team Workspace</span>
+            <span>Switch Organization</span>
           </div>
           <select
             value={activeWorkspaceId}
@@ -104,38 +75,8 @@ export const WorkspaceSettingsView: React.FC = () => {
               </option>
             ))}
           </select>
-          <form onSubmit={handleCreateWorkspace} className="flex gap-2">
-            <Input
-              value={newWsName}
-              onChange={(e) => setNewWsName(e.target.value)}
-              placeholder="New team workspace name"
-              className="h-8 text-xs"
-            />
-            <Button type="submit" size="sm" className="h-8 text-xs gap-1 bg-zinc-900 text-white cursor-pointer">
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create</span>
-            </Button>
-          </form>
         </div>
-
-        <form
-          onSubmit={handleAcceptInvite}
-          className="p-4 rounded-lg border border-zinc-200 bg-white space-y-3"
-        >
-          <div className="text-xs font-medium text-zinc-700">Join Workspace via Invite Token</div>
-          <div className="flex gap-2">
-            <Input
-              value={inviteToken}
-              onChange={(e) => setInviteToken(e.target.value)}
-              placeholder="inv_..."
-              className="h-8 text-xs font-mono"
-            />
-            <Button type="submit" variant="outline" size="sm" className="h-8 text-xs cursor-pointer">
-              Join
-            </Button>
-          </div>
-        </form>
-      </div>
+      )}
 
       <div className="space-y-4 w-full">
         <TabsList>
@@ -143,7 +84,13 @@ export const WorkspaceSettingsView: React.FC = () => {
             active={activeSubTab === "members"}
             onClick={() => setActiveSubTab("members")}
           >
-            Members & Roles
+            Members &amp; Roles
+          </TabsTrigger>
+          <TabsTrigger
+            active={activeSubTab === "groups"}
+            onClick={() => setActiveSubTab("groups")}
+          >
+            Groups
           </TabsTrigger>
           {canManageApiKeys && (
             <TabsTrigger
@@ -168,6 +115,13 @@ export const WorkspaceSettingsView: React.FC = () => {
             workspaceId={activeWorkspaceId}
             currentUserId={user.id}
             canManageMembers={canManageMembers}
+          />
+        )}
+
+        {activeSubTab === "groups" && (
+          <WorkspaceGroupsTab
+            workspaceId={activeWorkspaceId}
+            canManageGroups={canManageGroups}
           />
         )}
 

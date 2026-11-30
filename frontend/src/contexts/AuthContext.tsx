@@ -10,12 +10,14 @@ import {
   logoutUser,
   refreshAuthToken,
   registerUser,
-  setActiveWorkspaceId,
+  setActiveWorkspaceId as setApiWorkspaceId,
   setAuthSession,
   setOnUnauthorizedCallback,
   verifyEmail,
 } from "@/lib/api";
 import { AuthTokenResponse, RegisterResponse, UserSummary, WorkspaceSummary } from "@/types/auth";
+
+const ACTIVE_WORKSPACE_STORAGE_KEY = "platform_active_workspace_id";
 
 interface AuthContextValue {
   user: UserSummary | null;
@@ -60,6 +62,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resetLocalState = useCallback(() => {
     clearAuthSession();
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(ACTIVE_WORKSPACE_STORAGE_KEY);
+    }
     setUser(null);
     setWorkspaces([]);
     setActiveWorkspaceId(null);
@@ -78,10 +83,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const applyTokenResponse = useCallback(
     async (data: AuthTokenResponse) => {
-      setAuthSession(data.access_token, data.active_workspace_id);
+      const savedId =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem(ACTIVE_WORKSPACE_STORAGE_KEY)
+          : null;
+      const hasSaved = savedId && data.workspaces.some((w) => w.id === savedId);
+      const resolvedWorkspaceId = hasSaved ? savedId : data.active_workspace_id;
+
+      setAuthSession(data.access_token, resolvedWorkspaceId);
+      if (typeof window !== "undefined" && resolvedWorkspaceId) {
+        window.localStorage.setItem(ACTIVE_WORKSPACE_STORAGE_KEY, resolvedWorkspaceId);
+      }
       setUser(data.user);
       setWorkspaces(data.workspaces);
-      setActiveWorkspaceId(data.active_workspace_id);
+      setActiveWorkspaceId(resolvedWorkspaceId);
       setNeedsSetup(false);
       await syncFromMe();
     },
@@ -165,6 +180,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const switchWorkspace = useCallback(
     async (workspaceId: string) => {
+      // [API Sync] Update the HTTP header state before calling /auth/me so the backend resolves the new workspace
+      setApiWorkspaceId(workspaceId);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(ACTIVE_WORKSPACE_STORAGE_KEY, workspaceId);
+      }
       setActiveWorkspaceId(workspaceId);
       await syncFromMe();
     },

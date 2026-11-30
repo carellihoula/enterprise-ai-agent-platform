@@ -29,6 +29,8 @@ from app.models.auth import (
     AuditLog,
     User,
     Workspace,
+    WorkspaceGroup,
+    WorkspaceGroupMember,
     WorkspaceInvitation,
     WorkspaceMember,
 )
@@ -638,3 +640,180 @@ def list_audit_logs(
         )
         for row in rows
     ]
+
+
+class CreateGroupRequest(BaseModel):
+    """Payload to create a workspace group for agent sharing."""
+
+    name: str = Field(..., min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=255)
+    member_user_ids: list[str] = Field(default_factory=list)
+
+
+class UpdateGroupMembersRequest(BaseModel):
+    """Payload to replace the member list of a workspace group."""
+
+    member_user_ids: list[str] = Field(default_factory=list)
+
+
+class WorkspaceGroupResponse(BaseModel):
+    """Public representation of a workspace group and its member user IDs."""
+
+    id: str
+    workspace_id: str
+    name: str
+    description: str | None = None
+    member_user_ids: list[str]
+    created_at: datetime
+
+
+@router.get("/{workspace_id}/groups", response_model=list[WorkspaceGroupResponse])
+def list_workspace_groups(
+    workspace_id: str,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_READ.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[WorkspaceGroupResponse]:
+    """Lists all user groups inside the active workspace."""
+    _ensure_same_workspace(ctx, workspace_id)
+    groups = (
+        db.query(WorkspaceGroup)
+        .filter(WorkspaceGroup.workspace_id == workspace_id)
+        .order_by(WorkspaceGroup.name.asc())
+        .all()
+    )
+    return [
+        WorkspaceGroupResponse(
+            id=g.id,
+            workspace_id=g.workspace_id,
+            name=g.name,
+            description=g.description,
+            member_user_ids=[m.user_id for m in g.members],
+            created_at=g.created_at,
+        )
+        for g in groups
+    ]
+
+
+@router.post(
+    "/{workspace_id}/groups",
+    response_model=WorkspaceGroupResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_workspace_group(
+    workspace_id: str,
+    payload: CreateGroupRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.GROUPS_MANAGE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> WorkspaceGroupResponse:
+    """Creates a new user group inside the workspace."""
+    _ensure_same_workspace(ctx, workspace_id)
+    clean_name = payload.name.strip()
+    existing = (
+        db.query(WorkspaceGroup)
+        .filter(WorkspaceGroup.workspace_id == workspace_id, WorkspaceGroup.name == clean_name)
+        .first()
+    )
+    if existing:
+        raise DomainError(f"Group '{clean_name}' already exists.", status_code=409)
+
+    group = WorkspaceGroup(
+        workspace_id=workspace_id,
+        name=clean_name,
+        description=payload.description.strip() if payload.description else None,
+        created_by=ctx.user_id,
+    )
+    db.add(group)
+    db.flush()
+
+    valid_member_ids: list[str] = []
+    if payload.member_user_ids:
+        rows = (
+            db.query(WorkspaceMember.user_id)
+            .filter(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.user_id.in_(payload.member_user_ids),
+            )
+            .all()
+        )
+        valid_member_ids = [r[0] for r in rows]
+        for uid in valid_member_ids:
+            db.add(WorkspaceGroupMember(group_id=group.id, user_id=uid))
+
+    db.commit()
+    db.refresh(group)
+    return WorkspaceGroupResponse(
+        id=group.id,
+        workspace_id=group.workspace_id,
+        name=group.name,
+        description=group.description,
+        member_user_ids=valid_member_ids,
+        created_at=group.created_at,
+    )
+
+
+@router.put("/{workspace_id}/groups/{group_id}/members", response_model=WorkspaceGroupResponse)
+def update_workspace_group_members(
+    workspace_id: str,
+    group_id: str,
+    payload: UpdateGroupMembersRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.GROUPS_MANAGE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> WorkspaceGroupResponse:
+    """Replaces the members of a workspace group."""
+    _ensure_same_workspace(ctx, workspace_id)
+    group = (
+        db.query(WorkspaceGroup)
+        .filter(WorkspaceGroup.id == group_id, WorkspaceGroup.workspace_id == workspace_id)
+        .first()
+    )
+    if not group:
+        raise DomainError("Group not found.", status_code=404)
+
+    valid_member_ids: list[str] = []
+    if payload.member_user_ids:
+        rows = (
+            db.query(WorkspaceMember.user_id)
+            .filter(
+                WorkspaceMember.workspace_id == workspace_id,
+                WorkspaceMember.user_id.in_(payload.member_user_ids),
+            )
+            .all()
+        )
+        valid_member_ids = list(dict.fromkeys(r[0] for r in rows))
+
+    db.query(WorkspaceGroupMember).filter(WorkspaceGroupMember.group_id == group.id).delete(
+        synchronize_session=False
+    )
+    for uid in valid_member_ids:
+        db.add(WorkspaceGroupMember(group_id=group.id, user_id=uid))
+
+    db.commit()
+    db.refresh(group)
+    return WorkspaceGroupResponse(
+        id=group.id,
+        workspace_id=group.workspace_id,
+        name=group.name,
+        description=group.description,
+        member_user_ids=valid_member_ids,
+        created_at=group.created_at,
+    )
+
+
+@router.delete("/{workspace_id}/groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workspace_group(
+    workspace_id: str,
+    group_id: str,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.GROUPS_MANAGE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    """Deletes a workspace group."""
+    _ensure_same_workspace(ctx, workspace_id)
+    group = (
+        db.query(WorkspaceGroup)
+        .filter(WorkspaceGroup.id == group_id, WorkspaceGroup.workspace_id == workspace_id)
+        .first()
+    )
+    if not group:
+        raise DomainError("Group not found.", status_code=404)
+    db.delete(group)
+    db.commit()

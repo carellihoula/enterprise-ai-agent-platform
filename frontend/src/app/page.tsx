@@ -33,6 +33,7 @@ import {
 
 export default function EnterpriseAppPage() {
   const { user, activeWorkspaceId, isLoading } = useAuth();
+  const [activeTab, setActiveTab] = useState<NavTabId>("home");
 
   if (isLoading) {
     return (
@@ -46,12 +47,23 @@ export default function EnterpriseAppPage() {
     return <LoginView />;
   }
 
-  return <AuthenticatedAppShell key={activeWorkspaceId ?? "default"} />;
+  return (
+    <AuthenticatedAppShell
+      key={activeWorkspaceId ?? "default"}
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+    />
+  );
 }
 
-function AuthenticatedAppShell() {
+function AuthenticatedAppShell({
+  activeTab,
+  setActiveTab,
+}: {
+  activeTab: NavTabId;
+  setActiveTab: React.Dispatch<React.SetStateAction<NavTabId>>;
+}) {
   const { refreshProfile, switchWorkspace } = useAuth();
-  const [activeTab, setActiveTab] = useState<NavTabId>("home");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

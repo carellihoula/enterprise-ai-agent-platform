@@ -12,8 +12,12 @@ import {
   Pencil,
   Trash2,
   Star,
+  Lock,
+  Users,
+  Globe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { AssistantCardProps } from "./types";
 
@@ -53,6 +57,13 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
   onDelete,
   onChatWithAssistant,
 }) => {
+  const { user, activeRole, hasPermission } = useAuth();
+  const isOrgAdmin = activeRole === "owner" || activeRole === "admin";
+  const isAgentOwner = Boolean(user?.id && assistant.created_by === user.id);
+  const canEdit = hasPermission("agents:write") && (isOrgAdmin || isAgentOwner);
+  const canDelete = hasPermission("agents:delete") && (isOrgAdmin || isAgentOwner);
+  const canChat = hasPermission("chat:run");
+
   return (
     <div
       onClick={() => onSelect?.(assistant)}
@@ -81,9 +92,30 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
                     Default
                   </span>
                 )}
+                {assistant.visibility === "workspace_public" ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-600 border border-zinc-200 shrink-0">
+                    <Globe className="w-2.5 h-2.5" />
+                    Org
+                  </span>
+                ) : assistant.visibility === "shared" || assistant.visibility === "groups" ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-600 border border-zinc-200 shrink-0">
+                    <Users className="w-2.5 h-2.5" />
+                    Shared
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-500 border border-zinc-200 shrink-0">
+                    <Lock className="w-2.5 h-2.5" />
+                    Private
+                  </span>
+                )}
               </div>
               <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
                 {assistant.model?.provider_id || assistant.provider_id || "groq"} / {assistant.model?.model_name || assistant.model_name || "default model"}
+                {(assistant.created_by_name || assistant.created_by_email) && (
+                  <span className="ml-2 text-zinc-400">
+                    · by {assistant.created_by_name || assistant.created_by_email}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -107,17 +139,19 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
         </div>
 
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onEdit?.(assistant)}
-            title="Edit assistant"
-            className="h-6 w-6 p-0 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-md"
-          >
-            <Pencil className="w-3 h-3" />
-          </Button>
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onEdit?.(assistant)}
+              title="Edit assistant"
+              className="h-6 w-6 p-0 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-md"
+            >
+              <Pencil className="w-3 h-3" />
+            </Button>
+          )}
 
-          {!assistant.is_default && (
+          {canDelete && !assistant.is_default && (
             <Button
               variant="ghost"
               size="sm"
@@ -129,14 +163,16 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
             </Button>
           )}
 
-          <Button
-            size="sm"
-            onClick={() => onChatWithAssistant?.(assistant)}
-            className="h-6 px-2.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium rounded-md gap-1 transition-colors ml-1"
-          >
-            <MessageSquare className="w-3 h-3 text-white" />
-            <span>Chat</span>
-          </Button>
+          {canChat && (
+            <Button
+              size="sm"
+              onClick={() => onChatWithAssistant?.(assistant)}
+              className="h-6 px-2.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium rounded-md gap-1 transition-colors ml-1"
+            >
+              <MessageSquare className="w-3 h-3 text-white" />
+              <span>Chat</span>
+            </Button>
+          )}
         </div>
       </div>
     </div>

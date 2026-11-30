@@ -3,6 +3,7 @@
  */
 
 export type ReasoningEffort = "low" | "medium" | "high";
+export type AgentVisibility = "private" | "groups" | "shared" | "workspace_public";
 
 export interface ModelSpec {
   provider_id: string;
@@ -32,6 +33,9 @@ export interface ToolSpec {
 
 export interface Agent {
   id: string;
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
   name: string;
   description?: string | null;
   avatar?: string | null;
@@ -50,6 +54,9 @@ export interface Agent {
   knowledge: Array<KnowledgeSource>;
   policies: Record<string, unknown> | Array<Record<string, unknown>>;
   is_default: boolean;
+  visibility?: AgentVisibility;
+  shared_group_ids?: string[];
+  shared_user_ids?: string[];
   has_api_key?: boolean;
   created_at: string;
   updated_at: string;
@@ -65,6 +72,9 @@ export interface AgentCreatePayload {
   knowledge?: Array<KnowledgeSource>;
   policies?: Record<string, unknown> | Array<Record<string, unknown>>;
   is_default?: boolean;
+  visibility?: AgentVisibility;
+  shared_group_ids?: string[];
+  shared_user_ids?: string[];
 }
 
 export interface AgentUpdatePayload {
@@ -77,6 +87,9 @@ export interface AgentUpdatePayload {
   knowledge?: Array<KnowledgeSource>;
   policies?: Record<string, unknown> | Array<Record<string, unknown>>;
   is_default?: boolean;
+  visibility?: AgentVisibility;
+  shared_group_ids?: string[];
+  shared_user_ids?: string[];
 }
 
 // [Compatibility Aliases]

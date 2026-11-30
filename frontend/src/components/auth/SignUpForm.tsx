@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Check, Circle, Eye, EyeOff, Info } from "lucide-react";
 import { toast } from "@/components/ui/toast";
-import type { RegisterResponse } from "@/types/auth";
+import { fetchInvitationPreview } from "@/lib/api";
+import type { InvitationPreviewResponse, RegisterResponse } from "@/types/auth";
 import { SocialAuthButtons } from "./SocialAuthButtons";
 import { VerifyEmailPendingView } from "./VerifyEmailView";
 
@@ -61,14 +62,32 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [invitationToken, setInvitationToken] = useState(initialInviteToken || "");
-  const [showInviteField, setShowInviteField] = useState(
-    Boolean(initialInviteToken) || (!allowPublicSignup && !needsSetup),
-  );
+  const invitationToken = initialInviteToken || "";
+  const isInvitedSignup = Boolean(invitationToken);
+  const [invitePreview, setInvitePreview] = useState<InvitationPreviewResponse | null>(null);
   const [showPw, setShowPw] = useState(false);
   const [alertState, setAlertState] = useState<{ type: "err" | "info"; msg: string } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!invitationToken) return;
+    let active = true;
+    fetchInvitationPreview(invitationToken)
+      .then((preview) => {
+        if (!active) return;
+        setInvitePreview(preview);
+        setEmail(preview.email);
+      })
+      .catch((err) => {
+        if (!active) return;
+        const msg = err instanceof Error ? err.message : "Invalid or expired workspace invitation.";
+        setAlertState({ type: "err", msg });
+      });
+    return () => {
+      active = false;
+    };
+  }, [invitationToken]);
 
   const strength = useMemo(() => computeStrength(password), [password]);
   const barColors = ["bg-[#eaeef2]", "bg-[#cf222e]", "bg-[#9a6700]", "bg-[#1a7f37]", "bg-[#1a7f37]"];
@@ -76,7 +95,7 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
-    if (usage === "team" && !workspaceName.trim()) {
+    if (!isInvitedSignup && usage === "team" && !workspaceName.trim()) {
       errs.org = "Please enter your organization name.";
     }
     if (!fullName.trim()) {
@@ -95,7 +114,11 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
       errs.terms = "You must accept the terms to continue.";
     }
     if (!needsSetup && !allowPublicSignup && !invitationToken.trim()) {
-      errs.inv = "An invitation token is required.";
+      setAlertState({
+        type: "err",
+        msg: "Public registration is disabled. Please use an invitation link from your administrator.",
+      });
+      return;
     }
 
     setFieldErrors(errs);
@@ -108,8 +131,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
         email: email.trim(),
         password,
         fullName: fullName.trim() || undefined,
-        workspaceName: workspaceName.trim() || undefined,
-        planTier: usage === "team" ? "team" : "personal",
+        workspaceName: isInvitedSignup ? undefined : workspaceName.trim() || undefined,
+        planTier: isInvitedSignup ? undefined : usage === "team" ? "team" : "personal",
         invitationToken: invitationToken.trim() || undefined,
       });
       if (res.verification_required) {
@@ -194,61 +217,65 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
       )}
 
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4 m-0">
-        <fieldset className="grid grid-cols-2 gap-2 border-0 m-0 p-0" aria-label="Account type">
-          <label
-            className={`relative flex flex-col gap-[2px] px-3 py-[10px] border rounded-[8px] cursor-pointer ${
-              usage === "me"
-                ? "border-[#1f2328] shadow-[0_0_0_1px_#1f2328] bg-[#f6f8fa]"
-                : "border-[#d1d9e0] bg-white"
-            }`}
-          >
-            <input
-              type="radio"
-              name="usage"
-              checked={usage === "me"}
-              onChange={() => setUsage("me")}
-              className="sr-only"
-            />
-            <b className="text-[13px] font-semibold text-[#1f2328]">Personal</b>
-            <span className="text-[12px] text-[#59636e]">A workspace just for you</span>
-          </label>
+        {!isInvitedSignup && (
+          <>
+            <fieldset className="grid grid-cols-2 gap-2 border-0 m-0 p-0" aria-label="Account type">
+              <label
+                className={`relative flex flex-col gap-[2px] px-3 py-[10px] border rounded-[8px] cursor-pointer ${
+                  usage === "me"
+                    ? "border-[#1f2328] shadow-[0_0_0_1px_#1f2328] bg-[#f6f8fa]"
+                    : "border-[#d1d9e0] bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="usage"
+                  checked={usage === "me"}
+                  onChange={() => setUsage("me")}
+                  className="sr-only"
+                />
+                <b className="text-[13px] font-semibold text-[#1f2328]">Personal</b>
+                <span className="text-[12px] text-[#59636e]">A workspace just for you</span>
+              </label>
 
-          <label
-            className={`relative flex flex-col gap-[2px] px-3 py-[10px] border rounded-[8px] cursor-pointer ${
-              usage === "team"
-                ? "border-[#1f2328] shadow-[0_0_0_1px_#1f2328] bg-[#f6f8fa]"
-                : "border-[#d1d9e0] bg-white"
-            }`}
-          >
-            <input
-              type="radio"
-              name="usage"
-              checked={usage === "team"}
-              onChange={() => setUsage("team")}
-              className="sr-only"
-            />
-            <b className="text-[13px] font-semibold text-[#1f2328]">Team</b>
-            <span className="text-[12px] text-[#59636e]">Invite your colleagues</span>
-          </label>
-        </fieldset>
+              <label
+                className={`relative flex flex-col gap-[2px] px-3 py-[10px] border rounded-[8px] cursor-pointer ${
+                  usage === "team"
+                    ? "border-[#1f2328] shadow-[0_0_0_1px_#1f2328] bg-[#f6f8fa]"
+                    : "border-[#d1d9e0] bg-white"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="usage"
+                  checked={usage === "team"}
+                  onChange={() => setUsage("team")}
+                  className="sr-only"
+                />
+                <b className="text-[13px] font-semibold text-[#1f2328]">Team</b>
+                <span className="text-[12px] text-[#59636e]">Invite your colleagues</span>
+              </label>
+            </fieldset>
 
-        {usage === "team" && (
-          <div className="flex flex-col gap-[6px]">
-            <label htmlFor="signup-org" className="text-[13px] font-medium text-[#1f2328]">
-              Organization name
-            </label>
-            <input
-              id="signup-org"
-              type="text"
-              autoComplete="organization"
-              value={workspaceName}
-              onChange={(e) => setWorkspaceName(e.target.value)}
-              placeholder="Acme Support"
-              aria-invalid={Boolean(fieldErrors.org)}
-              className="w-full h-[36px] px-3 border border-[#d1d9e0] rounded-[6px] bg-white text-[#1f2328] placeholder:text-[#59636e]/70 focus:outline-none focus:border-[#0969da] focus:shadow-[0_0_0_3px_rgba(9,105,218,0.25)] aria-[invalid=true]:border-[#cf222e]"
-            />
-            {fieldErrors.org && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.org}</p>}
-          </div>
+            {usage === "team" && (
+              <div className="flex flex-col gap-[6px]">
+                <label htmlFor="signup-org" className="text-[13px] font-medium text-[#1f2328]">
+                  Organization name
+                </label>
+                <input
+                  id="signup-org"
+                  type="text"
+                  autoComplete="organization"
+                  value={workspaceName}
+                  onChange={(e) => setWorkspaceName(e.target.value)}
+                  placeholder="Acme Support"
+                  aria-invalid={Boolean(fieldErrors.org)}
+                  className="w-full h-[36px] px-3 border border-[#d1d9e0] rounded-[6px] bg-white text-[#1f2328] placeholder:text-[#59636e]/70 focus:outline-none focus:border-[#0969da] focus:shadow-[0_0_0_3px_rgba(9,105,218,0.25)] aria-[invalid=true]:border-[#cf222e]"
+                />
+                {fieldErrors.org && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.org}</p>}
+              </div>
+            )}
+          </>
         )}
 
         <div className="flex flex-col gap-[6px]">
@@ -278,11 +305,14 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
             spellCheck={false}
             autoCapitalize="off"
             value={email}
+            readOnly={Boolean(invitePreview)}
             onChange={(e) => setEmail(e.target.value)}
             aria-invalid={Boolean(fieldErrors.email)}
-            className="w-full h-[36px] px-3 border border-[#d1d9e0] rounded-[6px] bg-white text-[#1f2328] focus:outline-none focus:border-[#0969da] focus:shadow-[0_0_0_3px_rgba(9,105,218,0.25)] aria-[invalid=true]:border-[#cf222e]"
+            className={`w-full h-[36px] px-3 border border-[#d1d9e0] rounded-[6px] focus:outline-none focus:border-[#0969da] focus:shadow-[0_0_0_3px_rgba(9,105,218,0.25)] aria-[invalid=true]:border-[#cf222e] ${
+              invitePreview ? "bg-[#f6f8fa] text-[#59636e] cursor-not-allowed" : "bg-white text-[#1f2328]"
+            }`}
           />
-          {usage === "team" && (
+          {!isInvitedSignup && usage === "team" && (
             <p className="m-0 text-[12px] text-[#59636e]">
               Use your work email address so your domain can be linked to your organization.
             </p>
@@ -342,31 +372,21 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
           {fieldErrors.pw && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.pw}</p>}
         </div>
 
-        {(showInviteField || (!allowPublicSignup && !needsSetup)) ? (
-          <div className="flex flex-col gap-[6px]">
-            <label htmlFor="signup-inv" className="text-[13px] font-medium text-[#1f2328]">
-              Invitation token {allowPublicSignup || needsSetup ? "(optional)" : "(required)"}
-            </label>
-            <input
-              id="signup-inv"
-              type="text"
-              value={invitationToken}
-              onChange={(e) => setInvitationToken(e.target.value)}
-              placeholder="inv_..."
-              aria-invalid={Boolean(fieldErrors.inv)}
-              className="w-full h-[36px] px-3 border border-[#d1d9e0] rounded-[6px] bg-white font-mono text-[13px] text-[#1f2328] focus:outline-none focus:border-[#0969da] focus:shadow-[0_0_0_3px_rgba(9,105,218,0.25)] aria-[invalid=true]:border-[#cf222e]"
-            />
-            {fieldErrors.inv && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.inv}</p>}
+        {invitationToken && (
+          <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-[13px]">
+            <Info className="w-4 h-4 text-[#0550ae] shrink-0 mt-0.5" />
+            <span className="text-[#1f2328]">
+              {invitePreview ? (
+                <>
+                  You are invited to join <strong>{invitePreview.workspace_name}</strong> as{" "}
+                  <strong className="capitalize">{invitePreview.role}</strong>.
+                </>
+              ) : (
+                "You are creating an account from an organization invitation link."
+              )}
+            </span>
           </div>
-        ) : !needsSetup ? (
-          <button
-            type="button"
-            onClick={() => setShowInviteField(true)}
-            className="self-start text-[12px] font-medium text-[#0969da] hover:underline cursor-pointer"
-          >
-            Have an invitation token?
-          </button>
-        ) : null}
+        )}
 
         <div className="flex flex-col gap-[6px]">
           <label className="flex items-start gap-[10px] text-[13px] font-normal cursor-pointer">

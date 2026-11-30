@@ -48,6 +48,7 @@ class Agent(Base):
         api_key_encrypted (str | None): Fernet-encrypted API key string.
         base_url (str | None): Optional custom endpoint base URL.
         is_default (bool): Whether this agent serves as the workspace default.
+        visibility (str): Sharing scope within the workspace (`private`, `groups`, `workspace_public`).
         tools (list[dict[str, Any]]): JSON array of tool specifications and MCP servers.
         knowledge (list[dict[str, Any]]): JSON array of connected knowledge bases queried by RAG agents.
         policies (dict[str, Any] | list[dict[str, Any]]): JSON governance and guardrail policies.
@@ -87,6 +88,9 @@ class Agent(Base):
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    visibility: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="private", server_default="private"
+    )
     tools: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     knowledge: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     policies: Mapped[dict[str, Any] | list[dict[str, Any]]] = mapped_column(

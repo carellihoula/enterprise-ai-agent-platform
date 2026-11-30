@@ -23,6 +23,7 @@ import {
   SystemPromptEditor,
   ToolsEditor,
   PoliciesEditor,
+  AgentVisibilitySelector,
 } from "./assistant-config";
 import { useAssistantConfig } from "./assistant-config/useAssistantConfig";
 
@@ -46,6 +47,12 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     setAvatar,
     isDefault,
     setIsDefault,
+    visibility,
+    setVisibility,
+    sharedGroupIds,
+    setSharedGroupIds,
+    sharedUserIds,
+    setSharedUserIds,
     selectedProviderId,
     activeModel,
     temperature,
@@ -114,6 +121,16 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           setAvatar={setAvatar}
           isDefault={isDefault}
           setIsDefault={setIsDefault}
+        />
+
+        {/* 1b. Agent Access & Sharing (private / shared / workspace_public) */}
+        <AgentVisibilitySelector
+          visibility={visibility}
+          setVisibility={setVisibility}
+          sharedGroupIds={sharedGroupIds}
+          setSharedGroupIds={setSharedGroupIds}
+          sharedUserIds={sharedUserIds}
+          setSharedUserIds={setSharedUserIds}
         />
 
         {/* 2. Provider Selection */}

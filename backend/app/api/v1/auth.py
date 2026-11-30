@@ -155,6 +155,14 @@ class VerifyEmailRequest(BaseModel):
     token: str = Field(..., min_length=8)
 
 
+class InvitationPreviewResponse(BaseModel):
+    """Public preview of a pending workspace invitation for pre-filling the signup form."""
+
+    workspace_name: str
+    email: str
+    role: str
+
+
 class ResetPasswordRequest(BaseModel):
     """Payload to complete a password reset using a valid token."""
 
@@ -269,11 +277,43 @@ def get_bootstrap_status() -> BootstrapStatusResponse:
     )
 
 
+@router.get("/invitation-preview", response_model=InvitationPreviewResponse)
+def get_invitation_preview(
+    token: Annotated[str, Query(min_length=8)],
+    db: Annotated[Session, Depends(get_db)],
+) -> InvitationPreviewResponse:
+    """Validates an invitation token and returns the target organization name, email, and role."""
+    inv_hash = hash_token(token.strip())
+    invitation = (
+        db.query(WorkspaceInvitation).filter(WorkspaceInvitation.token_hash == inv_hash).first()
+    )
+    now = datetime.now(UTC)
+    if (
+        not invitation
+        or invitation.accepted_at is not None
+        or (
+            invitation.expires_at.replace(tzinfo=UTC)
+            if invitation.expires_at.tzinfo is None
+            else invitation.expires_at
+        )
+        <= now
+    ):
+        raise DomainError("Invalid or expired workspace invitation.", status_code=400)
+
+    ws = db.query(Workspace.name).filter(Workspace.id == invitation.workspace_id).first()
+    return InvitationPreviewResponse(
+        workspace_name=ws[0] if ws else "Organization",
+        email=invitation.email,
+        role=invitation.role,
+    )
+
+
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/minute")
 def register(
     payload: RegisterRequest,
     request: Request,
+    response: Response,
     db: Annotated[Session, Depends(get_db)],
 ) -> RegisterResponse:
     """Registers a new local user, provisions a personal workspace, and sends a verification email.
@@ -333,37 +373,9 @@ def register(
     db.add(user)
     db.flush()
 
-    ws_name = (
-        payload.workspace_name.strip()
-        if payload.workspace_name and payload.workspace_name.strip()
-        else "Personal Workspace"
-    )
-    requested_tier = (payload.plan_tier or "").strip().lower()
-    if requested_tier in {"personal", "team", "enterprise", "self_hosted"}:
-        resolved_tier = requested_tier
-    elif payload.workspace_name and payload.workspace_name.strip():
-        resolved_tier = "team"
-    else:
-        resolved_tier = "personal"
-
-    personal_ws = Workspace(
-        name=ws_name,
-        slug=_slugify(ws_name),
-        plan_tier=resolved_tier,
-        owner_id=user.id,
-    )
-    db.add(personal_ws)
-    db.flush()
-
-    db.add(
-        WorkspaceMember(
-            workspace_id=personal_ws.id,
-            user_id=user.id,
-            role=WorkspaceRole.OWNER.value,
-        )
-    )
-
+    audit_workspace_id: str
     if invitation is not None:
+        # [Onboarding] Invited users join the target organization directly without an extra personal workspace
         db.add(
             WorkspaceMember(
                 workspace_id=invitation.workspace_id,
@@ -372,6 +384,38 @@ def register(
             )
         )
         invitation.accepted_at = datetime.now(UTC)
+        audit_workspace_id = invitation.workspace_id
+    else:
+        ws_name = (
+            payload.workspace_name.strip()
+            if payload.workspace_name and payload.workspace_name.strip()
+            else "Personal Workspace"
+        )
+        requested_tier = (payload.plan_tier or "").strip().lower()
+        if requested_tier in {"personal", "team", "enterprise", "self_hosted"}:
+            resolved_tier = requested_tier
+        elif payload.workspace_name and payload.workspace_name.strip():
+            resolved_tier = "team"
+        else:
+            resolved_tier = "personal"
+
+        personal_ws = Workspace(
+            name=ws_name,
+            slug=_slugify(ws_name),
+            plan_tier=resolved_tier,
+            owner_id=user.id,
+        )
+        db.add(personal_ws)
+        db.flush()
+
+        db.add(
+            WorkspaceMember(
+                workspace_id=personal_ws.id,
+                user_id=user.id,
+                role=WorkspaceRole.OWNER.value,
+            )
+        )
+        audit_workspace_id = personal_ws.id
 
     raw_verify_token = f"ver_{secrets.token_urlsafe(32)}"
     auth_cache.set_json(
@@ -384,7 +428,7 @@ def register(
     record_audit_event(
         db=db,
         action="auth.register",
-        workspace_id=personal_ws.id,
+        workspace_id=audit_workspace_id,
         actor_user_id=user.id,
         resource_type="user",
         resource_id=user.id,

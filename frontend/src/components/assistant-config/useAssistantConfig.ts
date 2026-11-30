@@ -1,6 +1,13 @@
 import { useState, useEffect } from "react";
 import { ModelConfigState } from "@/types/chat";
-import { Agent, AgentCreatePayload, AgentUpdatePayload, KnowledgeSource, ReasoningEffort } from "@/types/agent";
+import {
+  Agent,
+  AgentCreatePayload,
+  AgentUpdatePayload,
+  AgentVisibility,
+  KnowledgeSource,
+  ReasoningEffort,
+} from "@/types/agent";
 import { SUPPORTED_PROVIDERS, ProviderDefinition } from "./types";
 
 interface UseAssistantConfigProps {
@@ -28,6 +35,15 @@ export function useAssistantConfig({
   const [description, setDescription] = useState<string>(assistantToEdit?.description || "");
   const [avatar, setAvatar] = useState<string>(assistantToEdit?.avatar || "bot");
   const [isDefault, setIsDefault] = useState<boolean>(assistantToEdit?.is_default || false);
+  const [visibility, setVisibility] = useState<AgentVisibility>(
+    assistantToEdit?.visibility || "private",
+  );
+  const [sharedGroupIds, setSharedGroupIds] = useState<string[]>(
+    assistantToEdit?.shared_group_ids || [],
+  );
+  const [sharedUserIds, setSharedUserIds] = useState<string[]>(
+    assistantToEdit?.shared_user_ids || [],
+  );
 
   const initProvId = assistantToEdit?.model?.provider_id || assistantToEdit?.provider_id || config.providerId || "groq";
   const initModelName = assistantToEdit?.model?.model_name || assistantToEdit?.model_name || config.modelName || "";
@@ -116,6 +132,9 @@ export function useAssistantConfig({
       );
       setSystemPrompt(assistantToEdit.instructions || (assistantToEdit as any).system_prompt || "");
       setIsDefault(assistantToEdit.is_default || false);
+      setVisibility(assistantToEdit.visibility || "private");
+      setSharedGroupIds(assistantToEdit.shared_group_ids || []);
+      setSharedUserIds(assistantToEdit.shared_user_ids || []);
       setKnowledge(assistantToEdit.knowledge || []);
       setTools(assistantToEdit.tools || []);
       setPolicies((assistantToEdit.policies as Record<string, unknown>) || {});
@@ -165,6 +184,9 @@ export function useAssistantConfig({
       setDescription("");
       setAvatar("bot");
       setIsDefault(false);
+      setVisibility("private");
+      setSharedGroupIds([]);
+      setSharedUserIds([]);
       setActiveModel("");
       setApiKeys({});
       setEnableReasoning(false);
@@ -280,6 +302,9 @@ export function useAssistantConfig({
           tools,
           policies,
           is_default: isDefault,
+          visibility,
+          shared_group_ids: visibility === "shared" || visibility === "groups" ? sharedGroupIds : [],
+          shared_user_ids: visibility === "shared" || visibility === "groups" ? sharedUserIds : [],
         });
       } else if (onCreateAssistant) {
         await onCreateAssistant({
@@ -292,6 +317,9 @@ export function useAssistantConfig({
           tools,
           policies,
           is_default: isDefault,
+          visibility,
+          shared_group_ids: visibility === "shared" || visibility === "groups" ? sharedGroupIds : [],
+          shared_user_ids: visibility === "shared" || visibility === "groups" ? sharedUserIds : [],
         });
       }
 
@@ -323,6 +351,12 @@ export function useAssistantConfig({
     setAvatar,
     isDefault,
     setIsDefault,
+    visibility,
+    setVisibility,
+    sharedGroupIds,
+    setSharedGroupIds,
+    sharedUserIds,
+    setSharedUserIds,
     selectedProviderId,
     activeModel,
     temperature,

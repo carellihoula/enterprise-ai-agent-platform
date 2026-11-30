@@ -161,6 +161,133 @@ class WorkspaceMember(Base):
     user: Mapped[User] = relationship("User", back_populates="memberships")
 
 
+class WorkspaceGroup(Base):
+    """SQLAlchemy ORM model representing a user group inside a Workspace for agent sharing.
+
+    Attributes:
+        id (str): Primary key UUID string identifier.
+        workspace_id (str): Foreign key referencing the parent Workspace.
+        name (str): Unique group name within the workspace (e.g., 'Support', 'Engineering').
+        description (str | None): Optional group description.
+        created_by (str | None): Foreign key referencing the creator User.
+        created_at (datetime): Creation timestamp.
+    """
+
+    __tablename__ = "workspace_groups"
+    __table_args__ = (UniqueConstraint("workspace_id", "name", name="uq_workspace_group_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
+
+    members: Mapped[list["WorkspaceGroupMember"]] = relationship(
+        "WorkspaceGroupMember",
+        back_populates="group",
+        cascade="all, delete-orphan",
+    )
+
+
+class WorkspaceGroupMember(Base):
+    """SQLAlchemy ORM model linking a User to a WorkspaceGroup.
+
+    Attributes:
+        id (str): Primary key UUID string identifier.
+        group_id (str): Foreign key referencing the parent WorkspaceGroup.
+        user_id (str): Foreign key referencing the member User.
+        added_at (datetime): Timestamp when the user was added to the group.
+    """
+
+    __tablename__ = "workspace_group_members"
+    __table_args__ = (UniqueConstraint("group_id", "user_id", name="uq_workspace_group_member"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    group_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspace_groups.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
+
+    group: Mapped[WorkspaceGroup] = relationship("WorkspaceGroup", back_populates="members")
+
+
+class AgentGroupShare(Base):
+    """SQLAlchemy ORM model linking an Agent to a WorkspaceGroup when visibility is 'groups'.
+
+    Attributes:
+        id (str): Primary key UUID string identifier.
+        agent_id (str): Foreign key referencing the shared Agent.
+        group_id (str): Foreign key referencing the target WorkspaceGroup.
+        created_at (datetime): Timestamp when the share was created.
+    """
+
+    __tablename__ = "agent_group_shares"
+    __table_args__ = (UniqueConstraint("agent_id", "group_id", name="uq_agent_group_share"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    agent_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    group_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspace_groups.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
+
+
+class AgentUserShare(Base):
+    """SQLAlchemy ORM model linking an Agent to an individual User when visibility is 'shared'.
+
+    Attributes:
+        id (str): Primary key UUID string identifier.
+        agent_id (str): Foreign key referencing the shared Agent.
+        user_id (str): Foreign key referencing the granted User.
+        created_at (datetime): Timestamp when the share was created.
+    """
+
+    __tablename__ = "agent_user_shares"
+    __table_args__ = (UniqueConstraint("agent_id", "user_id", name="uq_agent_user_share"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    agent_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
+
+
 class WorkspaceInvitation(Base):
     """SQLAlchemy ORM model representing a pending email invitation to join a Workspace.
 

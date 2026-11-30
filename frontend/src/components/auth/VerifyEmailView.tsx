@@ -11,6 +11,9 @@ interface VerifyEmailTokenViewProps {
   onBack: () => void;
 }
 
+// [StrictMode Guard] Deduplicate one-time verification calls across React StrictMode double-mounts
+const _verifyPromises = new Map<string, Promise<void>>();
+
 /**
  * Consumes a one-time email verification token from the URL and signs the user in.
  */
@@ -24,20 +27,26 @@ export const VerifyEmailTokenView: React.FC<VerifyEmailTokenViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    (async () => {
-      try {
-        await onVerify(token);
+    let promise = _verifyPromises.get(token);
+    if (!promise) {
+      promise = onVerify(token);
+      _verifyPromises.set(token, promise);
+    }
+
+    promise
+      .then(() => {
         // [Security] Strip the one-time verification token from the browser URL once consumed
         if (typeof window !== "undefined") {
           window.history.replaceState({}, "", window.location.pathname);
         }
-      } catch (err) {
+      })
+      .catch((err) => {
         if (!active) return;
         const msg = err instanceof Error ? err.message : "Invalid or expired verification link.";
         setErrorMsg(msg);
         setStatus("error");
-      }
-    })();
+      });
+
     return () => {
       active = false;
     };
