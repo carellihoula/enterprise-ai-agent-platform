@@ -1,0 +1,254 @@
+"""API endpoints for managing workspace-level LLM provider configurations and model catalogs."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.audit import record_audit_event
+from app.core.auth import AuthContext, require_permission
+from app.core.database import get_db
+from app.core.errors import DomainError
+from app.core.permissions import Permission
+from app.core.security import decrypt_api_key, encrypt_api_key, mask_api_key
+from app.models.entities import WorkspaceProviderConfig
+
+router = APIRouter(prefix="/models", tags=["Models"])
+
+
+class ProviderConfigUpsertRequest(BaseModel):
+    """Payload to create or update a provider's model catalog and encrypted credentials."""
+
+    custom_name: str | None = Field(default=None, max_length=100)
+    models: list[str] = Field(default_factory=list)
+    base_url: str | None = Field(default=None, max_length=255)
+    api_key: str | None = Field(
+        default=None,
+        description="Plaintext API key (encrypted at rest); omit to keep existing, empty string to clear.",
+    )
+
+
+class ProviderConfigResponse(BaseModel):
+    """Public response for a workspace provider configuration with masked credentials."""
+
+    id: str
+    provider_id: str
+    custom_name: str | None = None
+    models: list[str] = Field(default_factory=list)
+    base_url: str | None = None
+    has_api_key: bool
+    masked_api_key: str | None = None
+    updated_at: datetime
+
+
+def _to_response(cfg: WorkspaceProviderConfig) -> ProviderConfigResponse:
+    """Converts a WorkspaceProviderConfig ORM entity into a masked public response."""
+    plain_key = decrypt_api_key(cfg.api_key_encrypted) if cfg.api_key_encrypted else None
+    return ProviderConfigResponse(
+        id=cfg.id,
+        provider_id=cfg.provider_id,
+        custom_name=cfg.custom_name,
+        models=list(cfg.models or []),
+        base_url=cfg.base_url,
+        has_api_key=bool(cfg.api_key_encrypted),
+        masked_api_key=mask_api_key(plain_key),
+        updated_at=cfg.updated_at,
+    )
+
+
+def _apply_payload(
+    record: WorkspaceProviderConfig,
+    payload: ProviderConfigUpsertRequest,
+    user_id: str,
+) -> list[str]:
+    """Applies model list, endpoint, and encrypted API key updates onto a config entity."""
+    clean_models = list(dict.fromkeys(m.strip() for m in payload.models if m.strip()))
+    record.custom_name = payload.custom_name.strip() if payload.custom_name else None
+    record.models = clean_models
+    record.base_url = payload.base_url.strip() if payload.base_url else None
+    record.updated_by = user_id
+
+    if payload.api_key is not None:
+        stripped_key = payload.api_key.strip()
+        if stripped_key:
+            # [Security] Encrypt the API key at rest using Fernet AES-128-CBC + HMAC
+            record.api_key_encrypted = encrypt_api_key(stripped_key)
+        else:
+            record.api_key_encrypted = None
+    return clean_models
+
+
+@router.get("", response_model=list[ProviderConfigResponse], status_code=status.HTTP_200_OK)
+def list_provider_configs(
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_READ.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[ProviderConfigResponse]:
+    """Lists all configured LLM providers and their model catalogs for the active workspace."""
+    rows = (
+        db.query(WorkspaceProviderConfig)
+        .filter(WorkspaceProviderConfig.workspace_id == ctx.workspace_id)
+        .order_by(
+            WorkspaceProviderConfig.provider_id.asc(), WorkspaceProviderConfig.created_at.asc()
+        )
+        .all()
+    )
+    return [_to_response(r) for r in rows]
+
+
+@router.post("/custom", response_model=ProviderConfigResponse, status_code=status.HTTP_201_CREATED)
+def create_custom_provider_config(
+    payload: ProviderConfigUpsertRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ProviderConfigResponse:
+    """Creates a new named custom OpenAI-compatible provider configuration in the workspace."""
+    clean_name = (payload.custom_name or "").strip()
+    if not clean_name:
+        raise DomainError("Custom provider name is required.", status_code=400)
+
+    dup = (
+        db.query(WorkspaceProviderConfig)
+        .filter(
+            WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
+            WorkspaceProviderConfig.provider_id == "custom",
+            WorkspaceProviderConfig.custom_name == clean_name,
+        )
+        .first()
+    )
+    if dup:
+        raise DomainError(f"Custom provider '{clean_name}' already exists.", status_code=409)
+
+    record = WorkspaceProviderConfig(workspace_id=ctx.workspace_id, provider_id="custom")
+    db.add(record)
+    clean_models = _apply_payload(record, payload, ctx.user_id)
+    db.flush()
+    record_audit_event(
+        db=db,
+        action="models.custom_provider_create",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="provider_config",
+        resource_id=record.id,
+        metadata={"custom_name": clean_name, "model_count": len(clean_models)},
+    )
+    db.commit()
+    db.refresh(record)
+    return _to_response(record)
+
+
+@router.put(
+    "/id/{config_id}", response_model=ProviderConfigResponse, status_code=status.HTTP_200_OK
+)
+def update_provider_config_by_id(
+    config_id: str,
+    payload: ProviderConfigUpsertRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ProviderConfigResponse:
+    """Updates a specific workspace provider configuration by UUID."""
+    record = (
+        db.query(WorkspaceProviderConfig)
+        .filter(
+            WorkspaceProviderConfig.id == config_id,
+            WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
+        )
+        .first()
+    )
+    if not record:
+        raise DomainError("Provider configuration not found.", status_code=404)
+
+    if record.provider_id == "custom":
+        clean_name = (payload.custom_name or "").strip()
+        if not clean_name:
+            raise DomainError("Custom provider name is required.", status_code=400)
+        dup = (
+            db.query(WorkspaceProviderConfig)
+            .filter(
+                WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
+                WorkspaceProviderConfig.provider_id == "custom",
+                WorkspaceProviderConfig.custom_name == clean_name,
+                WorkspaceProviderConfig.id != config_id,
+            )
+            .first()
+        )
+        if dup:
+            raise DomainError(f"Custom provider '{clean_name}' already exists.", status_code=409)
+
+    clean_models = _apply_payload(record, payload, ctx.user_id)
+    record_audit_event(
+        db=db,
+        action="models.provider_config_update",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="provider_config",
+        resource_id=record.id,
+        metadata={"provider_id": record.provider_id, "model_count": len(clean_models)},
+    )
+    db.commit()
+    db.refresh(record)
+    return _to_response(record)
+
+
+@router.delete("/id/{config_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_provider_config_by_id(
+    config_id: str,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    """Deletes a custom provider configuration from the active workspace."""
+    record = (
+        db.query(WorkspaceProviderConfig)
+        .filter(
+            WorkspaceProviderConfig.id == config_id,
+            WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
+        )
+        .first()
+    )
+    if not record:
+        raise DomainError("Provider configuration not found.", status_code=404)
+    db.delete(record)
+    db.commit()
+
+
+@router.put("/{provider_id}", response_model=ProviderConfigResponse, status_code=status.HTTP_200_OK)
+def upsert_provider_config(
+    provider_id: str,
+    payload: ProviderConfigUpsertRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ProviderConfigResponse:
+    """Creates or updates a standard provider's model list and Fernet-encrypted API key."""
+    clean_provider = provider_id.strip().lower()
+    record = (
+        db.query(WorkspaceProviderConfig)
+        .filter(
+            WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
+            WorkspaceProviderConfig.provider_id == clean_provider,
+        )
+        .first()
+    )
+    if not record:
+        record = WorkspaceProviderConfig(
+            workspace_id=ctx.workspace_id,
+            provider_id=clean_provider,
+        )
+        db.add(record)
+
+    clean_models = _apply_payload(record, payload, ctx.user_id)
+    db.flush()
+    record_audit_event(
+        db=db,
+        action="models.provider_config_update",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="provider_config",
+        resource_id=record.id,
+        metadata={"provider_id": clean_provider, "model_count": len(clean_models)},
+    )
+    db.commit()
+    db.refresh(record)
+    return _to_response(record)

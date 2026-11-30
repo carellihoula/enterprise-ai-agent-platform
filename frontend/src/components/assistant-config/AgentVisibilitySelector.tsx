@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Globe, Lock, Users } from "lucide-react";
+import { Globe, Lock, Search, Users, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { listWorkspaceGroups, listWorkspaceMembers } from "@/lib/api";
 import type { AgentVisibility } from "@/types/agent";
@@ -43,7 +45,8 @@ const VISIBILITY_OPTIONS: Array<{
 ];
 
 /**
- * Allows an agent author or admin to configure agent sharing within the active organization.
+ * Allows an agent author or admin to configure agent sharing within an organization workspace.
+ * Hidden for personal workspaces where single-user isolation already applies.
  */
 export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = ({
   visibility,
@@ -53,13 +56,16 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
   sharedUserIds,
   setSharedUserIds,
 }) => {
-  const { activeWorkspaceId } = useAuth();
+  const { activeWorkspace, activeWorkspaceId } = useAuth();
   const [groups, setGroups] = useState<WorkspaceGroupDto[]>([]);
   const [members, setMembers] = useState<WorkspaceMemberDto[]>([]);
-  const [userSearch, setUserSearch] = useState("");
+  const [groupQuery, setGroupQuery] = useState("");
+  const [userQuery, setUserQuery] = useState("");
+
+  const isPersonal = !activeWorkspace || activeWorkspace.plan_tier === "personal";
 
   useEffect(() => {
-    if (!activeWorkspaceId) return;
+    if (!activeWorkspaceId || isPersonal) return;
     Promise.all([
       listWorkspaceGroups(activeWorkspaceId).catch(() => []),
       listWorkspaceMembers(activeWorkspaceId).catch(() => []),
@@ -67,33 +73,57 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
       setGroups(g);
       setMembers(m);
     });
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, isPersonal]);
+
+  if (isPersonal) {
+    return null;
+  }
 
   const isShared = visibility === "shared" || visibility === "groups";
 
-  const toggleGroup = (groupId: string) => {
-    setSharedGroupIds(
-      sharedGroupIds.includes(groupId)
-        ? sharedGroupIds.filter((id) => id !== groupId)
-        : [...sharedGroupIds, groupId],
-    );
+  const selectedGroups = groups.filter((g) => sharedGroupIds.includes(g.id));
+  const selectedMembers = members.filter((m) => sharedUserIds.includes(m.user_id));
+
+  const trimmedGroupQuery = groupQuery.trim().toLowerCase();
+  const matchingGroups = trimmedGroupQuery
+    ? groups.filter(
+        (g) =>
+          !sharedGroupIds.includes(g.id) &&
+          g.name.toLowerCase().includes(trimmedGroupQuery),
+      )
+    : [];
+
+  const trimmedUserQuery = userQuery.trim().toLowerCase();
+  const matchingMembers = trimmedUserQuery
+    ? members.filter(
+        (m) =>
+          !sharedUserIds.includes(m.user_id) &&
+          (m.email.toLowerCase().includes(trimmedUserQuery) ||
+            (m.full_name || "").toLowerCase().includes(trimmedUserQuery)),
+      )
+    : [];
+
+  const addGroup = (groupId: string) => {
+    if (!sharedGroupIds.includes(groupId)) {
+      setSharedGroupIds([...sharedGroupIds, groupId]);
+    }
+    setGroupQuery("");
   };
 
-  const toggleUser = (userId: string) => {
-    setSharedUserIds(
-      sharedUserIds.includes(userId)
-        ? sharedUserIds.filter((id) => id !== userId)
-        : [...sharedUserIds, userId],
-    );
+  const removeGroup = (groupId: string) => {
+    setSharedGroupIds(sharedGroupIds.filter((id) => id !== groupId));
   };
 
-  const filteredMembers = members.filter((m) => {
-    const q = userSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      m.email.toLowerCase().includes(q) || (m.full_name || "").toLowerCase().includes(q)
-    );
-  });
+  const addUser = (userId: string) => {
+    if (!sharedUserIds.includes(userId)) {
+      setSharedUserIds([...sharedUserIds, userId]);
+    }
+    setUserQuery("");
+  };
+
+  const removeUser = (userId: string) => {
+    setSharedUserIds(sharedUserIds.filter((id) => id !== userId));
+  };
 
   return (
     <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-3">
@@ -129,74 +159,127 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
       </div>
 
       {isShared && (
-        <div className="pt-3 border-t border-zinc-100 space-y-4">
+        <div className="pt-3 border-t border-zinc-100 grid md:grid-cols-2 gap-4">
+          {/* Groups Search & Selection */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-zinc-700">
-                Groups ({sharedGroupIds.length} selected)
-              </span>
+            <label className="block text-[11px] font-medium text-zinc-700">
+              Groups ({selectedGroups.length})
+            </label>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
+              <Input
+                type="text"
+                value={groupQuery}
+                onChange={(e) => setGroupQuery(e.target.value)}
+                placeholder="Search groups (e.g., RH, Dev)..."
+                className="h-8 pl-8 text-xs"
+              />
+              {trimmedGroupQuery && (
+                <div className="absolute z-20 mt-1 w-full rounded-md border border-zinc-200 bg-white shadow-md max-h-40 overflow-y-auto py-1">
+                  {matchingGroups.length === 0 ? (
+                    <div className="px-3 py-1.5 text-xs text-zinc-500">
+                      No matching groups found.
+                    </div>
+                  ) : (
+                    matchingGroups.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => addGroup(g.id)}
+                        className="w-full px-3 py-1.5 text-left text-xs text-zinc-800 hover:bg-zinc-100 flex items-center justify-between cursor-pointer"
+                      >
+                        <span className="font-medium">{g.name}</span>
+                        <span className="text-[11px] text-zinc-400">
+                          {g.member_user_ids.length} members
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
-            {groups.length === 0 ? (
-              <p className="text-[11px] text-zinc-500">
-                No groups created yet. Authorized members can create groups in Settings.
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {groups.map((g) => {
-                  const selected = sharedGroupIds.includes(g.id);
-                  return (
+            {selectedGroups.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {selectedGroups.map((g) => (
+                  <Badge
+                    key={g.id}
+                    variant="secondary"
+                    className="gap-1 pr-1.5 text-[11px] font-medium"
+                  >
+                    <span>{g.name}</span>
                     <button
-                      key={g.id}
                       type="button"
-                      onClick={() => toggleGroup(g.id)}
-                      className={`px-2.5 py-1 rounded-full border text-xs transition-colors cursor-pointer ${
-                        selected
-                          ? "border-zinc-900 bg-zinc-900 text-white"
-                          : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300"
-                      }`}
+                      onClick={() => removeGroup(g.id)}
+                      aria-label={`Remove group ${g.name}`}
+                      className="rounded-full p-0.5 hover:bg-zinc-300/70 cursor-pointer"
                     >
-                      {g.name}
+                      <X className="w-3 h-3" />
                     </button>
-                  );
-                })}
+                  </Badge>
+                ))}
               </div>
             )}
           </div>
 
+          {/* Users Search & Selection */}
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-zinc-700">
-                Users ({sharedUserIds.length} selected)
-              </span>
-              {members.length > 5 && (
-                <input
-                  type="text"
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Filter by name or email..."
-                  className="h-7 px-2.5 rounded border border-zinc-200 text-xs text-zinc-800 bg-white focus:outline-none focus:border-zinc-400"
-                />
+            <label className="block text-[11px] font-medium text-zinc-700">
+              Users ({selectedMembers.length})
+            </label>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
+              <Input
+                type="text"
+                value={userQuery}
+                onChange={(e) => setUserQuery(e.target.value)}
+                placeholder="Search members by name or email..."
+                className="h-8 pl-8 text-xs"
+              />
+              {trimmedUserQuery && (
+                <div className="absolute z-20 mt-1 w-full rounded-md border border-zinc-200 bg-white shadow-md max-h-40 overflow-y-auto py-1">
+                  {matchingMembers.length === 0 ? (
+                    <div className="px-3 py-1.5 text-xs text-zinc-500">
+                      No matching members found.
+                    </div>
+                  ) : (
+                    matchingMembers.map((m) => (
+                      <button
+                        key={m.user_id}
+                        type="button"
+                        onClick={() => addUser(m.user_id)}
+                        className="w-full px-3 py-1.5 text-left text-xs text-zinc-800 hover:bg-zinc-100 flex flex-col cursor-pointer"
+                      >
+                        <span className="font-medium">{m.full_name || m.email}</span>
+                        {m.full_name && (
+                          <span className="text-[11px] text-zinc-400">{m.email}</span>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
               )}
             </div>
-            <div className="flex flex-wrap gap-2">
-              {filteredMembers.map((m) => {
-                const selected = sharedUserIds.includes(m.user_id);
-                return (
-                  <button
+            {selectedMembers.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {selectedMembers.map((m) => (
+                  <Badge
                     key={m.user_id}
-                    type="button"
-                    onClick={() => toggleUser(m.user_id)}
-                    className={`px-2.5 py-1 rounded-full border text-xs transition-colors cursor-pointer ${
-                      selected
-                        ? "border-zinc-900 bg-zinc-900 text-white"
-                        : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300"
-                    }`}
+                    variant="secondary"
+                    className="gap-1 pr-1.5 text-[11px] font-medium"
                   >
-                    {m.full_name ? `${m.full_name} (${m.email})` : m.email}
-                  </button>
-                );
-              })}
-            </div>
+                    <span>{m.full_name || m.email}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeUser(m.user_id)}
+                      aria-label={`Remove user ${m.email}`}
+                      className="rounded-full p-0.5 hover:bg-zinc-300/70 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

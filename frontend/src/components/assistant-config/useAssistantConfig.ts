@@ -50,6 +50,9 @@ export function useAssistantConfig({
   const initApiKey = assistantToEdit?.model?.api_key || assistantToEdit?.masked_api_key;
 
   const [selectedProviderId, setSelectedProviderId] = useState<string>(initProvId);
+  const [selectedProviderConfigId, setSelectedProviderConfigId] = useState<string | null>(
+    assistantToEdit?.provider_config_id ?? null,
+  );
   const [activeModel, setActiveModel] = useState<string>(initModelName);
   const [temperature, setTemperature] = useState<number>(
     Math.min(assistantToEdit?.model?.temperature ?? assistantToEdit?.temperature ?? config.temperature ?? 0.7, 1.0),
@@ -122,6 +125,7 @@ export function useAssistantConfig({
       setDescription(assistantToEdit.description || "");
       setAvatar(assistantToEdit.avatar || "bot");
       setSelectedProviderId(provId);
+      setSelectedProviderConfigId(assistantToEdit.provider_config_id ?? null);
       setActiveModel(modelName);
       setTemperature(temp);
       setEnableReasoning(
@@ -184,6 +188,7 @@ export function useAssistantConfig({
       setDescription("");
       setAvatar("bot");
       setIsDefault(false);
+      setSelectedProviderConfigId(null);
       setVisibility("private");
       setSharedGroupIds([]);
       setSharedUserIds([]);
@@ -298,6 +303,7 @@ export function useAssistantConfig({
           avatar,
           instructions: systemPrompt.trim(),
           model: modelPayload,
+          provider_config_id: selectedProviderId === "custom" ? selectedProviderConfigId : null,
           knowledge,
           tools,
           policies,
@@ -313,6 +319,7 @@ export function useAssistantConfig({
           avatar,
           instructions: systemPrompt.trim(),
           model: modelPayload,
+          provider_config_id: selectedProviderId === "custom" ? selectedProviderConfigId : null,
           knowledge,
           tools,
           policies,
@@ -358,6 +365,8 @@ export function useAssistantConfig({
     sharedUserIds,
     setSharedUserIds,
     selectedProviderId,
+    selectedProviderConfigId,
+    setSelectedProviderConfigId,
     activeModel,
     temperature,
     enableReasoning,

@@ -128,6 +128,10 @@ class AgentCreate(BaseModel):
         default="", description="Primary prompt instructions and behavioral persona"
     )
     model: ModelSpec = Field(..., description="Foundational model configuration and credentials")
+    provider_config_id: str | None = Field(
+        default=None,
+        description="Optional WorkspaceProviderConfig UUID (used to disambiguate multiple custom providers)",
+    )
     tools: list[dict[str, Any]] = Field(
         default_factory=list, description="Array of executable tools or MCP server configurations"
     )
@@ -178,6 +182,7 @@ class AgentUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=255)
     instructions: str | None = Field(default=None)
     model: ModelSpec | None = None
+    provider_config_id: str | None = None
     tools: list[dict[str, Any]] | None = None
     knowledge: list[KnowledgeSource] | None = None
     policies: dict[str, Any] | list[dict[str, Any]] | None = None
@@ -217,6 +222,7 @@ class AgentResponse(BaseModel):
     description: str | None
     instructions: str
     model: ModelSpec
+    provider_config_id: str | None = None
     tools: list[dict[str, Any]] = Field(default_factory=list)
     knowledge: list[KnowledgeSource] = Field(default_factory=list)
     policies: dict[str, Any] | list[dict[str, Any]] = Field(default_factory=dict)

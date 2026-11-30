@@ -57,7 +57,8 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
   onDelete,
   onChatWithAssistant,
 }) => {
-  const { user, activeRole, hasPermission } = useAuth();
+  const { user, activeWorkspace, activeRole, hasPermission } = useAuth();
+  const isPersonalWorkspace = !activeWorkspace || activeWorkspace.plan_tier === "personal";
   const isOrgAdmin = activeRole === "owner" || activeRole === "admin";
   const isAgentOwner = Boolean(user?.id && assistant.created_by === user.id);
   const canEdit = hasPermission("agents:write") && (isOrgAdmin || isAgentOwner);
@@ -92,21 +93,23 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
                     Default
                   </span>
                 )}
-                {assistant.visibility === "workspace_public" ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-600 border border-zinc-200 shrink-0">
-                    <Globe className="w-2.5 h-2.5" />
-                    Org
-                  </span>
-                ) : assistant.visibility === "shared" || assistant.visibility === "groups" ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-600 border border-zinc-200 shrink-0">
-                    <Users className="w-2.5 h-2.5" />
-                    Shared
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-500 border border-zinc-200 shrink-0">
-                    <Lock className="w-2.5 h-2.5" />
-                    Private
-                  </span>
+                {!isPersonalWorkspace && (
+                  assistant.visibility === "workspace_public" ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-600 border border-zinc-200 shrink-0">
+                      <Globe className="w-2.5 h-2.5" />
+                      Org
+                    </span>
+                  ) : assistant.visibility === "shared" || assistant.visibility === "groups" ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-600 border border-zinc-200 shrink-0">
+                      <Users className="w-2.5 h-2.5" />
+                      Shared
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-500 border border-zinc-200 shrink-0">
+                      <Lock className="w-2.5 h-2.5" />
+                      Private
+                    </span>
+                  )
                 )}
               </div>
               <p className="text-[11px] font-mono text-zinc-400 mt-0.5">

@@ -41,6 +41,7 @@ export interface Agent {
   avatar?: string | null;
   instructions: string;
   model: ModelSpec;
+  provider_config_id?: string | null;
   // Optional convenience aliases for UI components
   provider_id?: string;
   model_name?: string;
@@ -68,6 +69,7 @@ export interface AgentCreatePayload {
   avatar?: string | null;
   instructions: string;
   model: ModelSpec;
+  provider_config_id?: string | null;
   tools?: Array<Record<string, unknown>>;
   knowledge?: Array<KnowledgeSource>;
   policies?: Record<string, unknown> | Array<Record<string, unknown>>;
@@ -83,6 +85,7 @@ export interface AgentUpdatePayload {
   avatar?: string | null;
   instructions?: string;
   model?: Partial<ModelSpec>;
+  provider_config_id?: string | null;
   tools?: Array<Record<string, unknown>>;
   knowledge?: Array<KnowledgeSource>;
   policies?: Record<string, unknown> | Array<Record<string, unknown>>;
@@ -96,3 +99,21 @@ export interface AgentUpdatePayload {
 export type Assistant = Agent;
 export type AssistantCreatePayload = AgentCreatePayload;
 export type AssistantUpdatePayload = AgentUpdatePayload;
+
+export interface WorkspaceProviderConfigDto {
+  id: string;
+  provider_id: string;
+  custom_name?: string | null;
+  models: string[];
+  base_url?: string | null;
+  has_api_key: boolean;
+  masked_api_key?: string | null;
+  updated_at: string;
+}
+
+export interface ProviderConfigUpsertPayload {
+  custom_name?: string | null;
+  models: string[];
+  base_url?: string | null;
+  api_key?: string;
+}

@@ -224,6 +224,7 @@ def _to_response(
         instructions=agent.instructions,
         avatar=agent.avatar,
         model=model_spec,
+        provider_config_id=agent.provider_config_id,
         tools=agent.tools or [],
         knowledge=knowledge_sources,
         policies=agent.policies or {},
@@ -310,6 +311,7 @@ def create_agent(
         avatar=payload.avatar or "Bot",
         instructions=payload.instructions.strip(),
         provider_id=payload.model.provider_id.strip().lower(),
+        provider_config_id=payload.provider_config_id,
         model_name=payload.model.model_name.strip(),
         temperature=payload.model.temperature,
         max_tokens=payload.model.max_tokens,
@@ -454,6 +456,8 @@ def update_agent(
         record.knowledge = [k.model_dump() for k in payload.knowledge]
     if payload.policies is not None:
         record.policies = payload.policies
+    if payload.provider_config_id is not None:
+        record.provider_config_id = payload.provider_config_id or None
     if payload.visibility is not None:
         record.visibility = payload.visibility
 

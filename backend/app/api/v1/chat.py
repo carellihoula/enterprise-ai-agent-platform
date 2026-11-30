@@ -41,7 +41,7 @@ from app.engine.short_term_memory import (
     maybe_update_rolling_summary,
     resolve_history_token_budget,
 )
-from app.models.entities import Agent, ChatAttachment
+from app.models.entities import Agent, ChatAttachment, WorkspaceProviderConfig
 from app.providers.llm.base import (
     ChatMessage,
     MessageRole,
@@ -575,6 +575,7 @@ def _resolve_provider_credentials(
 
     # [Agent Override] If agent_id (or legacy assistant_id) provided, adopt agent's persona and model configuration
     target_agent_id = request.agent_id or request.assistant_id
+    agent: Agent | None = None
     if target_agent_id:
         agent_q = db.query(Agent).filter(Agent.id == target_agent_id)
         if workspace_id:
@@ -604,6 +605,33 @@ def _resolve_provider_credentials(
                 base_url = matched_agent.base_url
             if not system_instruction and matched_agent.instructions:
                 system_instruction = matched_agent.instructions
+
+    if workspace_id and request.provider_name and (not api_key or not base_url):
+        # [Workspace Models Fallback] Prefer the exact provider_config_id when bound (multi-custom), else match provider_id
+        prov_cfg: WorkspaceProviderConfig | None = None
+        if agent and agent.provider_config_id:
+            prov_cfg = (
+                db.query(WorkspaceProviderConfig)
+                .filter(
+                    WorkspaceProviderConfig.id == agent.provider_config_id,
+                    WorkspaceProviderConfig.workspace_id == workspace_id,
+                )
+                .first()
+            )
+        if not prov_cfg:
+            prov_cfg = (
+                db.query(WorkspaceProviderConfig)
+                .filter(
+                    WorkspaceProviderConfig.workspace_id == workspace_id,
+                    WorkspaceProviderConfig.provider_id == request.provider_name.lower().strip(),
+                )
+                .first()
+            )
+        if prov_cfg:
+            if not api_key and prov_cfg.api_key_encrypted:
+                api_key = decrypt_api_key(prov_cfg.api_key_encrypted)
+            if not base_url and prov_cfg.base_url:
+                base_url = prov_cfg.base_url
 
     return api_key, base_url, system_instruction
 

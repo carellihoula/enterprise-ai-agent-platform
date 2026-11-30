@@ -13,6 +13,8 @@ import {
   Assistant,
   AssistantCreatePayload,
   AssistantUpdatePayload,
+  ProviderConfigUpsertPayload,
+  WorkspaceProviderConfigDto,
 } from '@/types/agent';
 import { McpConfigResponseDto, McpServerDto, McpTestResponseDto } from '@/types/mcp';
 import {
@@ -833,4 +835,55 @@ export async function fetchSystemHealth(): Promise<{
   const res = await fetch(`${getBackendOrigin()}/health`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`Service unreachable (${res.status})`);
   return res.json();
+}
+
+export async function listProviderConfigs(): Promise<WorkspaceProviderConfigDto[]> {
+  const res = await apiFetch(`${API_BASE_URL}/models`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to load models (${res.status})`));
+  return res.json();
+}
+
+export async function upsertProviderConfig(
+  providerId: string,
+  payload: ProviderConfigUpsertPayload,
+): Promise<WorkspaceProviderConfigDto> {
+  const res = await apiFetch(`${API_BASE_URL}/models/${encodeURIComponent(providerId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to save provider config (${res.status})`));
+  return res.json();
+}
+
+export async function createCustomProviderConfig(
+  payload: ProviderConfigUpsertPayload,
+): Promise<WorkspaceProviderConfigDto> {
+  const res = await apiFetch(`${API_BASE_URL}/models/custom`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to create custom provider (${res.status})`));
+  return res.json();
+}
+
+export async function updateProviderConfigById(
+  configId: string,
+  payload: ProviderConfigUpsertPayload,
+): Promise<WorkspaceProviderConfigDto> {
+  const res = await apiFetch(`${API_BASE_URL}/models/id/${encodeURIComponent(configId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to update provider config (${res.status})`));
+  return res.json();
+}
+
+export async function deleteProviderConfigById(configId: string): Promise<void> {
+  const res = await apiFetch(`${API_BASE_URL}/models/id/${encodeURIComponent(configId)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to delete provider config (${res.status})`));
 }

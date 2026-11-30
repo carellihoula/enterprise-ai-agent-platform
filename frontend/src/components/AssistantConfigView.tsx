@@ -16,8 +16,7 @@ import {
   ConfigHeader,
   AssistantIdentityEditor,
   ProviderSelector,
-  ProviderCredentials,
-  ModelListManager,
+  AgentModelSelector,
   TemperatureSlider,
   ReasoningToggle,
   SystemPromptEditor,
@@ -37,6 +36,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
   onNavigateToPlayground,
   onCreateAssistant,
   onUpdateAssistant,
+  onOpenModelsConfig,
 }) => {
   const {
     name,
@@ -54,6 +54,8 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     sharedUserIds,
     setSharedUserIds,
     selectedProviderId,
+    selectedProviderConfigId,
+    setSelectedProviderConfigId,
     activeModel,
     temperature,
     enableReasoning,
@@ -139,28 +141,14 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           onSelectProvider={handleSelectProvider}
         />
 
-        {/* 3. Provider Credentials */}
-        <ProviderCredentials
-          currentProviderDef={currentProviderDef}
-          apiKey={currentApiKey}
-          setApiKey={setCurrentApiKey}
-          baseUrl={currentBaseUrl}
-          setBaseUrl={setCurrentBaseUrl}
-          maskedKey={maskedKeys[currentProviderDef.id]}
-          hasApiKey={hasApiKeys[currentProviderDef.id]}
-        />
-
-        {/* 4. Model Catalog */}
-        <ModelListManager
-          currentProviderDef={currentProviderDef}
-          currentModelList={currentModelList}
+        {/* 3. Model Selection (configured in Models menu) */}
+        <AgentModelSelector
+          selectedProviderId={selectedProviderId}
+          selectedProviderConfigId={selectedProviderConfigId}
+          onSelectProviderConfigId={setSelectedProviderConfigId}
           activeModel={activeModel}
-          newModelInput={newModelInput}
-          setNewModelInput={setNewModelInput}
-          onSetActiveModel={setActiveModel}
-          onAddModel={handleAddModel}
-          onRemoveModel={handleRemoveModel}
-          onResetProviderModels={handleResetProviderModels}
+          onSelectModel={setActiveModel}
+          onOpenModelsConfig={onOpenModelsConfig}
         />
 
         {/* 5. Temperature Hyperparameter */}

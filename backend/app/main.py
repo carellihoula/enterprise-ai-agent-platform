@@ -16,6 +16,7 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.chat import router as chat_router
 from app.api.v1.mcp import router as mcp_router
 from app.api.v1.memories import router as memories_router
+from app.api.v1.models import router as models_router
 from app.api.v1.sessions import router as sessions_router
 from app.api.v1.tools import router as tools_router
 from app.api.v1.workspace import router as workspace_router
@@ -70,6 +71,7 @@ app.include_router(sessions_router, prefix=settings.api_v1_prefix)
 app.include_router(agents_router, prefix=settings.api_v1_prefix)
 app.include_router(mcp_router, prefix=settings.api_v1_prefix)
 app.include_router(memories_router, prefix=settings.api_v1_prefix)
+app.include_router(models_router, prefix=settings.api_v1_prefix)
 app.include_router(tools_router, prefix=settings.api_v1_prefix)
 app.include_router(attachments_router, prefix=settings.api_v1_prefix)
 

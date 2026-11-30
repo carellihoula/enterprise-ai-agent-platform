@@ -19,6 +19,7 @@ import { useChatSession } from "@/hooks/useChatSession";
 import { useAgents } from "@/hooks/useAgents";
 import { AssistantsListView as AgentsListView, AssistantPickerModal as AgentPickerModal } from "@/components/assistants";
 import { McpConfigView } from "@/components/mcp";
+import { ModelsConfigView } from "@/components/models";
 import { BuiltinToolsView } from "@/components/tools";
 import { LoginView } from "@/components/auth/LoginView";
 import { WorkspaceSettingsView } from "@/components/workspace";
@@ -252,6 +253,7 @@ function AuthenticatedAppShell({
               onNavigateToPlayground={() => setChatViewMode("playground")}
               onCreateAssistant={createAgent}
               onUpdateAssistant={updateAgent}
+              onOpenModelsConfig={() => setActiveTab("models")}
             />
           ) : (
             <>
@@ -313,6 +315,13 @@ function AuthenticatedAppShell({
           </div>
         )}
 
+        {/* 5b. Models & Providers Configuration View */}
+        {activeTab === "models" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <ModelsConfigView />
+          </div>
+        )}
+
         {/* 6. Workspace Settings, Members, API Keys & Audit Logs */}
         {activeTab === "settings" && (
           <div className="flex-1 overflow-y-auto h-full">
@@ -326,6 +335,7 @@ function AuthenticatedAppShell({
           activeTab !== "agents" &&
           activeTab !== "mcp" &&
           activeTab !== "tools" &&
+          activeTab !== "models" &&
           activeTab !== "settings" && (
             <ModulePlaceholderView
               activeTab={activeTab}
