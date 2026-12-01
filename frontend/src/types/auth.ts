@@ -10,6 +10,7 @@ export interface UserSummary {
   full_name?: string | null;
   is_superadmin: boolean;
   auth_provider: string;
+  has_password?: boolean;
 }
 
 export interface WorkspaceSummary {

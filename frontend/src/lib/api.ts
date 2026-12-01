@@ -644,6 +644,36 @@ export async function fetchCurrentUser(): Promise<AuthMeResponse> {
   return res.json();
 }
 
+export async function updateCurrentUserProfile(fullName: string): Promise<AuthMeResponse> {
+  const res = await apiFetch(`${API_BASE_URL}/auth/me`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ full_name: fullName }),
+  });
+  if (!res.ok) {
+    throw new Error(await _parseErrorDetail(res, `Failed to update profile (${res.status})`));
+  }
+  return res.json();
+}
+
+export async function changeUserPassword(params: {
+  currentPassword?: string;
+  newPassword: string;
+}): Promise<{ message: string }> {
+  const res = await apiFetch(`${API_BASE_URL}/auth/change-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      current_password: params.currentPassword || null,
+      new_password: params.newPassword,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await _parseErrorDetail(res, `Failed to change password (${res.status})`));
+  }
+  return res.json();
+}
+
 export async function listWorkspaces(): Promise<WorkspaceSummary[]> {
   const res = await apiFetch(`${API_BASE_URL}/workspaces`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`Failed to load workspaces (${res.status})`);

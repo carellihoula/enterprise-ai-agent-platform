@@ -11,6 +11,7 @@ import {
   Code2,
   Activity,
   BarChart3,
+  Settings,
 } from "lucide-react";
 
 export type NavTabId =
@@ -25,7 +26,8 @@ export type NavTabId =
   | "api"
   | "logs"
   | "usage"
-  | "settings";
+  | "settings"
+  | "profile";
 
 export interface NavItem {
   id: NavTabId;
@@ -57,6 +59,7 @@ export const WORKSPACE_ITEMS: NavItem[] = [
   { id: "mcp", label: "MCP", icon: Network },
   { id: "models", label: "Models", icon: Cpu },
   { id: "chat", label: "Playground", icon: Bot },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 export const DEVELOPER_ITEMS: NavItem[] = [

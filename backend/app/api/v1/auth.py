@@ -97,6 +97,20 @@ class UserSummary(BaseModel):
     full_name: str | None = None
     is_superadmin: bool
     auth_provider: str
+    has_password: bool = False
+
+
+class UpdateProfileRequest(BaseModel):
+    """Payload for updating the current user's profile details."""
+
+    full_name: str | None = Field(default=None, max_length=150)
+
+
+class ChangePasswordRequest(BaseModel):
+    """Payload for changing or setting the current user's password."""
+
+    current_password: str | None = Field(default=None)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class AuthTokenResponse(BaseModel):
@@ -609,21 +623,102 @@ def get_me(
     db: Annotated[Session, Depends(get_db)],
 ) -> AuthMeResponse:
     """Returns the authenticated user's profile, active workspace role, and permissions."""
-    user_row = db.query(User.auth_provider).filter(User.id == ctx.user_id).first()
-    provider_name = user_row[0] if user_row else "local"
+    user_row = db.query(User).filter(User.id == ctx.user_id).first()
+    provider_name = user_row.auth_provider if user_row else "local"
+    full_name = user_row.full_name if user_row else ctx.full_name
+    has_password = bool(user_row and user_row.password_hash)
     return AuthMeResponse(
         user=UserSummary(
             id=ctx.user_id,
             email=ctx.email,
-            full_name=ctx.full_name,
+            full_name=full_name,
             is_superadmin=ctx.is_superadmin,
             auth_provider=provider_name,
+            has_password=has_password,
         ),
         active_workspace_id=ctx.workspace_id,
         active_role=ctx.role,
         permissions=sorted(ctx.permissions),
         workspaces=_list_user_workspaces(db, ctx.user_id),
     )
+
+
+@router.patch("/me", response_model=AuthMeResponse)
+def update_my_profile(
+    payload: UpdateProfileRequest,
+    request: Request,
+    ctx: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AuthMeResponse:
+    """Updates the currently authenticated user's profile information."""
+    user = db.query(User).filter(User.id == ctx.user_id).first()
+    if not user or not user.is_active:
+        raise DomainError("User account not found or inactive.", status_code=404)
+
+    user.full_name = (
+        payload.full_name.strip() if payload.full_name and payload.full_name.strip() else None
+    )
+    record_audit_event(
+        db=db,
+        action="auth.profile_update",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=user.id,
+        resource_type="user",
+        resource_id=user.id,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(user)
+    return AuthMeResponse(
+        user=UserSummary(
+            id=user.id,
+            email=user.email,
+            full_name=user.full_name,
+            is_superadmin=user.is_superadmin,
+            auth_provider=user.auth_provider,
+            has_password=bool(user.password_hash),
+        ),
+        active_workspace_id=ctx.workspace_id,
+        active_role=ctx.role,
+        permissions=sorted(ctx.permissions),
+        workspaces=_list_user_workspaces(db, ctx.user_id),
+    )
+
+
+@router.post("/change-password", status_code=status.HTTP_200_OK)
+def change_my_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    ctx: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, str]:
+    """Updates or sets the authenticated user's Argon2id password."""
+    user = db.query(User).filter(User.id == ctx.user_id).first()
+    if not user or not user.is_active:
+        raise DomainError("User account not found or inactive.", status_code=404)
+
+    if user.password_hash:
+        if not payload.current_password or not verify_password(
+            payload.current_password, user.password_hash
+        ):
+            raise DomainError(
+                "Current password is incorrect.",
+                error_code="INVALID_CREDENTIALS",
+                status_code=400,
+            )
+
+    user.password_hash = hash_password(payload.new_password)
+    record_audit_event(
+        db=db,
+        action="auth.password_change",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=user.id,
+        resource_type="user",
+        resource_id=user.id,
+        ip_address=_client_ip(request),
+    )
+    db.commit()
+    return {"message": "Password updated successfully."}
 
 
 @router.post("/verify-email", response_model=AuthTokenResponse)

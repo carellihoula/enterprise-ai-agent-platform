@@ -23,6 +23,7 @@ import { ModelsConfigView } from "@/components/models";
 import { BuiltinToolsView } from "@/components/tools";
 import { LoginView } from "@/components/auth/LoginView";
 import { WorkspaceSettingsView } from "@/components/workspace";
+import { ProfileView } from "@/components/profile";
 import { useAuth } from "@/contexts/AuthContext";
 import { acceptWorkspaceInvitation } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
@@ -345,6 +346,13 @@ function AuthenticatedAppShell({
           </div>
         )}
 
+        {/* 6b. Authenticated User Profile */}
+        {activeTab === "profile" && (
+          <div className="flex-1 overflow-y-auto h-full">
+            <ProfileView onOpenSettings={() => setActiveTab("settings")} />
+          </div>
+        )}
+
         {/* 7. Placeholder Views for Other Modules */}
         {activeTab !== "home" &&
           activeTab !== "chat" &&
@@ -352,7 +360,8 @@ function AuthenticatedAppShell({
           activeTab !== "mcp" &&
           activeTab !== "tools" &&
           activeTab !== "models" &&
-          activeTab !== "settings" && (
+          activeTab !== "settings" &&
+          activeTab !== "profile" && (
             <ModulePlaceholderView
               activeTab={activeTab}
               onNavigateHome={() => setActiveTab("home")}

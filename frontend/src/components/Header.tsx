@@ -11,14 +11,12 @@ import { Badge } from "@/components/ui/badge";
 import {
   Search,
   Plus,
-  Settings,
   Sparkles,
   ChevronDown,
   Building2,
   ShieldCheck,
   PanelLeftOpen,
   PanelLeftClose,
-  LogOut,
 } from "lucide-react";
 import { ModelConfigState } from "@/types/chat";
 import { useAuth } from "@/contexts/AuthContext";
@@ -40,13 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAgentBuilder,
   modelConfig,
 }) => {
-  const { user, activeWorkspace, activeRole, logout } = useAuth();
-  const initials = (user?.full_name || user?.email || "U")
-    .split(/[\s@._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || "")
-    .join("");
+  const { activeWorkspace, activeRole } = useAuth();
 
   return (
     <header className="h-12 px-4 flex items-center justify-between bg-white z-20 shrink-0">
@@ -93,37 +85,6 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </Button>
         )}
-
-        {/* Global Settings */}
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={onOpenSettings}
-          title="Workspace Settings & Members"
-          className="h-7 w-7 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-md shrink-0 cursor-pointer"
-        >
-          <Settings className="w-4 h-4" />
-        </Button>
-
-        {/* User Profile Avatar & Sign Out */}
-        <div className="flex items-center gap-2 pl-2 border-l border-zinc-200">
-          <div
-            title={user?.email || "Authenticated User"}
-            className="w-6 h-6 rounded-full bg-zinc-900 text-white flex items-center justify-center font-medium text-[11px]"
-          >
-            {initials || "U"}
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={logout}
-            title="Sign Out"
-            aria-label="Sign Out"
-            className="h-7 w-7 text-zinc-500 hover:text-red-600 hover:bg-red-50 rounded-md shrink-0 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-          </Button>
-        </div>
       </div>
     </header>
   );
