@@ -232,6 +232,10 @@ class Settings(BaseSettings):
         default=False,
         description="Enable STARTTLS when connecting to SMTP",
     )
+    tavily_api_key: SecretStr | None = Field(
+        default=None,
+        description="Tavily API key for the live web_search builtin tool",
+    )
     config_file_path: Path | None = Field(
         default=None,
         description="Path to external YAML/JSON configuration file",

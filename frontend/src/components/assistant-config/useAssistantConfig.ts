@@ -69,7 +69,7 @@ export function useAssistantConfig({
     assistantToEdit?.model?.reasoning_effort ?? assistantToEdit?.reasoning_effort ?? config.reasoningEffort ?? "medium",
   );
   const [systemPrompt, setSystemPrompt] = useState<string>(
-    assistantToEdit?.instructions || (assistantToEdit as any)?.system_prompt || config.systemPrompt || "",
+    assistantToEdit?.instructions || (assistantToEdit as any)?.system_prompt || "",
   );
   const [knowledge, setKnowledge] = useState<KnowledgeSource[]>(
     assistantToEdit?.knowledge || []
@@ -232,6 +232,10 @@ export function useAssistantConfig({
       setApiKeys({});
       setEnableReasoning(false);
       setReasoningEffort("medium");
+      setSystemPrompt("");
+      setKnowledge([]);
+      setTools([]);
+      setPolicies({});
     }
     hydratedKeyRef.current = draftKey;
   }, [assistantToEdit, draftKey]);

@@ -231,6 +231,7 @@ function AuthenticatedAppShell({
         {/* 1. Dashboard View */}
         <div className={activeTab === "home" ? "flex-1 flex flex-col h-full overflow-hidden" : "hidden"}>
           <DashboardView
+            agents={agents}
             onNavigate={(tab) => setActiveTab(tab)}
             onOpenAgentBuilder={() => setActiveTab("agents")}
             onOpenSettings={handleOpenConfigForNew}
