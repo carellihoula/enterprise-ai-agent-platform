@@ -79,7 +79,7 @@ export const CallsTable: React.FC<CallsTableProps> = ({
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="font-medium text-zinc-900">{call.model}</div>
-                  <div className="text-[11px] text-zinc-400">{call.provider_id}</div>
+                  <div className="text-[11px] text-zinc-400">{call.provider_name}</div>
                 </td>
                 <td className="px-4 py-2.5 text-zinc-600 truncate max-w-40">
                   {call.user_name ?? "None"}

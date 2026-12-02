@@ -9,6 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit_event
@@ -20,7 +21,11 @@ from app.core.security import decrypt_api_key, encrypt_api_key, mask_api_key
 from app.models.entities import WorkspaceProviderConfig
 from app.providers.llm.base import ChatMessage, MessageRole, ModelConfig
 from app.providers.llm.langchain_provider import ProviderAdapterRegistry
-from app.services.observability import TelemetryContext, set_telemetry_context
+from app.services.observability import (
+    TelemetryContext,
+    provider_display_name,
+    set_telemetry_context,
+)
 
 router = APIRouter(prefix="/models", tags=["Models"])
 
@@ -148,6 +153,40 @@ def _apply_payload(
     return clean_models
 
 
+# [Disambiguation] Built-in adapter ids cannot name a custom provider, or usage and prices
+# would mix a custom endpoint with the real provider
+_RESERVED_PROVIDER_NAMES = frozenset(
+    {
+        "openai",
+        "anthropic",
+        "claude",
+        "gemini",
+        "google",
+        "mistral",
+        "mistralai",
+        "groq",
+        "openrouter",
+        "custom",
+    }
+)
+
+
+def _ensure_name_not_reserved(name: str) -> None:
+    """Rejects custom provider names that collide with built-in provider identifiers.
+
+    Args:
+        name (str): Trimmed custom provider name.
+
+    Raises:
+        DomainError: If the name matches a built-in provider identifier (case-insensitive).
+    """
+    if name.lower() in _RESERVED_PROVIDER_NAMES:
+        raise DomainError(
+            f"'{name}' is reserved for a built-in provider. Choose another name.",
+            status_code=400,
+        )
+
+
 @router.get("", response_model=list[ProviderConfigResponse], status_code=status.HTTP_200_OK)
 def list_provider_configs(
     ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_READ.value))],
@@ -212,7 +251,13 @@ async def test_provider_connection(
     # [Usage Attribution] Connection tests are real billed calls; record them under their own
     # kind so they appear in workspace usage without inflating chat figures
     set_telemetry_context(
-        TelemetryContext(workspace_id=ctx.workspace_id, user_id=ctx.user_id, kind="connection_test")
+        TelemetryContext(
+            workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id,
+            kind="connection_test",
+            provider_config_id=stored.id if stored else None,
+            provider_name=provider_display_name(stored) if stored else payload.provider_id,
+        )
     )
     started = time.perf_counter()
     try:
@@ -253,13 +298,14 @@ def create_custom_provider_config(
     clean_name = (payload.custom_name or "").strip()
     if not clean_name:
         raise DomainError("Custom provider name is required.", status_code=400)
+    _ensure_name_not_reserved(clean_name)
 
     dup = (
         db.query(WorkspaceProviderConfig)
         .filter(
             WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
             WorkspaceProviderConfig.provider_id == "custom",
-            WorkspaceProviderConfig.custom_name == clean_name,
+            func.lower(WorkspaceProviderConfig.custom_name) == clean_name.lower(),
         )
         .first()
     )
@@ -309,12 +355,13 @@ def update_provider_config_by_id(
         clean_name = (payload.custom_name or "").strip()
         if not clean_name:
             raise DomainError("Custom provider name is required.", status_code=400)
+        _ensure_name_not_reserved(clean_name)
         dup = (
             db.query(WorkspaceProviderConfig)
             .filter(
                 WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
                 WorkspaceProviderConfig.provider_id == "custom",
-                WorkspaceProviderConfig.custom_name == clean_name,
+                func.lower(WorkspaceProviderConfig.custom_name) == clean_name.lower(),
                 WorkspaceProviderConfig.id != config_id,
             )
             .first()

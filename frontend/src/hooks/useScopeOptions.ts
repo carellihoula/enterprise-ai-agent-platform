@@ -3,15 +3,13 @@
  */
 
 import { useCallback } from "react";
+import type { ComboboxOption } from "@/components/ui/combobox";
 import { useAuth } from "@/contexts/AuthContext";
 import { listWorkspaceGroups, listWorkspaceMembers } from "@/lib/api";
 import { useKeyedQuery } from "./useKeyedQuery";
 
-export interface ScopeOption {
-  id: string;
-  label: string;
-  sublabel?: string;
-}
+/** Member or group option; label is the full name (or email), keywords add the email. */
+export type ScopeOption = ComboboxOption;
 
 export interface UseScopeOptionsResult {
   users: ScopeOption[];
@@ -38,14 +36,14 @@ export function useScopeOptions(): UseScopeOptionsResult {
         .map((m) => ({
           id: m.user_id,
           label: m.full_name?.trim() || m.email,
-          sublabel: m.full_name?.trim() ? m.email : undefined,
+          keywords: [m.full_name?.trim() ?? "", m.email].filter(Boolean),
         }))
         .sort(byLabel),
       groups: groups
         .map((g) => ({
           id: g.id,
           label: g.name,
-          sublabel: `${g.member_user_ids.length} members`,
+          keywords: [g.name, g.description ?? ""].filter(Boolean),
         }))
         .sort(byLabel),
     };

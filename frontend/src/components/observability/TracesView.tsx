@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CallStatusFilter, LLM_CALLS_PAGE_SIZE, useLlmCalls } from "@/hooks/useLlmCalls";
+import { useIsPersonalWorkspace } from "@/hooks/useIsPersonalWorkspace";
 import { useObservabilityWindow } from "@/hooks/useObservabilityWindow";
 import { useScopeOptions } from "@/hooks/useScopeOptions";
 import { UsageScope } from "@/types/observability";
@@ -28,6 +29,7 @@ export function TracesView() {
   const [openTraceId, setOpenTraceId] = useState<string | null>(null);
   const [scope, setScope] = useState<UsageScope>({ kind: "all" });
   const { users, groups } = useScopeOptions();
+  const isPersonal = useIsPersonalWorkspace();
   const scopedWindow = useMemo(() => ({ ...timeWindow, scope }), [timeWindow, scope]);
   const { items, total, page, setPage, isLoading, error } = useLlmCalls(
     scopedWindow,
@@ -45,7 +47,9 @@ export function TracesView() {
           onRefresh={refresh}
           isRefreshing={isLoading}
         />
-        <ScopeSelector scope={scope} users={users} groups={groups} onChange={setScope} />
+        {!isPersonal && (
+          <ScopeSelector scope={scope} users={users} groups={groups} onChange={setScope} />
+        )}
         {error && <ErrorBanner message={error} />}
         <TabsList aria-label="Status filter">
           {STATUS_OPTIONS.map((option) => (

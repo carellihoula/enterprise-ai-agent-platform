@@ -159,12 +159,15 @@ def extract_usage(
     )
 
 
-def _lookup_rates(workspace_id: str, provider_id: str, model: str) -> PriceRates | None:
+def _lookup_rates(
+    workspace_id: str, provider_id: str, provider_config_id: str | None, model: str
+) -> PriceRates | None:
     """Resolves the workspace price for a call with a dedicated session, never raising.
 
     Args:
         workspace_id (str): Workspace that made the call.
-        provider_id (str): Provider identifier used for the call.
+        provider_id (str): Provider adapter identifier used for the call.
+        provider_config_id (str | None): Provider configuration used, if any.
         model (str): Model identifier used for the call.
 
     Returns:
@@ -172,7 +175,7 @@ def _lookup_rates(workspace_id: str, provider_id: str, model: str) -> PriceRates
     """
     db = SessionLocal()
     try:
-        return resolve_rates(db, workspace_id, provider_id, model)
+        return resolve_rates(db, workspace_id, provider_id, provider_config_id, model)
     except Exception as exc:
         # [Resilience] A pricing failure leaves the call unpriced; it can be backfilled later
         logger.error("[Usage] Failed to resolve model price: %s", exc)
@@ -298,7 +301,11 @@ class UsageRecorderCallback(AsyncCallbackHandler):
         if state is None:
             return
         rates = await asyncio.to_thread(
-            _lookup_rates, state.ctx.workspace_id, self.provider_id, self.model_name
+            _lookup_rates,
+            state.ctx.workspace_id,
+            self.provider_id,
+            state.ctx.provider_config_id,
+            self.model_name,
         )
         row = self._finalize(state, response, status="ok", error=None, rates=rates)
         await asyncio.to_thread(_persist_call, row)
@@ -321,10 +328,19 @@ class UsageRecorderCallback(AsyncCallbackHandler):
         partial = kwargs.get("response")
         if cancelled:
             # [Cancellation] The task is being torn down; avoid any further await point
-            rates = _lookup_rates(state.ctx.workspace_id, self.provider_id, self.model_name)
+            rates = _lookup_rates(
+                state.ctx.workspace_id,
+                self.provider_id,
+                state.ctx.provider_config_id,
+                self.model_name,
+            )
         else:
             rates = await asyncio.to_thread(
-                _lookup_rates, state.ctx.workspace_id, self.provider_id, self.model_name
+                _lookup_rates,
+                state.ctx.workspace_id,
+                self.provider_id,
+                state.ctx.provider_config_id,
+                self.model_name,
             )
         row = self._finalize(
             state,
@@ -404,6 +420,8 @@ class UsageRecorderCallback(AsyncCallbackHandler):
             span_id=span_id,
             kind=ctx.kind,
             provider_id=self.provider_id,
+            provider_config_id=ctx.provider_config_id,
+            provider_name=ctx.provider_name or self.provider_id,
             model=self.model_name,
             status=status,
             error_type=type(error).__name__ if error is not None else None,

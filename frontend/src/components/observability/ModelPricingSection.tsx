@@ -23,8 +23,16 @@ export function ModelPricingSection({ onPricesChanged }: ModelPricingSectionProp
   // [RBAC] Mirrors the API: prices are managed by whoever may configure providers
   const canEdit = hasPermission("agents:write");
 
-  const editPrice = (price: ModelPriceItem) =>
-    setFormInitial({ ...price, lockIdentity: true });
+  const editPrice = (price: ModelPriceItem) => setFormInitial({ ...price, lockIdentity: true });
+
+  const newPrice = () =>
+    setFormInitial({
+      provider_config_id: null,
+      provider_id: null,
+      provider_name: "",
+      model: "",
+      lockIdentity: false,
+    });
 
   const deletePrice = async (price: ModelPriceItem) => {
     try {
@@ -45,15 +53,22 @@ export function ModelPricingSection({ onPricesChanged }: ModelPricingSectionProp
         isLoading={isLoading}
         error={error}
         canEdit={canEdit}
-        onAdd={() => setFormInitial({ provider_id: "", model: "", lockIdentity: false })}
+        onAdd={newPrice}
         onEdit={editPrice}
         onPriceUnpriced={(m) =>
-          setFormInitial({ provider_id: m.provider_id, model: m.model, lockIdentity: true })
+          setFormInitial({
+            provider_config_id: m.provider_config_id,
+            provider_id: m.provider_id,
+            provider_name: m.provider_name,
+            model: m.model,
+            lockIdentity: true,
+          })
         }
         onDelete={(price) => void deletePrice(price)}
       />
       <PriceFormDialog
         initial={formInitial}
+        providers={overview?.providers ?? []}
         onClose={() => setFormInitial(null)}
         onSubmit={async (payload) => {
           await savePrice(payload);

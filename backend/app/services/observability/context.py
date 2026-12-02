@@ -25,6 +25,10 @@ class TelemetryContext:
         agent_id (str | None, optional): Executing agent UUID. Defaults to None.
         session_id (str | None, optional): Conversation session UUID. Defaults to None.
         kind (str, optional): Purpose of the LLM calls made in this scope. Defaults to "chat".
+        provider_config_id (str | None, optional): Workspace provider configuration used for
+            the calls; the stable key for prices. Defaults to None (environment keys).
+        provider_name (str | None, optional): Provider display name at call time (custom name
+            for custom providers). Defaults to None, meaning the adapter identifier.
         otel_parent (Context | None, optional): OpenTelemetry context holding the turn
             root span, used as explicit parent for child spans. Defaults to None.
     """
@@ -34,6 +38,8 @@ class TelemetryContext:
     agent_id: str | None = None
     session_id: str | None = None
     kind: str = "chat"
+    provider_config_id: str | None = None
+    provider_name: str | None = None
     otel_parent: Context | None = None
 
 

@@ -35,6 +35,7 @@ from app.models.auth import (
     WorkspaceMember,
 )
 from app.services.email_service import send_workspace_invitation_email
+from app.services.workspace_policy import ensure_collaborative_workspace
 
 router = APIRouter(prefix="/workspaces", tags=["Workspaces"])
 
@@ -380,6 +381,7 @@ def create_invitation(
 ) -> InvitationResponse:
     """Creates a 7-day workspace invitation token for a colleague's email."""
     _ensure_same_workspace(ctx, workspace_id)
+    ensure_collaborative_workspace(db, workspace_id, "Invitations")
     role = payload.role.strip().lower()
     if role not in _VALID_ROLES or role == WorkspaceRole.OWNER.value:
         raise DomainError(
@@ -450,6 +452,8 @@ def accept_invitation(
         <= now
     ):
         raise DomainError("Invalid or expired invitation token.", status_code=400)
+    # [Legacy Tokens] Invitations issued before the rule existed must not add a member either
+    ensure_collaborative_workspace(db, inv.workspace_id, "Invitations")
 
     existing = (
         db.query(WorkspaceMember)
@@ -707,6 +711,7 @@ def create_workspace_group(
 ) -> WorkspaceGroupResponse:
     """Creates a new user group inside the workspace."""
     _ensure_same_workspace(ctx, workspace_id)
+    ensure_collaborative_workspace(db, workspace_id, "Groups")
     clean_name = payload.name.strip()
     existing = (
         db.query(WorkspaceGroup)
@@ -761,6 +766,7 @@ def update_workspace_group_members(
 ) -> WorkspaceGroupResponse:
     """Replaces the members of a workspace group."""
     _ensure_same_workspace(ctx, workspace_id)
+    ensure_collaborative_workspace(db, workspace_id, "Groups")
     group = (
         db.query(WorkspaceGroup)
         .filter(WorkspaceGroup.id == group_id, WorkspaceGroup.workspace_id == workspace_id)

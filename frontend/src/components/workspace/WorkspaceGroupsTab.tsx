@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, Trash2, Users } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
@@ -13,6 +13,7 @@ import {
   updateWorkspaceGroupMembers,
 } from "@/lib/api";
 import type { WorkspaceGroupDto, WorkspaceMemberDto } from "@/types/auth";
+import { WorkspaceGroupCard } from "./WorkspaceGroupCard";
 
 interface WorkspaceGroupsTabProps {
   workspaceId: string;
@@ -30,6 +31,7 @@ export const WorkspaceGroupsTab: React.FC<WorkspaceGroupsTabProps> = ({
   const [members, setMembers] = useState<WorkspaceMemberDto[]>([]);
   const [newName, setNewName] = useState("");
   const [loading, setLoading] = useState(true);
+  const [updatingGroupId, setUpdatingGroupId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -65,19 +67,18 @@ export const WorkspaceGroupsTab: React.FC<WorkspaceGroupsTabProps> = ({
     }
   };
 
-  const handleToggleMember = async (group: WorkspaceGroupDto, userId: string) => {
+  const handleSetMembers = async (group: WorkspaceGroupDto, nextIds: string[]) => {
     if (!canManageGroups) return;
-    const exists = group.member_user_ids.includes(userId);
-    const nextIds = exists
-      ? group.member_user_ids.filter((id) => id !== userId)
-      : [...group.member_user_ids, userId];
-
+    // [Concurrency] One update at a time per group: the API replaces the whole member list
+    setUpdatingGroupId(group.id);
     try {
       const updated = await updateWorkspaceGroupMembers(workspaceId, group.id, nextIds);
       setGroups((prev) => prev.map((g) => (g.id === group.id ? updated : g)));
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to update group members.";
       toast.add({ title: "Update failed", description: msg, variant: "destructive" });
+    } finally {
+      setUpdatingGroupId(null);
     }
   };
 
@@ -105,7 +106,11 @@ export const WorkspaceGroupsTab: React.FC<WorkspaceGroupsTabProps> = ({
             placeholder="New group name (e.g., Support, Engineering)"
             className="h-8 text-xs max-w-xs"
           />
-          <Button type="submit" size="sm" className="h-8 text-xs gap-1 bg-zinc-900 text-white cursor-pointer">
+          <Button
+            type="submit"
+            size="sm"
+            className="h-8 text-xs gap-1 bg-zinc-900 text-white cursor-pointer"
+          >
             <Plus className="w-3.5 h-3.5" />
             <span>Create Group</span>
           </Button>
@@ -119,51 +124,21 @@ export const WorkspaceGroupsTab: React.FC<WorkspaceGroupsTabProps> = ({
       ) : (
         <div className="space-y-3">
           {groups.map((group) => (
-            <div
+            <WorkspaceGroupCard
               key={group.id}
-              className="p-4 rounded-lg border border-zinc-200 bg-white space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-zinc-600" />
-                  <span className="text-xs font-semibold text-zinc-900">{group.name}</span>
-                  <span className="text-[11px] text-zinc-400">
-                    ({group.member_user_ids.length} members)
-                  </span>
-                </div>
-                {canManageGroups && (
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(group.id)}
-                    aria-label={`Delete group ${group.name}`}
-                    className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {members.map((m) => {
-                  const active = group.member_user_ids.includes(m.user_id);
-                  return (
-                    <button
-                      key={m.user_id}
-                      type="button"
-                      disabled={!canManageGroups}
-                      onClick={() => handleToggleMember(group, m.user_id)}
-                      className={`px-2.5 py-1 rounded-full border text-[11px] transition-colors ${
-                        active
-                          ? "border-zinc-900 bg-zinc-900 text-white"
-                          : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:border-zinc-300"
-                      } ${canManageGroups ? "cursor-pointer" : "cursor-default"}`}
-                    >
-                      {m.full_name || m.email}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+              group={group}
+              members={members}
+              canManage={canManageGroups}
+              isUpdating={updatingGroupId === group.id}
+              onAddMember={(userId) => handleSetMembers(group, [...group.member_user_ids, userId])}
+              onRemoveMember={(userId) =>
+                handleSetMembers(
+                  group,
+                  group.member_user_ids.filter((id) => id !== userId),
+                )
+              }
+              onDelete={() => handleDelete(group.id)}
+            />
           ))}
         </div>
       )}

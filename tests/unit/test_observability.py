@@ -31,6 +31,7 @@ from app.core.observability import configure_tracer_provider
 from app.core.permissions import ALL_PERMISSIONS
 from app.main import app
 from app.models.auth import User, Workspace, WorkspaceGroup, WorkspaceGroupMember
+from app.models.entities import WorkspaceProviderConfig
 from app.models.observability import LlmCall, ModelPrice, TraceSpan
 from app.services.observability import usage_recorder
 from app.services.observability.context import TelemetryContext, set_telemetry_context
@@ -431,9 +432,10 @@ def test_price_upsert_backfills_only_unpriced_calls_of_own_workspace(
     client = _client_for(isolated_db, WS_A, ALL_PERMISSIONS)
     try:
         overview = client.get("/api/v1/observability/prices").json()
-        assert overview["unpriced_models"] == [
-            {"provider_id": "gemini", "model": "gemini-3.5-flash-lite", "calls": 1}
-        ]
+        assert [
+            (m["provider_id"], m["model"], m["calls"], m["can_price"])
+            for m in overview["unpriced_models"]
+        ] == [("gemini", "gemini-3.5-flash-lite", 1, True)]
         saved = client.put(
             "/api/v1/observability/prices",
             json={
@@ -573,3 +575,96 @@ async def test_tool_call_only_step_records_ttft(
     db.close()
     assert row.ttft_ms is not None
     assert row.output_tokens == 24
+
+
+def test_custom_providers_serving_same_model_have_separate_prices(
+    isolated_db: sessionmaker[Session],
+) -> None:
+    """Verifies prices are keyed by provider configuration, not by the shared model name."""
+    now = datetime.now(UTC) - timedelta(hours=1)
+    db = isolated_db()
+    ollama = WorkspaceProviderConfig(
+        workspace_id=WS_A, provider_id="custom", custom_name="Ollama", models=["llama-3"]
+    )
+    gateway = WorkspaceProviderConfig(
+        workspace_id=WS_A, provider_id="custom", custom_name="Gateway", models=["llama-3"]
+    )
+    db.add_all([ollama, gateway])
+    db.flush()
+    for cfg in (ollama, gateway):
+        db.add(
+            LlmCall(
+                workspace_id=WS_A,
+                provider_id="custom",
+                provider_config_id=cfg.id,
+                provider_name=cfg.custom_name,
+                model="llama-3",
+                input_tokens=1_000_000,
+                output_tokens=0,
+                started_at=now,
+            )
+        )
+    db.commit()
+    ollama_id, gateway_id = ollama.id, gateway.id
+    db.close()
+
+    client = _client_for(isolated_db, WS_A, ALL_PERMISSIONS)
+    try:
+        overview = client.get("/api/v1/observability/prices").json()
+        assert sorted(m["provider_name"] for m in overview["unpriced_models"]) == [
+            "Gateway",
+            "Ollama",
+        ]
+        assert {p["name"] for p in overview["providers"]} == {"Gateway", "Ollama"}
+        saved = client.put(
+            "/api/v1/observability/prices",
+            json={
+                "provider_config_id": gateway_id,
+                "model": "llama-3",
+                "input_per_mtok": "2",
+                "output_per_mtok": "2",
+            },
+        )
+        assert saved.status_code == 200
+        assert saved.json()["price"]["provider_name"] == "Gateway"
+        assert saved.json()["backfilled_calls"] == 1
+        bare_custom = client.put(
+            "/api/v1/observability/prices",
+            json={
+                "provider_id": "custom",
+                "model": "llama-3",
+                "input_per_mtok": 1,
+                "output_per_mtok": 1,
+            },
+        )
+        assert bare_custom.status_code == 400
+    finally:
+        app.dependency_overrides.clear()
+
+    db = isolated_db()
+    costs = {c.provider_config_id: c.cost_usd for c in db.query(LlmCall).all()}
+    db.close()
+    assert costs[gateway_id] == Decimal("2.00000000")
+    assert costs[ollama_id] is None
+
+
+def test_custom_provider_names_are_unique_and_not_reserved(
+    isolated_db: sessionmaker[Session],
+) -> None:
+    """Verifies custom names reject built-in identifiers and case-insensitive duplicates."""
+    client = _client_for(isolated_db, WS_A, ALL_PERMISSIONS)
+    body = {"provider_id": "custom", "models": ["m"], "base_url": "http://localhost:1/v1"}
+    try:
+        assert (
+            client.post("/api/v1/models/custom", json={**body, "custom_name": "OpenAI"}).status_code
+            == 400
+        )
+        assert client.post(
+            "/api/v1/models/custom", json={**body, "custom_name": "Ollama"}
+        ).status_code in (200, 201)
+        assert (
+            client.post("/api/v1/models/custom", json={**body, "custom_name": "ollama"}).status_code
+            == 409
+        )
+    finally:
+        app.dependency_overrides.clear()

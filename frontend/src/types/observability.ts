@@ -55,6 +55,7 @@ export interface LlmCallItem {
   started_at: string;
   kind: string;
   provider_id: string;
+  provider_name: string;
   model: string;
   agent_id: string | null;
   agent_name: string | null;
@@ -107,7 +108,10 @@ export function observabilityWindowKey(timeWindow: ObservabilityWindow): string 
 
 export interface ModelPriceItem {
   id: string;
+  provider_config_id: string | null;
   provider_id: string;
+  /** Current display name: the custom name for custom providers. */
+  provider_name: string;
   model: string;
   input_per_mtok: number;
   output_per_mtok: number;
@@ -118,18 +122,34 @@ export interface ModelPriceItem {
 }
 
 export interface UnpricedModel {
+  provider_config_id: string | null;
   provider_id: string;
+  provider_name: string;
   model: string;
   calls: number;
+  /** False when the calls ran on a custom provider that has since been deleted. */
+  can_price: boolean;
+}
+
+/** Provider configured in Models, offered by the price form. */
+export interface ProviderOption {
+  config_id: string;
+  provider_id: string;
+  name: string;
+  models: string[];
 }
 
 export interface PricingOverview {
+  providers: ProviderOption[];
   prices: ModelPriceItem[];
   unpriced_models: UnpricedModel[];
 }
 
 export interface ModelPriceUpsertPayload {
-  provider_id: string;
+  /** Configured provider; takes precedence over provider_id. */
+  provider_config_id: string | null;
+  /** Only for providers used through environment keys (no configuration). */
+  provider_id: string | null;
   model: string;
   input_per_mtok: number;
   output_per_mtok: number;

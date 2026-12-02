@@ -49,6 +49,7 @@ from app.models.entities import (
     McpServer,
 )
 from app.services.email_service import send_password_reset_email, send_verification_email
+from app.services.workspace_policy import ensure_collaborative_workspace
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -366,6 +367,8 @@ def register(
             <= now
         ):
             raise DomainError("Invalid or expired workspace invitation.", status_code=400)
+        # [Legacy Tokens] Personal workspaces never accept collaborators, even via old invites
+        ensure_collaborative_workspace(db, invitation.workspace_id, "Invitations")
     elif not settings.allow_public_signup:
         raise DomainError(
             "Public registration is disabled. Please request a workspace invitation.",

@@ -71,18 +71,21 @@ export const ModelPricingPanel: React.FC<ModelPricingPanelProps> = ({
           <ul className="mt-2 space-y-1.5">
             {unpriced.map((m) => (
               <li
-                key={`${m.provider_id}|${m.model}`}
+                key={`${m.provider_config_id ?? m.provider_id}|${m.model}`}
                 className="flex items-center justify-between gap-3 text-xs"
               >
                 <span className="truncate text-amber-900">
                   <span className="font-medium">{m.model}</span>
-                  <span className="text-amber-700"> · {m.provider_id}</span>
+                  <span className="text-amber-700"> · {m.provider_name}</span>
                   <span className="text-amber-700"> · {formatCount(m.calls)} calls</span>
                 </span>
-                {canEdit && (
+                {canEdit && m.can_price && (
                   <Button variant="outline" size="sm" onClick={() => onPriceUnpriced(m)}>
                     Set price
                   </Button>
+                )}
+                {!m.can_price && (
+                  <span className="shrink-0 text-[11px] text-amber-700">Provider deleted</span>
                 )}
               </li>
             ))}
@@ -115,7 +118,7 @@ export const ModelPricingPanel: React.FC<ModelPricingPanelProps> = ({
                 <td className="px-4 py-2.5">
                   <div className="font-medium text-zinc-900">{price.model}</div>
                   <div className="text-[11px] text-zinc-400">
-                    {price.provider_id} · v{price.version}
+                    {price.provider_name} · v{price.version}
                   </div>
                 </td>
                 <td className="px-4 py-2.5 text-right font-mono">${price.input_per_mtok}</td>

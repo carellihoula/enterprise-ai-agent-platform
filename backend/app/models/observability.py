@@ -24,7 +24,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
-    UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -44,7 +44,11 @@ class LlmCall(Base):
         trace_id (str | None): OpenTelemetry trace identifier (32 hex chars) of the turn.
         span_id (str | None): OpenTelemetry span identifier (16 hex chars) of this call.
         kind (str): Call purpose (``chat``, ``memory_maintenance``, ...).
-        provider_id (str): Provider identifier (``openai``, ``anthropic``, ``custom``...).
+        provider_id (str): Provider adapter identifier (``openai``, ``anthropic``, ``custom``...).
+        provider_config_id (str | None): UUID of the workspace provider configuration used,
+            the stable key for prices and grouping; None when keys came from the environment.
+        provider_name (str | None): Provider display name at call time (custom name for custom
+            providers), kept so history stays readable after the configuration is deleted.
         model (str): Model identifier as sent to the provider.
         status (str): Outcome (``ok`` or ``error``).
         error_type (str | None): Exception class name when the call failed.
@@ -91,6 +95,9 @@ class LlmCall(Base):
     span_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
     kind: Mapped[str] = mapped_column(String(40), nullable=False, default="chat")
     provider_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    # [Stable Key] No FK: the id must survive deletion of the configuration for grouping
+    provider_config_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    provider_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     model: Mapped[str] = mapped_column(String(200), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="ok")
     error_type: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -157,7 +164,10 @@ class ModelPrice(Base):
     Attributes:
         id (str): Primary key UUID string identifier.
         workspace_id (str): Owning Workspace UUID; prices never apply across workspaces.
-        provider_id (str): Lower-cased provider identifier the price applies to.
+        provider_config_id (str | None): Workspace provider configuration the price applies to;
+            None for providers used without a configuration (environment keys).
+        provider_id (str): Lower-cased provider adapter identifier, used to match calls when
+            no configuration is involved.
         model (str): Normalized model identifier (see ``normalize_model_name``).
         input_per_mtok (Decimal): USD price per million uncached prompt tokens.
         output_per_mtok (Decimal): USD price per million completion tokens.
@@ -173,12 +183,37 @@ class ModelPrice(Base):
 
     __tablename__ = "model_prices"
     __table_args__ = (
-        UniqueConstraint("workspace_id", "provider_id", "model", name="uq_model_price_model"),
+        # [Uniqueness] One price per configured provider model, and one per unconfigured
+        # provider model; partial indexes because NULLs never collide in a unique constraint
+        Index(
+            "uq_model_price_config_model",
+            "workspace_id",
+            "provider_config_id",
+            "model",
+            unique=True,
+            postgresql_where=text("provider_config_id IS NOT NULL"),
+            sqlite_where=text("provider_config_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_model_price_provider_model",
+            "workspace_id",
+            "provider_id",
+            "model",
+            unique=True,
+            postgresql_where=text("provider_config_id IS NULL"),
+            sqlite_where=text("provider_config_id IS NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     workspace_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # [Lifecycle] Deleting a provider configuration deletes its prices; frozen costs remain
+    provider_config_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("workspace_provider_configs.id", ondelete="CASCADE"),
+        nullable=True,
     )
     provider_id: Mapped[str] = mapped_column(String(100), nullable=False)
     model: Mapped[str] = mapped_column(String(200), nullable=False)

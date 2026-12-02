@@ -14,12 +14,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ModelPriceUpsertPayload } from "@/types/observability";
+import { ModelPriceUpsertPayload, ProviderOption } from "@/types/observability";
 import { PriceConversionPreview } from "./PriceConversionPreview";
+import { PriceIdentity, PriceIdentityFields } from "./PriceIdentityFields";
 import { PRICE_UNITS, PriceUnit, toPerMillion } from "./priceUnits";
 
 export interface PriceFormInitial {
-  provider_id: string;
+  provider_config_id: string | null;
+  provider_id: string | null;
+  provider_name: string;
   model: string;
   input_per_mtok?: number;
   output_per_mtok?: number;
@@ -31,6 +34,8 @@ export interface PriceFormInitial {
 
 interface PriceFormDialogProps {
   initial: PriceFormInitial | null;
+  /** Providers configured in Models, the only ones a new price can target. */
+  providers: ProviderOption[];
   onClose: () => void;
   onSubmit: (payload: ModelPriceUpsertPayload) => Promise<void>;
 }
@@ -60,14 +65,20 @@ function convert(value: number | null | "invalid", unit: PriceUnit): number | nu
 /**
  * Form dialog creating or updating a model price, entered per 1K or per 1M tokens.
  */
-export const PriceFormDialog: React.FC<PriceFormDialogProps> = ({ initial, onClose, onSubmit }) => (
+export const PriceFormDialog: React.FC<PriceFormDialogProps> = ({
+  initial,
+  providers,
+  onClose,
+  onSubmit,
+}) => (
   <Dialog open={initial !== null} onOpenChange={(open) => !open && onClose()}>
     <DialogContent className="max-w-md">
       {/* [Reset] Keyed form remounts with fresh state for each opened model */}
       {initial && (
         <PriceForm
-          key={`${initial.provider_id}|${initial.model}`}
+          key={`${initial.provider_config_id ?? initial.provider_id}|${initial.model}`}
           initial={initial}
+          providers={providers}
           onClose={onClose}
           onSubmit={onSubmit}
         />
@@ -78,11 +89,15 @@ export const PriceFormDialog: React.FC<PriceFormDialogProps> = ({ initial, onClo
 
 const PriceForm: React.FC<{
   initial: PriceFormInitial;
+  providers: ProviderOption[];
   onClose: () => void;
   onSubmit: (payload: ModelPriceUpsertPayload) => Promise<void>;
-}> = ({ initial, onClose, onSubmit }) => {
-  const [providerId, setProviderId] = useState(initial.provider_id);
-  const [model, setModel] = useState(initial.model);
+}> = ({ initial, providers, onClose, onSubmit }) => {
+  const [identity, setIdentity] = useState<PriceIdentity>({
+    providerConfigId: initial.provider_config_id,
+    providerId: initial.provider_id,
+    model: initial.model,
+  });
   const [fields, setFields] = useState<Record<FieldKey, string>>({
     input: toField(initial.input_per_mtok),
     output: toField(initial.output_per_mtok),
@@ -102,8 +117,8 @@ const PriceForm: React.FC<{
     const output = parsePrice(fields.output, true);
     const cacheRead = parsePrice(fields.cacheRead, false);
     const cacheWrite = parsePrice(fields.cacheWrite, false);
-    if (!providerId.trim() || !model.trim()) {
-      setError("Provider and model are required.");
+    if ((!identity.providerConfigId && !identity.providerId) || !identity.model.trim()) {
+      setError("Choose a provider and a model.");
       return;
     }
     if ([input, output, cacheRead, cacheWrite].includes("invalid")) {
@@ -114,8 +129,9 @@ const PriceForm: React.FC<{
     setError(null);
     try {
       await onSubmit({
-        provider_id: providerId.trim(),
-        model: model.trim(),
+        provider_config_id: identity.providerConfigId,
+        provider_id: identity.providerConfigId ? null : identity.providerId,
+        model: identity.model.trim(),
         input_per_mtok: convert(input, unit) as number,
         output_per_mtok: convert(output, unit) as number,
         cache_read_per_mtok: convert(cacheRead, unit),
@@ -147,32 +163,17 @@ const PriceForm: React.FC<{
       <DialogHeader>
         <DialogTitle className="text-base">Model price</DialogTitle>
         <DialogDescription className="text-xs">
-          Enter prices in USD as shown on the provider&apos;s price page. Past calls of this
-          model without a cost are priced with these values; already priced calls keep their
-          cost.
+          Enter prices in USD as shown on the provider&apos;s price page. Past calls of this model
+          without a cost are priced with these values; already priced calls keep their cost.
         </DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="price-provider">Provider</Label>
-          <Input
-            id="price-provider"
-            value={providerId}
-            disabled={initial.lockIdentity}
-            placeholder="openai"
-            onChange={(e) => setProviderId(e.target.value)}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="price-model">Model</Label>
-          <Input
-            id="price-model"
-            value={model}
-            disabled={initial.lockIdentity}
-            placeholder="gpt-4o"
-            onChange={(e) => setModel(e.target.value)}
-          />
-        </div>
+        <PriceIdentityFields
+          providers={providers}
+          value={identity}
+          onChange={setIdentity}
+          lockedProviderName={initial.lockIdentity ? initial.provider_name : undefined}
+        />
         <div className="col-span-2 flex items-center justify-between gap-3 pt-1">
           <span className="text-xs font-medium text-zinc-700">Prices are</span>
           <TabsList aria-label="Price unit">

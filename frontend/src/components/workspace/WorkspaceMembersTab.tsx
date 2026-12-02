@@ -24,6 +24,8 @@ interface WorkspaceMembersTabProps {
   workspaceId: string;
   currentUserId: string;
   canManageMembers: boolean;
+  /** False for personal workspaces, which cannot invite collaborators. */
+  allowInvitations: boolean;
 }
 
 const ROLES = ["owner", "admin", "builder", "member", "viewer"] as const;
@@ -32,6 +34,7 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
   workspaceId,
   currentUserId,
   canManageMembers,
+  allowInvitations,
 }) => {
   const [members, setMembers] = useState<WorkspaceMemberDto[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -116,7 +119,14 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
         </div>
       )}
 
-      {canManageMembers && (
+      {!allowInvitations && (
+        <div className="p-3 rounded-lg border border-zinc-200 bg-zinc-50/70 text-xs text-zinc-600">
+          This is a personal workspace, so it has a single member. Create a team workspace to
+          invite collaborators.
+        </div>
+      )}
+
+      {canManageMembers && allowInvitations && (
         <form
           onSubmit={handleInvite}
           className="p-4 rounded-lg border border-zinc-200 bg-zinc-50/70 space-y-3"

@@ -33,6 +33,8 @@ export const WorkspaceSettingsView: React.FC = () => {
   const canManageGroups = hasPermission("groups:manage");
   const canManageApiKeys = hasPermission("apikeys:manage");
   const canReadAudit = hasPermission("audit:read");
+  // [Workspace Type] Personal workspaces have no collaborators, hence no groups or invites
+  const isPersonal = activeWorkspace.plan_tier === "personal";
 
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-6">
@@ -86,12 +88,14 @@ export const WorkspaceSettingsView: React.FC = () => {
           >
             Members &amp; Roles
           </TabsTrigger>
-          <TabsTrigger
-            active={activeSubTab === "groups"}
-            onClick={() => setActiveSubTab("groups")}
-          >
-            Groups
-          </TabsTrigger>
+          {!isPersonal && (
+            <TabsTrigger
+              active={activeSubTab === "groups"}
+              onClick={() => setActiveSubTab("groups")}
+            >
+              Groups
+            </TabsTrigger>
+          )}
           {canManageApiKeys && (
             <TabsTrigger
               active={activeSubTab === "apikeys"}
@@ -115,10 +119,11 @@ export const WorkspaceSettingsView: React.FC = () => {
             workspaceId={activeWorkspaceId}
             currentUserId={user.id}
             canManageMembers={canManageMembers}
+            allowInvitations={!isPersonal}
           />
         )}
 
-        {activeSubTab === "groups" && (
+        {activeSubTab === "groups" && !isPersonal && (
           <WorkspaceGroupsTab
             workspaceId={activeWorkspaceId}
             canManageGroups={canManageGroups}

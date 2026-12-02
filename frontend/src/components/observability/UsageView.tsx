@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useIsPersonalWorkspace } from "@/hooks/useIsPersonalWorkspace";
 import { useObservabilityWindow } from "@/hooks/useObservabilityWindow";
 import { useScopeOptions } from "@/hooks/useScopeOptions";
 import { useUsageDashboard } from "@/hooks/useUsageDashboard";
@@ -23,11 +24,13 @@ export function UsageView() {
   const [dimension, setDimension] = useState<BreakdownDimension>("model");
   const [metric, setMetric] = useState<ChartMetric>("cost");
   const { users, groups } = useScopeOptions();
+  // [Workspace Type] A personal workspace has one user: per-user and group views add nothing
+  const isPersonal = useIsPersonalWorkspace();
 
   const scopedWindow = useMemo(() => ({ ...timeWindow, scope }), [timeWindow, scope]);
   // [Relevance] A per-user breakdown is meaningless once a single user is selected
   const effectiveDimension: BreakdownDimension =
-    scope.kind === "user" && dimension === "user" ? "model" : dimension;
+    (isPersonal || scope.kind === "user") && dimension === "user" ? "model" : dimension;
   const { summary, timeseries, breakdown, isLoading, isBreakdownLoading, error } =
     useUsageDashboard(scopedWindow, effectiveDimension);
 
@@ -42,7 +45,9 @@ export function UsageView() {
           onRefresh={refresh}
           isRefreshing={isLoading}
         />
-        <ScopeSelector scope={scope} users={users} groups={groups} onChange={setScope} />
+        {!isPersonal && (
+          <ScopeSelector scope={scope} users={users} groups={groups} onChange={setScope} />
+        )}
         {scope.kind === "group" && (
           <p className="text-[11px] text-zinc-400">
             Group figures cover the current members&apos; usage. A member of several groups is
@@ -68,7 +73,7 @@ export function UsageView() {
           dimension={effectiveDimension}
           onDimensionChange={setDimension}
           isLoading={isBreakdownLoading}
-          hideUserDimension={scope.kind === "user"}
+          hideUserDimension={isPersonal || scope.kind === "user"}
           onSelectUser={(userId) => setScope({ kind: "user", id: userId })}
         />
         <ModelPricingSection onPricesChanged={refresh} />

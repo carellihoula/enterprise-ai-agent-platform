@@ -2,13 +2,7 @@
 
 import React from "react";
 import { Building2, User, Users } from "lucide-react";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Combobox } from "@/components/ui/combobox";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScopeOption } from "@/hooks/useScopeOptions";
 import { UsageScope } from "@/types/observability";
@@ -74,24 +68,16 @@ export const ScopeSelector: React.FC<ScopeSelectorProps> = ({
         })}
       </TabsList>
       {scope.kind !== "all" && (
-        <Select
+        <Combobox
+          // [Reset] Remount per mode so an open search never carries over between lists
+          key={scope.kind}
+          options={options}
           value={scope.id}
-          onValueChange={(id) => onChange({ kind: scope.kind, id })}
-        >
-          <SelectTrigger className="w-full sm:w-64 h-8 text-xs">
-            <SelectValue placeholder={scope.kind === "user" ? "Choose a member" : "Choose a group"} />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((option) => (
-              <SelectItem key={option.id} value={option.id}>
-                {option.label}
-                {option.sublabel && (
-                  <span className="ml-1.5 text-zinc-400">{option.sublabel}</span>
-                )}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={(id) => onChange({ kind: scope.kind, id })}
+          placeholder={scope.kind === "user" ? "Choose a member" : "Choose a group"}
+          searchPlaceholder={scope.kind === "user" ? "Search by name or email..." : "Search groups..."}
+          emptyText={scope.kind === "user" ? "No member found." : "No group found."}
+        />
       )}
     </div>
   );

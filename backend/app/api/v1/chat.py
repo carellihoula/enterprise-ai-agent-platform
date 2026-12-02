@@ -61,6 +61,7 @@ from app.services.observability import (
     TelemetryContext,
     end_span,
     get_telemetry_context,
+    provider_display_name,
     record_tool_span,
     set_telemetry_context,
     start_turn_span,
@@ -615,6 +616,49 @@ async def _persist_chat_turn(
     task.add_done_callback(_BACKGROUND_MEMORY_TASKS.discard)
 
 
+def _find_provider_config(
+    db: Session,
+    workspace_id: str,
+    provider_name: str,
+    agent: Agent | None,
+) -> WorkspaceProviderConfig | None:
+    """Finds the workspace provider configuration a turn runs on.
+
+    Single source of truth shared by credential resolution and usage attribution, so the
+    configuration billed is always the one whose credentials were used.
+
+    Args:
+        db (Session): Database session.
+        workspace_id (str): Active workspace UUID.
+        provider_name (str): Requested provider adapter identifier.
+        agent (Agent | None): Executing agent, whose bound configuration wins when set.
+
+    Returns:
+        WorkspaceProviderConfig | None: Matching configuration, or None when the provider is
+        used with environment credentials only.
+    """
+    # [Workspace Models Fallback] Prefer the exact provider_config_id when bound (multi-custom), else match provider_id
+    if agent and agent.provider_config_id:
+        bound = (
+            db.query(WorkspaceProviderConfig)
+            .filter(
+                WorkspaceProviderConfig.id == agent.provider_config_id,
+                WorkspaceProviderConfig.workspace_id == workspace_id,
+            )
+            .first()
+        )
+        if bound:
+            return bound
+    return (
+        db.query(WorkspaceProviderConfig)
+        .filter(
+            WorkspaceProviderConfig.workspace_id == workspace_id,
+            WorkspaceProviderConfig.provider_id == provider_name.lower().strip(),
+        )
+        .first()
+    )
+
+
 def _resolve_provider_credentials(
     request: ChatRequest,
     db: Session,
@@ -664,26 +708,7 @@ def _resolve_provider_credentials(
         and request.provider_name
         and (not api_key or not base_url or not custom_headers)
     ):
-        # [Workspace Models Fallback] Prefer the exact provider_config_id when bound (multi-custom), else match provider_id
-        prov_cfg: WorkspaceProviderConfig | None = None
-        if agent and agent.provider_config_id:
-            prov_cfg = (
-                db.query(WorkspaceProviderConfig)
-                .filter(
-                    WorkspaceProviderConfig.id == agent.provider_config_id,
-                    WorkspaceProviderConfig.workspace_id == workspace_id,
-                )
-                .first()
-            )
-        if not prov_cfg:
-            prov_cfg = (
-                db.query(WorkspaceProviderConfig)
-                .filter(
-                    WorkspaceProviderConfig.workspace_id == workspace_id,
-                    WorkspaceProviderConfig.provider_id == request.provider_name.lower().strip(),
-                )
-                .first()
-            )
+        prov_cfg = _find_provider_config(db, workspace_id, request.provider_name, agent)
         if prov_cfg:
             if not api_key and prov_cfg.api_key_encrypted:
                 api_key = decrypt_api_key(prov_cfg.api_key_encrypted)
@@ -797,23 +822,30 @@ def _build_turn_telemetry_context(
     ctx: AuthContext,
     target_agent: Agent | None,
     session_id: str | None,
+    db: Session,
+    provider_name: str,
 ) -> TelemetryContext:
-    """Builds the tenant telemetry context for a chat turn.
+    """Builds the tenant and provider telemetry context for a chat turn.
 
     Args:
         ctx (AuthContext): Authenticated request context providing workspace and user.
         target_agent (Agent | None): Resolved agent executing the turn, if any.
         session_id (str | None): Persisted conversation session UUID, if any.
+        db (Session): Database session used to resolve the provider configuration.
+        provider_name (str): Provider adapter identifier the turn runs on.
 
     Returns:
         TelemetryContext: Context without OpenTelemetry parent; set by the turn span.
     """
+    provider_cfg = _find_provider_config(db, ctx.workspace_id, provider_name, target_agent)
     return TelemetryContext(
         workspace_id=ctx.workspace_id,
         user_id=ctx.user_id,
         agent_id=target_agent.id if target_agent else None,
         session_id=session_id,
         kind="chat",
+        provider_config_id=provider_cfg.id if provider_cfg else None,
+        provider_name=provider_display_name(provider_cfg) if provider_cfg else provider_name,
     )
 
 
@@ -913,7 +945,9 @@ async def generate_chat(
     )
 
     # [Tracing] Root span of the turn; LLM and tool spans attach to it via the telemetry context
-    base_telemetry = _build_turn_telemetry_context(ctx, target_agent, target_session_id)
+    base_telemetry = _build_turn_telemetry_context(
+        ctx, target_agent, target_session_id, db, payload.provider_name
+    )
     turn_span, turn_parent = start_turn_span(
         base_telemetry, target_agent.name if target_agent else None
     )
@@ -1064,6 +1098,11 @@ async def stream_chat(
         user_id=ctx.user_id,
     )
 
+    # [Session Scope] Resolved before streaming: the request DB session may be closed by then
+    base_telemetry = _build_turn_telemetry_context(
+        ctx, target_agent, target_session_id, db, payload.provider_name
+    )
+
     async def event_generator() -> AsyncGenerator[str, None]:
         """Async generator formatting chunks into SSE event lines and persisting messages."""
         accumulated_content = ""
@@ -1072,7 +1111,6 @@ async def stream_chat(
             f"[Stream] Starting stream for provider='{payload.provider_name}', model='{payload.model_name}'"
         )
         # [Tracing] Set inside the generator: it runs in the response task, not the endpoint's
-        base_telemetry = _build_turn_telemetry_context(ctx, target_agent, target_session_id)
         turn_span, turn_parent = start_turn_span(
             base_telemetry, target_agent.name if target_agent else None
         )

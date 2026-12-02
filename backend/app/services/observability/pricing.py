@@ -142,14 +142,14 @@ class _PriceCache:
     """Thread-safe TTL cache of resolved rates keyed by workspace, provider, and model."""
 
     def __init__(self) -> None:
-        self._entries: dict[tuple[str, str, str], tuple[float, PriceRates | None]] = {}
+        self._entries: dict[tuple[str, ...], tuple[float, PriceRates | None]] = {}
         self._lock = threading.Lock()
 
-    def get(self, key: tuple[str, str, str]) -> tuple[bool, PriceRates | None]:
+    def get(self, key: tuple[str, ...]) -> tuple[bool, PriceRates | None]:
         """Returns a cached entry if still fresh.
 
         Args:
-            key (tuple[str, str, str]): ``(workspace_id, provider_id, model)``.
+            key (tuple[str, ...]): ``(workspace_id, provider_config_id, provider_id, model)``.
 
         Returns:
             tuple[bool, PriceRates | None]: ``(hit, rates)``; rates may be None for a cached miss.
@@ -160,11 +160,11 @@ class _PriceCache:
             return False, None
         return True, entry[1]
 
-    def put(self, key: tuple[str, str, str], rates: PriceRates | None) -> None:
+    def put(self, key: tuple[str, ...], rates: PriceRates | None) -> None:
         """Stores rates (or a miss) for a key.
 
         Args:
-            key (tuple[str, str, str]): ``(workspace_id, provider_id, model)``.
+            key (tuple[str, ...]): ``(workspace_id, provider_config_id, provider_id, model)``.
             rates (PriceRates | None): Resolved rates, or None when unpriced.
         """
         with self._lock:
@@ -184,62 +184,109 @@ class _PriceCache:
 price_cache = _PriceCache()
 
 
-def resolve_rates(
-    db: Session, workspace_id: str, provider_id: str, model: str
-) -> PriceRates | None:
-    """Finds the workspace price for a provider model, using the TTL cache.
+def find_price(
+    db: Session,
+    workspace_id: str,
+    provider_id: str,
+    provider_config_id: str | None,
+    model: str,
+) -> ModelPrice | None:
+    """Finds the price applying to a call, without caching.
+
+    A price set on the call's provider configuration wins. Otherwise a provider-level price
+    (defined for providers used through environment keys) applies, except for custom
+    providers, whose model names are only meaningful within one configuration.
 
     Args:
         db (Session): Active database session.
         workspace_id (str): Workspace that made the call.
-        provider_id (str): Provider identifier used for the call.
+        provider_id (str): Provider adapter identifier used for the call.
+        provider_config_id (str | None): Provider configuration used, if any.
+        model (str): Model identifier used for the call.
+
+    Returns:
+        ModelPrice | None: Applicable price, or None when the model is unpriced.
+    """
+    provider = normalize_provider_id(provider_id)
+    name = normalize_model_name(model)
+    if provider_config_id:
+        price = db.scalar(
+            select(ModelPrice).where(
+                ModelPrice.workspace_id == workspace_id,
+                ModelPrice.provider_config_id == provider_config_id,
+                ModelPrice.model == name,
+            )
+        )
+        if price is not None:
+            return price
+    if provider == "custom":
+        return None
+    return db.scalar(
+        select(ModelPrice).where(
+            ModelPrice.workspace_id == workspace_id,
+            ModelPrice.provider_config_id.is_(None),
+            ModelPrice.provider_id == provider,
+            ModelPrice.model == name,
+        )
+    )
+
+
+def resolve_rates(
+    db: Session,
+    workspace_id: str,
+    provider_id: str,
+    provider_config_id: str | None,
+    model: str,
+) -> PriceRates | None:
+    """Finds the rates applying to a call, using the TTL cache.
+
+    Args:
+        db (Session): Active database session.
+        workspace_id (str): Workspace that made the call.
+        provider_id (str): Provider adapter identifier used for the call.
+        provider_config_id (str | None): Provider configuration used, if any.
         model (str): Model identifier used for the call.
 
     Returns:
         PriceRates | None: Rates, or None when the workspace has not priced this model.
     """
-    key = (workspace_id, normalize_provider_id(provider_id), normalize_model_name(model))
+    key = (
+        workspace_id,
+        provider_config_id or "",
+        normalize_provider_id(provider_id),
+        normalize_model_name(model),
+    )
     hit, cached = price_cache.get(key)
     if hit:
         return cached
-    price = db.scalar(
-        select(ModelPrice).where(
-            ModelPrice.workspace_id == key[0],
-            ModelPrice.provider_id == key[1],
-            ModelPrice.model == key[2],
-        )
-    )
+    price = find_price(db, workspace_id, provider_id, provider_config_id, model)
     rates = rates_from_price(price) if price is not None else None
     price_cache.put(key, rates)
     return rates
 
 
-def backfill_unpriced_calls(db: Session, price: ModelPrice) -> int:
-    """Prices previously unpriced calls of a model once the workspace defines its price.
+def backfill_unpriced_calls(db: Session, workspace_id: str) -> int:
+    """Prices every unpriced call of a workspace that a current price now covers.
 
     Calls that already carry a cost keep it: historical costs stay frozen.
 
     Args:
         db (Session): Active database session; the caller commits.
-        price (ModelPrice): Newly created or updated price.
+        workspace_id (str): Workspace whose prices changed.
 
     Returns:
         int: Number of calls that received a cost.
     """
-    rates = rates_from_price(price)
     candidates = db.scalars(
-        select(LlmCall).where(
-            LlmCall.workspace_id == price.workspace_id,
-            LlmCall.cost_usd.is_(None),
-        )
+        select(LlmCall).where(LlmCall.workspace_id == workspace_id, LlmCall.cost_usd.is_(None))
     ).all()
     updated = 0
     for call in candidates:
-        # [Matching] Raw provider/model spellings are normalized in Python, like at write time
-        if normalize_provider_id(call.provider_id) != price.provider_id:
+        # [Consistency] Same matching rules as at write time, so backfilled costs equal live ones
+        price = find_price(db, workspace_id, call.provider_id, call.provider_config_id, call.model)
+        if price is None:
             continue
-        if normalize_model_name(call.model) != price.model:
-            continue
+        rates = rates_from_price(price)
         call.cost_usd = compute_cost_usd(
             rates,
             UsageCounts(

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.auth import User, WorkspaceGroup, WorkspaceGroupMember
-from app.models.entities import Agent
+from app.models.entities import Agent, WorkspaceProviderConfig
 from app.models.observability import LlmCall, TraceSpan
 
 Bucket = Literal["hour", "day"]
@@ -362,7 +362,14 @@ def _call_breakdown(
         list[dict[str, Any]]: Groups ordered by descending cost, tokens, then call count.
     """
     if dimension == "model":
-        key_cols: tuple[Any, ...] = (LlmCall.model, LlmCall.provider_id)
+        # [Identity] Group by provider configuration so two providers serving the same model
+        # name stay separate; the current custom name labels them
+        key_cols: tuple[Any, ...] = (
+            LlmCall.model,
+            LlmCall.provider_config_id,
+            LlmCall.provider_id,
+            WorkspaceProviderConfig.custom_name,
+        )
     elif dimension == "agent":
         key_cols = (LlmCall.agent_id, Agent.name)
     elif dimension == "user":
@@ -377,7 +384,17 @@ def _call_breakdown(
         func.coalesce(func.sum(LlmCall.cost_usd), 0),
         func.coalesce(func.avg(LlmCall.latency_ms), 0),
         func.coalesce(func.sum(case((LlmCall.status == "error", 1), else_=0)), 0),
+        # [History] Name snapshot used when the provider configuration was deleted
+        func.max(LlmCall.provider_name),
     ).where(_calls_scope(workspace_id, window, scope))
+    if dimension == "model":
+        stmt = stmt.outerjoin(
+            WorkspaceProviderConfig,
+            and_(
+                WorkspaceProviderConfig.id == LlmCall.provider_config_id,
+                WorkspaceProviderConfig.workspace_id == workspace_id,
+            ),
+        )
     if dimension == "user":
         stmt = stmt.outerjoin(User, User.id == LlmCall.user_id)
     if dimension == "agent":
@@ -391,7 +408,8 @@ def _call_breakdown(
     results: list[dict[str, Any]] = []
     for r in rows:
         if dimension == "model":
-            key, label, sub = r[0], r[0], r[1]
+            provider_label = r[3] or r[width + 5] or r[2]
+            key, label, sub = f"{r[0]}|{r[1] or r[2]}", r[0], provider_label
         elif dimension == "agent":
             key, label, sub = r[0], r[1] or ("Deleted agent" if r[0] else "No agent"), None
         elif dimension == "user":
@@ -530,8 +548,15 @@ def list_calls(
 
     total = int(db.scalar(select(func.count(LlmCall.id)).where(*filters)) or 0)
     rows = db.execute(
-        select(LlmCall, Agent.name, User.full_name, User.email)
+        select(LlmCall, Agent.name, User.full_name, User.email, WorkspaceProviderConfig.custom_name)
         .outerjoin(Agent, and_(Agent.id == LlmCall.agent_id, Agent.workspace_id == workspace_id))
+        .outerjoin(
+            WorkspaceProviderConfig,
+            and_(
+                WorkspaceProviderConfig.id == LlmCall.provider_config_id,
+                WorkspaceProviderConfig.workspace_id == workspace_id,
+            ),
+        )
         .outerjoin(User, User.id == LlmCall.user_id)
         .where(*filters)
         .order_by(LlmCall.started_at.desc())
@@ -544,6 +569,7 @@ def list_calls(
             "started_at": call.started_at.isoformat(),
             "kind": call.kind,
             "provider_id": call.provider_id,
+            "provider_name": custom_name or call.provider_name or call.provider_id,
             "model": call.model,
             "agent_id": call.agent_id,
             "agent_name": agent_name,
@@ -562,7 +588,7 @@ def list_calls(
             "latency_ms": call.latency_ms,
             "ttft_ms": call.ttft_ms,
         }
-        for call, agent_name, user_name, user_email in rows
+        for call, agent_name, user_name, user_email, custom_name in rows
     ]
     return total, items
 

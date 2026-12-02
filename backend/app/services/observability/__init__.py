@@ -10,6 +10,7 @@ from app.services.observability.context import (
     set_telemetry_context,
     telemetry_scope,
 )
+from app.services.observability.providers import provider_display_name
 from app.services.observability.tracing import end_span, record_tool_span, start_turn_span
 from app.services.observability.usage_recorder import UsageRecorderCallback
 
@@ -18,6 +19,7 @@ __all__ = [
     "UsageRecorderCallback",
     "end_span",
     "get_telemetry_context",
+    "provider_display_name",
     "record_tool_span",
     "set_telemetry_context",
     "start_turn_span",

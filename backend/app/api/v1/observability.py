@@ -116,6 +116,7 @@ class LlmCallItem(BaseModel):
     started_at: str
     kind: str
     provider_id: str
+    provider_name: str
     model: str
     agent_id: str | None
     agent_name: str | None
