@@ -1,0 +1,218 @@
+"use client";
+
+import React, { useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ModelPriceUpsertPayload } from "@/types/observability";
+import { PriceConversionPreview } from "./PriceConversionPreview";
+import { PRICE_UNITS, PriceUnit, toPerMillion } from "./priceUnits";
+
+export interface PriceFormInitial {
+  provider_id: string;
+  model: string;
+  input_per_mtok?: number;
+  output_per_mtok?: number;
+  cache_read_per_mtok?: number | null;
+  cache_write_per_mtok?: number | null;
+  /** True when provider and model are fixed (editing or pricing a model seen in usage). */
+  lockIdentity: boolean;
+}
+
+interface PriceFormDialogProps {
+  initial: PriceFormInitial | null;
+  onClose: () => void;
+  onSubmit: (payload: ModelPriceUpsertPayload) => Promise<void>;
+}
+
+type FieldKey = "input" | "output" | "cacheRead" | "cacheWrite";
+
+function toField(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function parsePrice(raw: string, required: boolean): number | null | "invalid" {
+  const trimmed = raw.trim();
+  if (!trimmed) return required ? "invalid" : null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value >= 0 ? value : "invalid";
+}
+
+function previewValue(raw: string): number | null {
+  const parsed = parsePrice(raw, false);
+  return typeof parsed === "number" ? parsed : null;
+}
+
+function convert(value: number | null | "invalid", unit: PriceUnit): number | null {
+  return typeof value === "number" ? toPerMillion(value, unit) : null;
+}
+
+/**
+ * Form dialog creating or updating a model price, entered per 1K or per 1M tokens.
+ */
+export const PriceFormDialog: React.FC<PriceFormDialogProps> = ({ initial, onClose, onSubmit }) => (
+  <Dialog open={initial !== null} onOpenChange={(open) => !open && onClose()}>
+    <DialogContent className="max-w-md">
+      {/* [Reset] Keyed form remounts with fresh state for each opened model */}
+      {initial && (
+        <PriceForm
+          key={`${initial.provider_id}|${initial.model}`}
+          initial={initial}
+          onClose={onClose}
+          onSubmit={onSubmit}
+        />
+      )}
+    </DialogContent>
+  </Dialog>
+);
+
+const PriceForm: React.FC<{
+  initial: PriceFormInitial;
+  onClose: () => void;
+  onSubmit: (payload: ModelPriceUpsertPayload) => Promise<void>;
+}> = ({ initial, onClose, onSubmit }) => {
+  const [providerId, setProviderId] = useState(initial.provider_id);
+  const [model, setModel] = useState(initial.model);
+  const [fields, setFields] = useState<Record<FieldKey, string>>({
+    input: toField(initial.input_per_mtok),
+    output: toField(initial.output_per_mtok),
+    cacheRead: toField(initial.cache_read_per_mtok),
+    cacheWrite: toField(initial.cache_write_per_mtok),
+  });
+  // [Prefill] Stored prices are per 1M tokens, so editing always starts in that unit
+  const [unit, setUnit] = useState<PriceUnit>("1M");
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const setField = (key: FieldKey, value: string) => setFields((f) => ({ ...f, [key]: value }));
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const input = parsePrice(fields.input, true);
+    const output = parsePrice(fields.output, true);
+    const cacheRead = parsePrice(fields.cacheRead, false);
+    const cacheWrite = parsePrice(fields.cacheWrite, false);
+    if (!providerId.trim() || !model.trim()) {
+      setError("Provider and model are required.");
+      return;
+    }
+    if ([input, output, cacheRead, cacheWrite].includes("invalid")) {
+      setError("Prices must be positive numbers. Input and output prices are required.");
+      return;
+    }
+    setIsSaving(true);
+    setError(null);
+    try {
+      await onSubmit({
+        provider_id: providerId.trim(),
+        model: model.trim(),
+        input_per_mtok: convert(input, unit) as number,
+        output_per_mtok: convert(output, unit) as number,
+        cache_read_per_mtok: convert(cacheRead, unit),
+        cache_write_per_mtok: convert(cacheWrite, unit),
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save price.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const priceInput = (key: FieldKey, label: string, placeholder: string) => (
+    <div className="space-y-1.5">
+      <Label htmlFor={`price-${key}`}>{label}</Label>
+      <Input
+        id={`price-${key}`}
+        inputMode="decimal"
+        placeholder={placeholder}
+        value={fields[key]}
+        onChange={(e) => setField(key, e.target.value)}
+      />
+    </div>
+  );
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <DialogHeader>
+        <DialogTitle className="text-base">Model price</DialogTitle>
+        <DialogDescription className="text-xs">
+          Enter prices in USD as shown on the provider&apos;s price page. Past calls of this
+          model without a cost are priced with these values; already priced calls keep their
+          cost.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="price-provider">Provider</Label>
+          <Input
+            id="price-provider"
+            value={providerId}
+            disabled={initial.lockIdentity}
+            placeholder="openai"
+            onChange={(e) => setProviderId(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="price-model">Model</Label>
+          <Input
+            id="price-model"
+            value={model}
+            disabled={initial.lockIdentity}
+            placeholder="gpt-4o"
+            onChange={(e) => setModel(e.target.value)}
+          />
+        </div>
+        <div className="col-span-2 flex items-center justify-between gap-3 pt-1">
+          <span className="text-xs font-medium text-zinc-700">Prices are</span>
+          <TabsList aria-label="Price unit">
+            {PRICE_UNITS.map((option) => (
+              <TabsTrigger
+                key={option.id}
+                active={unit === option.id}
+                onClick={() => setUnit(option.id)}
+              >
+                {option.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        {priceInput("input", "Input", "e.g. 2.50")}
+        {priceInput("output", "Output", "e.g. 10.00")}
+        {priceInput("cacheRead", "Cached input (optional)", "Defaults to input")}
+        {priceInput("cacheWrite", "Cache write (optional)", "Defaults to input")}
+      </div>
+      {unit !== "1M" && (
+        <PriceConversionPreview
+          unit={unit}
+          entries={[
+            { label: "Input", value: previewValue(fields.input) },
+            { label: "Output", value: previewValue(fields.output) },
+            { label: "Cached input", value: previewValue(fields.cacheRead) },
+            { label: "Cache write", value: previewValue(fields.cacheWrite) },
+          ]}
+        />
+      )}
+      {error && <p className="text-xs text-rose-600">{error}</p>}
+      <DialogFooter>
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" disabled={isSaving}>
+          {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          Save price
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+};

@@ -33,6 +33,18 @@ import {
   WorkspaceMemberDto,
   WorkspaceSummary,
 } from '@/types/auth';
+import {
+  BreakdownDimension,
+  BreakdownRow,
+  LlmCallPage,
+  ModelPriceUpsertPayload,
+  ModelPriceUpsertResponse,
+  ObservabilitySummary,
+  PricingOverview,
+  ObservabilityWindow,
+  TimeseriesPoint,
+  TraceSpanItem,
+} from '@/types/observability';
 import { cleanSerializedContentBlocks } from '@/lib/utils';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
@@ -930,4 +942,82 @@ export async function testProviderConnection(
   });
   if (!res.ok) throw new Error(await _parseErrorDetail(res, `Connection test failed (${res.status})`));
   return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Observability (usage, cost, latency, traces) - always scoped to the active workspace
+// ---------------------------------------------------------------------------
+
+function _windowQuery(timeWindow: ObservabilityWindow, extra: Record<string, string> = {}): string {
+  const params = new URLSearchParams({ start: timeWindow.start, end: timeWindow.end, ...extra });
+  // [Scope] Only one of user_id / group_id is ever sent; the API rejects both at once
+  if (timeWindow.scope?.kind === 'user') params.set('user_id', timeWindow.scope.id);
+  if (timeWindow.scope?.kind === 'group') params.set('group_id', timeWindow.scope.id);
+  return params.toString();
+}
+
+async function _getObservability<T>(path: string, fallback: string): Promise<T> {
+  const res = await apiFetch(`${API_BASE_URL}/observability${path}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `${fallback} (${res.status})`));
+  return res.json();
+}
+
+export function fetchObservabilitySummary(timeWindow: ObservabilityWindow): Promise<ObservabilitySummary> {
+  return _getObservability(`/summary?${_windowQuery(timeWindow)}`, 'Failed to load usage summary');
+}
+
+export function fetchObservabilityTimeseries(timeWindow: ObservabilityWindow): Promise<TimeseriesPoint[]> {
+  return _getObservability(
+    `/timeseries?${_windowQuery(timeWindow, { bucket: timeWindow.bucket })}`,
+    'Failed to load usage timeseries',
+  );
+}
+
+export function fetchObservabilityBreakdown(
+  timeWindow: ObservabilityWindow,
+  dimension: BreakdownDimension,
+): Promise<BreakdownRow[]> {
+  return _getObservability(
+    `/breakdown?${_windowQuery(timeWindow, { dimension })}`,
+    'Failed to load usage breakdown',
+  );
+}
+
+export function fetchLlmCalls(
+  timeWindow: ObservabilityWindow,
+  params: { limit: number; offset: number; status?: string },
+): Promise<LlmCallPage> {
+  const extra: Record<string, string> = {
+    limit: String(params.limit),
+    offset: String(params.offset),
+  };
+  if (params.status) extra.status = params.status;
+  return _getObservability(`/calls?${_windowQuery(timeWindow, extra)}`, 'Failed to load LLM calls');
+}
+
+export function fetchTrace(traceId: string): Promise<TraceSpanItem[]> {
+  return _getObservability(`/traces/${encodeURIComponent(traceId)}`, 'Failed to load trace');
+}
+
+export function fetchModelPricing(): Promise<PricingOverview> {
+  return _getObservability('/prices', 'Failed to load model prices');
+}
+
+export async function upsertModelPrice(
+  payload: ModelPriceUpsertPayload,
+): Promise<ModelPriceUpsertResponse> {
+  const res = await apiFetch(`${API_BASE_URL}/observability/prices`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to save model price (${res.status})`));
+  return res.json();
+}
+
+export async function deleteModelPrice(priceId: string): Promise<void> {
+  const res = await apiFetch(`${API_BASE_URL}/observability/prices/${encodeURIComponent(priceId)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to delete model price (${res.status})`));
 }

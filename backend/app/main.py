@@ -17,12 +17,15 @@ from app.api.v1.chat import router as chat_router
 from app.api.v1.mcp import router as mcp_router
 from app.api.v1.memories import router as memories_router
 from app.api.v1.models import router as models_router
+from app.api.v1.observability import router as observability_router
+from app.api.v1.observability_pricing import router as observability_pricing_router
 from app.api.v1.sessions import router as sessions_router
 from app.api.v1.tools import router as tools_router
 from app.api.v1.workspace import router as workspace_router
 from app.core.config import get_settings
 from app.core.database import init_db
 from app.core.errors import register_exception_handlers
+from app.core.observability import setup_telemetry, shutdown_telemetry
 from app.core.rate_limit import limiter
 
 # [Initialization] Load global settings singleton
@@ -38,7 +41,11 @@ async def lifespan(app: FastAPI) -> Any:
     """
     # [Database] Initialize database schema and tables on startup
     init_db()
+    # [Telemetry] Configure span processors before the first request creates spans
+    setup_telemetry()
     yield
+    # [Telemetry] Flush batched spans so the last turns are not lost on shutdown
+    shutdown_telemetry()
 
 
 # [Application] Instantiate primary FastAPI app instance
@@ -74,6 +81,8 @@ app.include_router(memories_router, prefix=settings.api_v1_prefix)
 app.include_router(models_router, prefix=settings.api_v1_prefix)
 app.include_router(tools_router, prefix=settings.api_v1_prefix)
 app.include_router(attachments_router, prefix=settings.api_v1_prefix)
+app.include_router(observability_router, prefix=settings.api_v1_prefix)
+app.include_router(observability_pricing_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/health", status_code=status.HTTP_200_OK)

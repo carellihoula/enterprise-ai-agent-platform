@@ -24,6 +24,7 @@ import { BuiltinToolsView } from "@/components/tools";
 import { LoginView } from "@/components/auth/LoginView";
 import { WorkspaceSettingsView } from "@/components/workspace";
 import { ProfileView } from "@/components/profile";
+import { ObservabilityAccessGuard, TracesView, UsageView } from "@/components/observability";
 import { useAuth } from "@/contexts/AuthContext";
 import { acceptWorkspaceInvitation } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
@@ -353,8 +354,26 @@ function AuthenticatedAppShell({
           </div>
         )}
 
+        {activeTab === "usage" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <ObservabilityAccessGuard>
+              <UsageView />
+            </ObservabilityAccessGuard>
+          </div>
+        )}
+
+        {activeTab === "logs" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <ObservabilityAccessGuard>
+              <TracesView />
+            </ObservabilityAccessGuard>
+          </div>
+        )}
+
         {/* 7. Placeholder Views for Other Modules */}
         {activeTab !== "home" &&
+          activeTab !== "usage" &&
+          activeTab !== "logs" &&
           activeTab !== "chat" &&
           activeTab !== "agents" &&
           activeTab !== "mcp" &&

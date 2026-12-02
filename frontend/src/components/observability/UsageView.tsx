@@ -1,0 +1,78 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useObservabilityWindow } from "@/hooks/useObservabilityWindow";
+import { useScopeOptions } from "@/hooks/useScopeOptions";
+import { useUsageDashboard } from "@/hooks/useUsageDashboard";
+import { BreakdownDimension, UsageScope } from "@/types/observability";
+import { BreakdownTable } from "./BreakdownTable";
+import { ErrorBanner } from "./ErrorBanner";
+import { KpiGrid } from "./KpiGrid";
+import { ModelPricingSection } from "./ModelPricingSection";
+import { ObservabilityHeader } from "./ObservabilityHeader";
+import { ScopeSelector } from "./ScopeSelector";
+import { ChartMetric, UsageBarChart } from "./UsageBarChart";
+
+/**
+ * Usage dashboard container: cost, tokens, latency, and breakdowns for the workspace,
+ * one member, or one group.
+ */
+export function UsageView() {
+  const { rangeId, setRangeId, timeWindow, refresh } = useObservabilityWindow("7d");
+  const [scope, setScope] = useState<UsageScope>({ kind: "all" });
+  const [dimension, setDimension] = useState<BreakdownDimension>("model");
+  const [metric, setMetric] = useState<ChartMetric>("cost");
+  const { users, groups } = useScopeOptions();
+
+  const scopedWindow = useMemo(() => ({ ...timeWindow, scope }), [timeWindow, scope]);
+  // [Relevance] A per-user breakdown is meaningless once a single user is selected
+  const effectiveDimension: BreakdownDimension =
+    scope.kind === "user" && dimension === "user" ? "model" : dimension;
+  const { summary, timeseries, breakdown, isLoading, isBreakdownLoading, error } =
+    useUsageDashboard(scopedWindow, effectiveDimension);
+
+  return (
+    <div className="flex-1 overflow-y-auto bg-white p-4 sm:p-6 md:p-8">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <ObservabilityHeader
+          title="Usage"
+          description="Cost, tokens, and latency of every LLM call in this workspace."
+          rangeId={rangeId}
+          onRangeChange={setRangeId}
+          onRefresh={refresh}
+          isRefreshing={isLoading}
+        />
+        <ScopeSelector scope={scope} users={users} groups={groups} onChange={setScope} />
+        {scope.kind === "group" && (
+          <p className="text-[11px] text-zinc-400">
+            Group figures cover the current members&apos; usage. A member of several groups is
+            counted in each of them.
+          </p>
+        )}
+        {error && <ErrorBanner message={error} />}
+        <KpiGrid summary={summary} />
+        {summary && summary.estimated_calls > 0 && (
+          <p className="text-[11px] text-zinc-400">
+            {summary.estimated_calls} calls have estimated token counts because their provider
+            did not report usage.
+          </p>
+        )}
+        <UsageBarChart
+          points={timeseries}
+          bucket={timeWindow.bucket}
+          metric={metric}
+          onMetricChange={setMetric}
+        />
+        <BreakdownTable
+          rows={breakdown}
+          dimension={effectiveDimension}
+          onDimensionChange={setDimension}
+          isLoading={isBreakdownLoading}
+          hideUserDimension={scope.kind === "user"}
+          onSelectUser={(userId) => setScope({ kind: "user", id: userId })}
+        />
+        <ModelPricingSection onPricesChanged={refresh} />
+      </div>
+    </div>
+  );
+}

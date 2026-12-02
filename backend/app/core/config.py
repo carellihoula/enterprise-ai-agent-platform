@@ -236,6 +236,22 @@ class Settings(BaseSettings):
         default=None,
         description="Tavily API key for the live web_search builtin tool",
     )
+    telemetry_enabled: bool = Field(
+        default=True,
+        description="Record business spans (turns, LLM calls, tools) for the in-app trace view",
+    )
+    otel_service_name: str = Field(
+        default="enterprise-ai-agent-platform",
+        description="OpenTelemetry service.name resource attribute",
+    )
+    otel_exporter_otlp_endpoint: str | None = Field(
+        default=None,
+        description="Optional OTLP/HTTP collector base URL (e.g. http://localhost:4318) for external tools",
+    )
+    otel_exporter_otlp_headers: SecretStr | None = Field(
+        default=None,
+        description="Optional comma-separated 'key=value' headers sent with OTLP exports",
+    )
     config_file_path: Path | None = Field(
         default=None,
         description="Path to external YAML/JSON configuration file",

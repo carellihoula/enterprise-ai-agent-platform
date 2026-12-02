@@ -34,6 +34,8 @@ export interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
+  /** RBAC permission required to see the entry; omitted entries are always visible. */
+  requiredPermission?: string;
 }
 
 export interface SidebarProps {
@@ -64,6 +66,6 @@ export const WORKSPACE_ITEMS: NavItem[] = [
 
 export const DEVELOPER_ITEMS: NavItem[] = [
   { id: "api", label: "API Keys", icon: Code2 },
-  { id: "logs", label: "Logs & Traces", icon: Activity },
-  { id: "usage", label: "Usage", icon: BarChart3 },
+  { id: "logs", label: "Logs & Traces", icon: Activity, requiredPermission: "observability:read" },
+  { id: "usage", label: "Usage", icon: BarChart3, requiredPermission: "observability:read" },
 ];

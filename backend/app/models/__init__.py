@@ -21,6 +21,7 @@ from app.models.auth import (
     WorkspaceMember,
 )
 from app.models.entities import Agent, ConversationSession, SessionMessage
+from app.models.observability import LlmCall, ModelPrice, TraceSpan
 
 __all__ = [
     "Agent",
@@ -31,10 +32,13 @@ __all__ = [
     "AuditLog",
     "ConversationSession",
     "KnowledgeSource",
+    "LlmCall",
+    "ModelPrice",
     "ModelSpec",
     "RefreshToken",
     "SessionMessage",
     "ToolSpec",
+    "TraceSpan",
     "User",
     "Workspace",
     "WorkspaceInvitation",

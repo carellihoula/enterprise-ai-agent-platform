@@ -20,6 +20,7 @@ from app.core.security import decrypt_api_key, encrypt_api_key, mask_api_key
 from app.models.entities import WorkspaceProviderConfig
 from app.providers.llm.base import ChatMessage, MessageRole, ModelConfig
 from app.providers.llm.langchain_provider import ProviderAdapterRegistry
+from app.services.observability import TelemetryContext, set_telemetry_context
 
 router = APIRouter(prefix="/models", tags=["Models"])
 
@@ -208,6 +209,11 @@ async def test_provider_connection(
     )
 
     provider_params = {"default_headers": resolved_headers} if resolved_headers else {}
+    # [Usage Attribution] Connection tests are real billed calls; record them under their own
+    # kind so they appear in workspace usage without inflating chat figures
+    set_telemetry_context(
+        TelemetryContext(workspace_id=ctx.workspace_id, user_id=ctx.user_id, kind="connection_test")
+    )
     started = time.perf_counter()
     try:
         provider = ProviderAdapterRegistry.get_provider(

@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncGenerator
+from dataclasses import replace
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -56,6 +57,15 @@ from app.services.attachment_service import (
     get_attachment_base64_data_uri,
 )
 from app.services.memory_service import MemoryService
+from app.services.observability import (
+    TelemetryContext,
+    end_span,
+    get_telemetry_context,
+    record_tool_span,
+    set_telemetry_context,
+    start_turn_span,
+    telemetry_scope,
+)
 from app.services.session_service import SessionService
 
 logger = logging.getLogger(__name__)
@@ -320,6 +330,46 @@ async def _run_background_memory_maintenance(
         message_count (int): Total persisted message count for periodic batch cadence.
     """
     lock = _SESSION_MEMORY_LOCKS.setdefault(session_id, asyncio.Lock())
+    # [Usage Attribution] Summaries and memory extraction are billed LLM calls too; tag them
+    # so dashboards separate them from user-facing chat calls
+    with telemetry_scope(kind="memory_maintenance"):
+        await _run_memory_maintenance_steps(
+            lock=lock,
+            session_id=session_id,
+            agent_id=agent_id,
+            user_text=user_text,
+            assistant_content=assistant_content,
+            trace_steps=trace_steps,
+            provider=provider,
+            history_budget=history_budget,
+            message_count=message_count,
+        )
+
+
+async def _run_memory_maintenance_steps(
+    lock: asyncio.Lock,
+    session_id: str,
+    agent_id: str | None,
+    user_text: str,
+    assistant_content: str,
+    trace_steps: list[dict[str, Any]] | None,
+    provider: ModelProvider,
+    history_budget: int | None,
+    message_count: int,
+) -> None:
+    """Executes rolling-summary and long-term memory steps under the session lock.
+
+    Args:
+        lock (asyncio.Lock): Per-session lock serializing maintenance runs.
+        session_id (str): Target conversation session UUID string.
+        agent_id (str | None): Active Agent UUID scoping long-term memories.
+        user_text (str): Latest user message text.
+        assistant_content (str): Final generated assistant response text.
+        trace_steps (list[dict[str, Any]] | None): Recorded reasoning/tool steps.
+        provider (ModelProvider): Active LLM provider used for summarization/consolidation.
+        history_budget (int | None): Sentinel-computed history token budget.
+        message_count (int): Total persisted message count for periodic batch cadence.
+    """
     async with lock:
         bg_db = SessionLocal()
         try:
@@ -718,6 +768,13 @@ def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any
         )
     elif evt_type == "tool_end" and evt.get("tool_name"):
         tool_name = str(evt["tool_name"])
+        # [Tracing] Single hook shared by sync and streaming turns for tool latency spans
+        record_tool_span(
+            get_telemetry_context(),
+            tool_name,
+            evt.get("latency_ms"),
+            ok=evt.get("ok") is not False,
+        )
         for step in reversed(recorded_steps):
             if step.get("name") == tool_name and step.get("status") == "running":
                 step["status"] = "error" if evt.get("ok") is False else "done"
@@ -734,6 +791,30 @@ def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any
                 "output": evt.get("output"),
             }
         )
+
+
+def _build_turn_telemetry_context(
+    ctx: AuthContext,
+    target_agent: Agent | None,
+    session_id: str | None,
+) -> TelemetryContext:
+    """Builds the tenant telemetry context for a chat turn.
+
+    Args:
+        ctx (AuthContext): Authenticated request context providing workspace and user.
+        target_agent (Agent | None): Resolved agent executing the turn, if any.
+        session_id (str | None): Persisted conversation session UUID, if any.
+
+    Returns:
+        TelemetryContext: Context without OpenTelemetry parent; set by the turn span.
+    """
+    return TelemetryContext(
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user_id,
+        agent_id=target_agent.id if target_agent else None,
+        session_id=session_id,
+        kind="chat",
+    )
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -831,81 +912,95 @@ async def generate_chat(
         user_id=ctx.user_id,
     )
 
-    if agent_tools and isinstance(provider, LangChainModelProvider):
-        lc_messages = provider._format_messages(full_messages, resolved_system_prompt)
-        collected_parts: list[str] = []
-        recorded_steps: list[dict[str, Any]] = []
-        async for evt in run_agent_tool_loop(
-            provider.chat_model,
-            lc_messages,
-            agent_tools,
-            policy=agent_policy,
-            allow_hitl=False,
-        ):
-            evt_type = evt.get("type")
-            if evt_type == "token":
-                collected_parts.append(str(evt.get("delta_content", "")))
-            elif evt_type in ("think", "think_delta"):
-                if resolved_enable_reasoning:
+    # [Tracing] Root span of the turn; LLM and tool spans attach to it via the telemetry context
+    base_telemetry = _build_turn_telemetry_context(ctx, target_agent, target_session_id)
+    turn_span, turn_parent = start_turn_span(
+        base_telemetry, target_agent.name if target_agent else None
+    )
+    set_telemetry_context(replace(base_telemetry, otel_parent=turn_parent))
+    turn_error: BaseException | None = None
+    try:
+        if agent_tools and isinstance(provider, LangChainModelProvider):
+            lc_messages = provider._format_messages(full_messages, resolved_system_prompt)
+            collected_parts: list[str] = []
+            recorded_steps: list[dict[str, Any]] = []
+            async for evt in run_agent_tool_loop(
+                provider.chat_model,
+                lc_messages,
+                agent_tools,
+                policy=agent_policy,
+                allow_hitl=False,
+            ):
+                evt_type = evt.get("type")
+                if evt_type == "token":
+                    collected_parts.append(str(evt.get("delta_content", "")))
+                elif evt_type in ("think", "think_delta"):
+                    if resolved_enable_reasoning:
+                        _record_trace_event(recorded_steps, evt)
+                else:
                     _record_trace_event(recorded_steps, evt)
-            else:
-                _record_trace_event(recorded_steps, evt)
-        final_text = "".join(collected_parts)
+            final_text = "".join(collected_parts)
+            if target_session_id:
+                await _persist_chat_turn(
+                    db=db,
+                    session_id=target_session_id,
+                    request_messages=payload.messages,
+                    assistant_content=final_text,
+                    provider=provider,
+                    trace_steps=recorded_steps or None,
+                    history_budget=history_budget,
+                    agent_id=target_agent.id if target_agent else None,
+                    policy=agent_policy,
+                    attachment_ids=payload.attachment_ids,
+                )
+            return ChatResponse(
+                content=final_text,
+                provider_name=payload.provider_name,
+                model_name=payload.model_name,
+                usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                finish_reason="stop",
+                session_id=target_session_id,
+            )
+
+        model_response: ModelResponse = await provider.generate(
+            messages=full_messages,
+            temperature=payload.temperature,
+            max_tokens=payload.max_tokens,
+            system_instruction=resolved_system_prompt,
+        )
+
+        # [Persistence] If session_id provided, store user prompt and assistant response
         if target_session_id:
             await _persist_chat_turn(
                 db=db,
                 session_id=target_session_id,
                 request_messages=payload.messages,
-                assistant_content=final_text,
+                assistant_content=model_response.content,
                 provider=provider,
-                trace_steps=recorded_steps or None,
                 history_budget=history_budget,
                 agent_id=target_agent.id if target_agent else None,
                 policy=agent_policy,
                 attachment_ids=payload.attachment_ids,
             )
+
         return ChatResponse(
-            content=final_text,
+            content=model_response.content,
             provider_name=payload.provider_name,
-            model_name=payload.model_name,
-            usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-            finish_reason="stop",
+            model_name=model_response.model_name,
+            usage={
+                "prompt_tokens": model_response.usage.prompt_tokens,
+                "completion_tokens": model_response.usage.completion_tokens,
+                "total_tokens": model_response.usage.total_tokens,
+            },
+            finish_reason=model_response.finish_reason,
             session_id=target_session_id,
         )
 
-    model_response: ModelResponse = await provider.generate(
-        messages=full_messages,
-        temperature=payload.temperature,
-        max_tokens=payload.max_tokens,
-        system_instruction=resolved_system_prompt,
-    )
-
-    # [Persistence] If session_id provided, store user prompt and assistant response
-    if target_session_id:
-        await _persist_chat_turn(
-            db=db,
-            session_id=target_session_id,
-            request_messages=payload.messages,
-            assistant_content=model_response.content,
-            provider=provider,
-            history_budget=history_budget,
-            agent_id=target_agent.id if target_agent else None,
-            policy=agent_policy,
-            attachment_ids=payload.attachment_ids,
-        )
-
-    return ChatResponse(
-        content=model_response.content,
-        provider_name=payload.provider_name,
-        model_name=model_response.model_name,
-        usage={
-            "prompt_tokens": model_response.usage.prompt_tokens,
-            "completion_tokens": model_response.usage.completion_tokens,
-            "total_tokens": model_response.usage.total_tokens,
-        },
-        finish_reason=model_response.finish_reason,
-        session_id=target_session_id,
-    )
+    except BaseException as exc:
+        turn_error = exc
+        raise
+    finally:
+        end_span(turn_span, turn_error)
 
 
 @router.post("/stream", status_code=status.HTTP_200_OK)
@@ -976,6 +1071,13 @@ async def stream_chat(
         logger.info(
             f"[Stream] Starting stream for provider='{payload.provider_name}', model='{payload.model_name}'"
         )
+        # [Tracing] Set inside the generator: it runs in the response task, not the endpoint's
+        base_telemetry = _build_turn_telemetry_context(ctx, target_agent, target_session_id)
+        turn_span, turn_parent = start_turn_span(
+            base_telemetry, target_agent.name if target_agent else None
+        )
+        set_telemetry_context(replace(base_telemetry, otel_parent=turn_parent))
+        turn_error: BaseException | None = None
         try:
             if agent_tools and isinstance(provider, LangChainModelProvider):
                 lc_messages = provider._format_messages(full_messages, resolved_system_prompt)
@@ -1050,9 +1152,13 @@ async def stream_chat(
 
             yield "data: [DONE]\n\n"
         except Exception as exc:
+            turn_error = exc
             logger.error(f"[Stream ERROR] {exc}", exc_info=True)
             error_payload = {"error": str(exc)}
             yield f"data: {json.dumps(error_payload)}\n\n"
+        finally:
+            # [Disconnect Safety] Runs on GeneratorExit too, so aborted streams still close the span
+            end_span(turn_span, turn_error)
 
     # [Streaming] Return HTTP StreamingResponse with SSE headers
     return StreamingResponse(

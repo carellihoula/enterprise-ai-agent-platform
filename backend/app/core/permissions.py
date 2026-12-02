@@ -38,6 +38,7 @@ class Permission(StrEnum):
     WORKSPACE_MANAGE = "workspace:manage"
     APIKEYS_MANAGE = "apikeys:manage"
     AUDIT_READ = "audit:read"
+    OBSERVABILITY_READ = "observability:read"
 
 
 ALL_PERMISSIONS: frozenset[str] = frozenset(p.value for p in Permission)
@@ -69,6 +70,8 @@ _BUILDER_PERMISSIONS: frozenset[str] = _MEMBER_PERMISSIONS | frozenset(
         Permission.AGENTS_WRITE.value,
         Permission.AGENTS_DELETE.value,
         Permission.MCP_MANAGE.value,
+        # [Least Privilege] Workspace-wide costs and traces are reserved for agent builders and up
+        Permission.OBSERVABILITY_READ.value,
     }
 )
 

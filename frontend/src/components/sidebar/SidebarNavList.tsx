@@ -1,6 +1,7 @@
 import React from "react";
 import { cn } from "@/lib/utils";
-import { NavTabId, WORKSPACE_ITEMS, DEVELOPER_ITEMS } from "./types";
+import { useAuth } from "@/contexts/AuthContext";
+import { NavTabId, NavItem, WORKSPACE_ITEMS, DEVELOPER_ITEMS } from "./types";
 
 interface SidebarNavListProps {
   activeTab: NavTabId;
@@ -14,6 +15,13 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
   activeTab,
   onSelectTab,
 }) => {
+  const { hasPermission } = useAuth();
+  // [RBAC] Hide entries whose page would only return 403 errors for this role
+  const isVisible = (item: NavItem) =>
+    !item.requiredPermission || hasPermission(item.requiredPermission);
+  const workspaceItems = WORKSPACE_ITEMS.filter(isVisible);
+  const developerItems = DEVELOPER_ITEMS.filter(isVisible);
+
   return (
     <div className="space-y-4">
       {/* Workspace Group */}
@@ -22,7 +30,7 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
           Workspace
         </div>
         <nav className="space-y-0.5">
-          {WORKSPACE_ITEMS.map((item) => {
+          {workspaceItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -71,7 +79,7 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
           Developer
         </div>
         <nav className="space-y-0.5">
-          {DEVELOPER_ITEMS.map((item) => {
+          {developerItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
