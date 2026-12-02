@@ -1,22 +1,23 @@
 /**
- * Loads the usage dashboard data (summary, timeseries, breakdown) for a time window.
+ * Loads the usage dashboard data (summary, timeseries, breakdown) for a time window,
+ * cached by React Query so revisiting the page renders instantly.
  */
 
-import { useCallback } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   fetchObservabilityBreakdown,
   fetchObservabilitySummary,
   fetchObservabilityTimeseries,
 } from "@/lib/api";
+import { queryKeys } from "@/lib/queryKeys";
 import {
   BreakdownDimension,
   BreakdownRow,
   ObservabilitySummary,
   ObservabilityWindow,
-  observabilityWindowKey,
   TimeseriesPoint,
 } from "@/types/observability";
-import { useKeyedQuery } from "./useKeyedQuery";
 
 export interface UseUsageDashboardResult {
   summary: ObservabilitySummary | null;
@@ -27,42 +28,44 @@ export interface UseUsageDashboardResult {
   error: string | null;
 }
 
+function errorMessage(error: unknown): string | null {
+  return error ? (error instanceof Error ? error.message : "Failed to load usage data.") : null;
+}
+
 /**
- * Fetches summary and timeseries together, and the breakdown separately so switching
- * the breakdown dimension does not reload the whole dashboard.
+ * Fetches summary, timeseries, and breakdown as independent cached queries; switching the
+ * breakdown dimension only refetches the breakdown.
  */
 export function useUsageDashboard(
   timeWindow: ObservabilityWindow,
   dimension: BreakdownDimension,
 ): UseUsageDashboardResult {
-  const windowKey = observabilityWindowKey(timeWindow);
+  const { activeWorkspaceId } = useAuth();
+  // [UX] Keep showing the previous figures while a new window or scope loads
+  const common = { enabled: activeWorkspaceId !== null, placeholderData: keepPreviousData };
 
-  const fetchMain = useCallback(
-    () =>
-      Promise.all([
-        fetchObservabilitySummary(timeWindow),
-        fetchObservabilityTimeseries(timeWindow),
-      ]),
-    [timeWindow],
-  );
-  const main = useKeyedQuery(windowKey, fetchMain, "Failed to load usage data.");
-
-  const fetchBreakdown = useCallback(
-    () => fetchObservabilityBreakdown(timeWindow, dimension),
-    [timeWindow, dimension],
-  );
-  const breakdown = useKeyedQuery(
-    `${windowKey}|${dimension}`,
-    fetchBreakdown,
-    "Failed to load breakdown.",
-  );
+  const summary = useQuery({
+    queryKey: queryKeys.usageSummary(activeWorkspaceId, timeWindow),
+    queryFn: () => fetchObservabilitySummary(timeWindow),
+    ...common,
+  });
+  const timeseries = useQuery({
+    queryKey: queryKeys.usageTimeseries(activeWorkspaceId, timeWindow),
+    queryFn: () => fetchObservabilityTimeseries(timeWindow),
+    ...common,
+  });
+  const breakdown = useQuery({
+    queryKey: queryKeys.usageBreakdown(activeWorkspaceId, timeWindow, dimension),
+    queryFn: () => fetchObservabilityBreakdown(timeWindow, dimension),
+    ...common,
+  });
 
   return {
-    summary: main.data?.[0] ?? null,
-    timeseries: main.data?.[1] ?? [],
+    summary: summary.data ?? null,
+    timeseries: timeseries.data ?? [],
     breakdown: breakdown.data ?? [],
-    isLoading: main.isLoading,
-    isBreakdownLoading: breakdown.isLoading,
-    error: main.error ?? breakdown.error,
+    isLoading: summary.isFetching || timeseries.isFetching,
+    isBreakdownLoading: breakdown.isFetching,
+    error: errorMessage(summary.error ?? timeseries.error ?? breakdown.error),
   };
 }

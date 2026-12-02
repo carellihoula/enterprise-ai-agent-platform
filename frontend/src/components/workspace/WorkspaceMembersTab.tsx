@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { UserPlus, Trash2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,13 +13,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useWorkspaceMembers } from "@/hooks/useWorkspaceDirectory";
 import {
   createWorkspaceInvitation,
-  listWorkspaceMembers,
   removeWorkspaceMember,
   updateWorkspaceMemberRole,
 } from "@/lib/api";
-import { WorkspaceMemberDto } from "@/types/auth";
+import { queryKeys } from "@/lib/queryKeys";
 
 interface WorkspaceMembersTabProps {
   workspaceId: string;
@@ -36,35 +37,25 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
   canManageMembers,
   allowInvitations,
 }) => {
-  const [members, setMembers] = useState<WorkspaceMemberDto[]>([]);
+  const queryClient = useQueryClient();
+  const membersQuery = useWorkspaceMembers();
+  const members = membersQuery.data ?? [];
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("member");
   const [sentInvite, setSentInvite] = useState<{ email: string; link: string } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setError] = useState<string | null>(null);
+  const loadError =
+    membersQuery.error instanceof Error ? membersQuery.error.message : null;
+  const error = actionError ?? loadError;
 
-  const loadMembers = useCallback(async () => {
-    try {
-      const data = await listWorkspaceMembers(workspaceId);
-      setMembers(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load members");
-    }
-  }, [workspaceId]);
-
-  useEffect(() => {
-    let active = true;
-    listWorkspaceMembers(workspaceId)
-      .then((data) => {
-        if (active) setMembers(data);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load members");
-      });
-    return () => {
-      active = false;
-    };
-  }, [workspaceId]);
+  // [Cache] Membership changes also affect group member lists shown elsewhere
+  const loadMembers = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.members(workspaceId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.groups(workspaceId) }),
+    ]);
+  };
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();

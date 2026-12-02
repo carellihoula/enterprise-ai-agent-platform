@@ -1,6 +1,8 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { clearViewState } from "@/lib/viewStateStore";
 import {
   clearAuthSession,
   createWorkspace,
@@ -60,8 +62,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authMode, setAuthMode] = useState("local");
   const [allowPublicSignup, setAllowPublicSignup] = useState(true);
 
+  const queryClient = useQueryClient();
+
   const resetLocalState = useCallback(() => {
     clearAuthSession();
+    // [Security] Never let the next user on this browser see cached workspace data
+    queryClient.clear();
+    clearViewState();
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(ACTIVE_WORKSPACE_STORAGE_KEY);
       // [Security] Clear any unsaved agent config drafts on logout
@@ -77,7 +84,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setActiveWorkspaceId(null);
     setActiveRole(null);
     setPermissions([]);
-  }, []);
+  }, [queryClient]);
 
   const syncFromMe = useCallback(async () => {
     const me = await fetchCurrentUser();

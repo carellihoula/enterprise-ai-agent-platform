@@ -1,6 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
+import { queryKeys } from "@/lib/queryKeys";
+import { useViewState } from "@/lib/viewStateStore";
 import { Activity, AlertCircle, Check, CheckCircle2, ChevronLeft, Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,13 +31,32 @@ interface ModelsConfigViewProps {
   onBackToAgentConfig?: () => void;
 }
 
+const NO_CONFIGS: WorkspaceProviderConfigDto[] = [];
+
 /**
  * Workspace-level Models & Provider Credentials configuration view,
  * supporting multiple named Custom OpenAI-compatible providers and enterprise gateways.
  */
 export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgentConfig }) => {
-  const [selectedProviderId, setSelectedProviderId] = useState<string>("gemini");
-  const [allConfigs, setAllConfigs] = useState<WorkspaceProviderConfigDto[]>([]);
+  const { activeWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
+  // [Navigation] The selected provider tab survives leaving the page
+  const [selectedProviderId, setSelectedProviderId] = useViewState<string>(
+    `models:${activeWorkspaceId}:provider`,
+    "gemini",
+  );
+  const configsQuery = useQuery({
+    queryKey: queryKeys.providerConfigs(activeWorkspaceId),
+    queryFn: listProviderConfigs,
+    enabled: activeWorkspaceId !== null,
+  });
+  const allConfigs = configsQuery.data ?? NO_CONFIGS;
+  const isLoading = configsQuery.isLoading;
+  const setAllConfigs = (rows: WorkspaceProviderConfigDto[]) => {
+    queryClient.setQueryData(queryKeys.providerConfigs(activeWorkspaceId), rows);
+    // [Consistency] The price form lists configured providers and their models
+    void queryClient.invalidateQueries({ queryKey: queryKeys.pricing(activeWorkspaceId) });
+  };
   const [selectedCustomId, setSelectedCustomId] = useState<string | "new">("new");
   const [customName, setCustomName] = useState<string>("");
   const [apiKey, setApiKey] = useState<string>("");
@@ -44,7 +67,6 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
   const [pendingHeaders, setPendingHeaders] = useState<HeaderEntry[]>([]);
   const [clearSavedHeaders, setClearSavedHeaders] = useState<boolean>(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isTesting, setIsTesting] = useState<boolean>(false);
 
@@ -88,28 +110,24 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
     [hydrateFromConfig],
   );
 
+  // [Hydration] Fill the form once per visit, as soon as cached or fresh configs are available;
+  // later background refreshes must not overwrite edits in progress
+  const hydratedRef = useRef(false);
   useEffect(() => {
-    let active = true;
-    setIsLoading(true);
-    listProviderConfigs()
-      .then((rows) => {
-        if (!active) return;
-        setAllConfigs(rows);
-        syncSelection(selectedProviderId, rows);
-      })
-      .catch((err) => {
-        if (!active) return;
-        const msg = err instanceof Error ? err.message : "Failed to load provider configs.";
-        toast.add({ title: "Error", description: msg, variant: "destructive" });
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    if (hydratedRef.current || !configsQuery.data) return;
+    hydratedRef.current = true;
+    syncSelection(selectedProviderId, configsQuery.data);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [configsQuery.data]);
+
+  useEffect(() => {
+    if (!configsQuery.error) return;
+    const msg =
+      configsQuery.error instanceof Error
+        ? configsQuery.error.message
+        : "Failed to load provider configs.";
+    toast.add({ title: "Error", description: msg, variant: "destructive" });
+  }, [configsQuery.error]);
 
   const handleSelectProvider = (provId: string) => {
     setSelectedProviderId(provId);

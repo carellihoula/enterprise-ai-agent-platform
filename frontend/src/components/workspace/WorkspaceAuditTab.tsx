@@ -1,24 +1,27 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ScrollText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { listWorkspaceAuditLogs } from "@/lib/api";
-import { AuditLogDto } from "@/types/auth";
+import { queryKeys } from "@/lib/queryKeys";
 
 interface WorkspaceAuditTabProps {
   workspaceId: string;
 }
 
 export const WorkspaceAuditTab: React.FC<WorkspaceAuditTabProps> = ({ workspaceId }) => {
-  const [logs, setLogs] = useState<AuditLogDto[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    listWorkspaceAuditLogs(workspaceId, 50)
-      .then(setLogs)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load audit logs"));
-  }, [workspaceId]);
+  const logsQuery = useQuery({
+    queryKey: queryKeys.auditLogs(workspaceId, 50),
+    queryFn: () => listWorkspaceAuditLogs(workspaceId, 50),
+  });
+  const logs = logsQuery.data ?? [];
+  const error = logsQuery.error
+    ? logsQuery.error instanceof Error
+      ? logsQuery.error.message
+      : "Failed to load audit logs"
+    : null;
 
   return (
     <div className="space-y-3">

@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { useIsPersonalWorkspace } from "@/hooks/useIsPersonalWorkspace";
 import { useObservabilityWindow } from "@/hooks/useObservabilityWindow";
 import { useScopeOptions } from "@/hooks/useScopeOptions";
 import { useUsageDashboard } from "@/hooks/useUsageDashboard";
+import { useViewState } from "@/lib/viewStateStore";
 import { BreakdownDimension, UsageScope } from "@/types/observability";
 import { BreakdownTable } from "./BreakdownTable";
 import { ErrorBanner } from "./ErrorBanner";
@@ -19,10 +21,17 @@ import { ChartMetric, UsageBarChart } from "./UsageBarChart";
  * one member, or one group.
  */
 export function UsageView() {
-  const { rangeId, setRangeId, timeWindow, refresh } = useObservabilityWindow("7d");
-  const [scope, setScope] = useState<UsageScope>({ kind: "all" });
-  const [dimension, setDimension] = useState<BreakdownDimension>("model");
-  const [metric, setMetric] = useState<ChartMetric>("cost");
+  const { activeWorkspaceId } = useAuth();
+  // [Navigation] Filters live in the view-state store so returning to the page reuses the
+  // same query keys and renders the cached figures instantly
+  const viewKey = `usage:${activeWorkspaceId}`;
+  const { rangeId, setRangeId, timeWindow, refresh } = useObservabilityWindow(viewKey, "7d");
+  const [scope, setScope] = useViewState<UsageScope>(`${viewKey}:scope`, { kind: "all" });
+  const [dimension, setDimension] = useViewState<BreakdownDimension>(
+    `${viewKey}:dimension`,
+    "model",
+  );
+  const [metric, setMetric] = useViewState<ChartMetric>(`${viewKey}:metric`, "cost");
   const { users, groups } = useScopeOptions();
   // [Workspace Type] A personal workspace has one user: per-user and group views add nothing
   const isPersonal = useIsPersonalWorkspace();
@@ -76,7 +85,7 @@ export function UsageView() {
           hideUserDimension={isPersonal || scope.kind === "user"}
           onSelectUser={(userId) => setScope({ kind: "user", id: userId })}
         />
-        <ModelPricingSection onPricesChanged={refresh} />
+        <ModelPricingSection />
       </div>
     </div>
   );

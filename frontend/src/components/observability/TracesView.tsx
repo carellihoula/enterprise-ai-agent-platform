@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CallStatusFilter, LLM_CALLS_PAGE_SIZE, useLlmCalls } from "@/hooks/useLlmCalls";
 import { useIsPersonalWorkspace } from "@/hooks/useIsPersonalWorkspace";
 import { useObservabilityWindow } from "@/hooks/useObservabilityWindow";
 import { useScopeOptions } from "@/hooks/useScopeOptions";
+import { useViewState } from "@/lib/viewStateStore";
 import { UsageScope } from "@/types/observability";
 import { CallsTable } from "./CallsTable";
 import { ErrorBanner } from "./ErrorBanner";
@@ -24,14 +26,21 @@ const STATUS_OPTIONS: { id: CallStatusFilter; label: string }[] = [
  * Logs & traces container: individual LLM calls with drill-down into turn waterfalls.
  */
 export function TracesView() {
-  const { rangeId, setRangeId, timeWindow, refresh } = useObservabilityWindow("24h");
-  const [statusFilter, setStatusFilter] = useState<CallStatusFilter>("all");
+  const { activeWorkspaceId } = useAuth();
+  // [Navigation] Filters and page survive leaving the page, so cached results show instantly
+  const viewKey = `logs:${activeWorkspaceId}`;
+  const { rangeId, setRangeId, timeWindow, refresh } = useObservabilityWindow(viewKey, "24h");
+  const [statusFilter, setStatusFilter] = useViewState<CallStatusFilter>(
+    `${viewKey}:status`,
+    "all",
+  );
   const [openTraceId, setOpenTraceId] = useState<string | null>(null);
-  const [scope, setScope] = useState<UsageScope>({ kind: "all" });
+  const [scope, setScope] = useViewState<UsageScope>(`${viewKey}:scope`, { kind: "all" });
   const { users, groups } = useScopeOptions();
   const isPersonal = useIsPersonalWorkspace();
   const scopedWindow = useMemo(() => ({ ...timeWindow, scope }), [timeWindow, scope]);
   const { items, total, page, setPage, isLoading, error } = useLlmCalls(
+    viewKey,
     scopedWindow,
     statusFilter,
   );

@@ -1,15 +1,16 @@
 /**
- * Loads and mutates the workspace's user-defined model prices.
+ * Loads and mutates the workspace's user-defined model prices through React Query.
  */
 
-import { useCallback, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
 import { deleteModelPrice, fetchModelPricing, upsertModelPrice } from "@/lib/api";
+import { queryKeys } from "@/lib/queryKeys";
 import {
   ModelPriceUpsertPayload,
   ModelPriceUpsertResponse,
   PricingOverview,
 } from "@/types/observability";
-import { useKeyedQuery } from "./useKeyedQuery";
 
 export interface UseModelPricingResult {
   overview: PricingOverview | null;
@@ -20,38 +21,34 @@ export interface UseModelPricingResult {
 }
 
 /**
- * Exposes the pricing overview and mutations that reload it after each change.
- *
- * @param onPricesChanged - Called after a save or delete so cost views can refresh.
+ * Exposes the pricing overview and mutations. A price change re-prices past calls on the
+ * server, so every cached observability query of the workspace is invalidated.
  */
-export function useModelPricing(onPricesChanged?: () => void): UseModelPricingResult {
-  const [revision, setRevision] = useState(0);
-  const query = useKeyedQuery(`prices|${revision}`, fetchModelPricing, "Failed to load prices.");
+export function useModelPricing(): UseModelPricingResult {
+  const { activeWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.pricing(activeWorkspaceId),
+    queryFn: fetchModelPricing,
+    enabled: activeWorkspaceId !== null,
+  });
 
-  const savePrice = useCallback(
-    async (payload: ModelPriceUpsertPayload) => {
-      const result = await upsertModelPrice(payload);
-      setRevision((r) => r + 1);
-      onPricesChanged?.();
-      return result;
-    },
-    [onPricesChanged],
-  );
+  // [Consistency] Costs shown in summaries and breakdowns change with prices
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: queryKeys.observability(activeWorkspaceId) });
 
-  const removePrice = useCallback(
-    async (priceId: string) => {
-      await deleteModelPrice(priceId);
-      setRevision((r) => r + 1);
-      onPricesChanged?.();
-    },
-    [onPricesChanged],
-  );
+  const save = useMutation({ mutationFn: upsertModelPrice, onSuccess: invalidate });
+  const remove = useMutation({ mutationFn: deleteModelPrice, onSuccess: invalidate });
 
   return {
-    overview: query.data,
+    overview: query.data ?? null,
     isLoading: query.isLoading,
-    error: query.error,
-    savePrice,
-    removePrice,
+    error: query.error
+      ? query.error instanceof Error
+        ? query.error.message
+        : "Failed to load prices."
+      : null,
+    savePrice: save.mutateAsync,
+    removePrice: remove.mutateAsync,
   };
 }

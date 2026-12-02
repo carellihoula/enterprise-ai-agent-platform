@@ -1,6 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
+import { queryKeys } from "@/lib/queryKeys";
 import {
   Braces,
   Calculator,
@@ -44,33 +47,30 @@ const TOOL_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
 };
 
 export function BuiltinToolsView() {
-  const [tools, setTools] = useState<BuiltinToolDescriptor[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const { activeWorkspaceId } = useAuth();
+  // [Cache] The tool catalog is cached, so returning to this page renders it instantly
+  const toolsQuery = useQuery({
+    queryKey: queryKeys.builtinTools(activeWorkspaceId),
+    queryFn: fetchBuiltinTools,
+  });
+  const tools: BuiltinToolDescriptor[] = useMemo(() => toolsQuery.data ?? [], [toolsQuery.data]);
+  const isLoading = toolsQuery.isFetching;
   const [filterQuery, setFilterQuery] = useState<string>("");
   const [activeTool, setActiveTool] = useState<BuiltinToolDescriptor | null>(null);
   const [argsInput, setArgsInput] = useState<string>("{}");
   const [isTesting, setIsTesting] = useState<boolean>(false);
   const [testResult, setTestResult] = useState<BuiltinToolExecuteResult | null>(null);
 
-  const loadTools = async () => {
-    setIsLoading(true);
-    try {
-      const data = await fetchBuiltinTools();
-      setTools(data);
-    } catch (err) {
-      toast.add({
-        title: "Failed to load native tools",
-        description: err instanceof Error ? err.message : "Unknown error",
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const loadTools = () => toolsQuery.refetch();
 
   useEffect(() => {
-    void loadTools();
-  }, []);
+    if (!toolsQuery.error) return;
+    toast.add({
+      title: "Failed to load native tools",
+      description: toolsQuery.error instanceof Error ? toolsQuery.error.message : "Unknown error",
+      variant: "destructive",
+    });
+  }, [toolsQuery.error]);
 
   const filteredTools = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();

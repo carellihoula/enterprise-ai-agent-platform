@@ -1,12 +1,11 @@
 /**
- * Loads the workspace members and groups offered by the usage scope selector.
+ * Builds the workspace members and groups offered by the usage scope selector.
  */
 
-import { useCallback } from "react";
+import { useMemo } from "react";
 import type { ComboboxOption } from "@/components/ui/combobox";
-import { useAuth } from "@/contexts/AuthContext";
-import { listWorkspaceGroups, listWorkspaceMembers } from "@/lib/api";
-import { useKeyedQuery } from "./useKeyedQuery";
+import { useIsPersonalWorkspace } from "./useIsPersonalWorkspace";
+import { useWorkspaceGroups, useWorkspaceMembers } from "./useWorkspaceDirectory";
 
 /** Member or group option; label is the full name (or email), keywords add the email. */
 export type ScopeOption = ComboboxOption;
@@ -17,47 +16,40 @@ export interface UseScopeOptionsResult {
   isLoading: boolean;
 }
 
+const byLabel = (a: ScopeOption, b: ScopeOption) => a.label.localeCompare(b.label);
+
 /**
- * Fetches members and groups of the active workspace, sorted by display name.
+ * Members and groups of the active workspace, sorted by display name. Reuses the cached
+ * lists of the Settings page, so no extra request is made when both pages are visited.
  */
 export function useScopeOptions(): UseScopeOptionsResult {
-  const { activeWorkspaceId } = useAuth();
+  const isPersonal = useIsPersonalWorkspace();
+  // [Workspace Type] Personal workspaces have no scope selector, so skip both requests
+  const members = useWorkspaceMembers();
+  const groups = useWorkspaceGroups(!isPersonal);
 
-  const fetchOptions = useCallback(async () => {
-    if (!activeWorkspaceId) return { users: [], groups: [] };
-    // [Resilience] A missing permission on one list must not hide the other
-    const [members, groups] = await Promise.all([
-      listWorkspaceMembers(activeWorkspaceId).catch(() => []),
-      listWorkspaceGroups(activeWorkspaceId).catch(() => []),
-    ]);
-    const byLabel = (a: ScopeOption, b: ScopeOption) => a.label.localeCompare(b.label);
-    return {
-      users: members
+  const users = useMemo(
+    () =>
+      (isPersonal ? [] : (members.data ?? []))
         .map((m) => ({
           id: m.user_id,
           label: m.full_name?.trim() || m.email,
           keywords: [m.full_name?.trim() ?? "", m.email].filter(Boolean),
         }))
         .sort(byLabel),
-      groups: groups
+    [members.data, isPersonal],
+  );
+  const groupOptions = useMemo(
+    () =>
+      (groups.data ?? [])
         .map((g) => ({
           id: g.id,
           label: g.name,
           keywords: [g.name, g.description ?? ""].filter(Boolean),
         }))
         .sort(byLabel),
-    };
-  }, [activeWorkspaceId]);
-
-  const query = useKeyedQuery(
-    activeWorkspaceId ? `scope-options|${activeWorkspaceId}` : null,
-    fetchOptions,
-    "Failed to load members and groups.",
+    [groups.data],
   );
 
-  return {
-    users: query.data?.users ?? [],
-    groups: query.data?.groups ?? [],
-    isLoading: query.isLoading,
-  };
+  return { users, groups: groupOptions, isLoading: members.isLoading || groups.isLoading };
 }

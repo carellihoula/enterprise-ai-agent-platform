@@ -1,45 +1,34 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Trash2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { createWorkspaceApiKey, listWorkspaceApiKeys, revokeWorkspaceApiKey } from "@/lib/api";
-import { ApiKeyDto } from "@/types/auth";
+import { queryKeys } from "@/lib/queryKeys";
 
 interface WorkspaceApiKeysTabProps {
   workspaceId: string;
 }
 
 export const WorkspaceApiKeysTab: React.FC<WorkspaceApiKeysTabProps> = ({ workspaceId }) => {
-  const [keys, setKeys] = useState<ApiKeyDto[]>([]);
+  const queryClient = useQueryClient();
+  const keysQuery = useQuery({
+    queryKey: queryKeys.apiKeys(workspaceId),
+    queryFn: () => listWorkspaceApiKeys(workspaceId),
+  });
+  const keys = keysQuery.data ?? [];
   const [keyName, setKeyName] = useState("");
   const [rawSecret, setRawSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setError] = useState<string | null>(null);
+  const error =
+    actionError ?? (keysQuery.error instanceof Error ? keysQuery.error.message : null);
 
-  const loadKeys = useCallback(async () => {
-    try {
-      setKeys(await listWorkspaceApiKeys(workspaceId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load API keys");
-    }
-  }, [workspaceId]);
-
-  useEffect(() => {
-    let active = true;
-    listWorkspaceApiKeys(workspaceId)
-      .then((data) => {
-        if (active) setKeys(data);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load API keys");
-      });
-    return () => {
-      active = false;
-    };
-  }, [workspaceId]);
+  const loadKeys = () =>
+    queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys(workspaceId) });
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -8,16 +8,12 @@ import { ModelPriceItem } from "@/types/observability";
 import { ModelPricingPanel } from "./ModelPricingPanel";
 import { PriceFormDialog, PriceFormInitial } from "./PriceFormDialog";
 
-interface ModelPricingSectionProps {
-  /** Called after prices change so cost figures on the page reload. */
-  onPricesChanged: () => void;
-}
-
 /**
  * Container wiring the pricing panel, the price form dialog, and pricing mutations.
  */
-export function ModelPricingSection({ onPricesChanged }: ModelPricingSectionProps) {
-  const { overview, isLoading, error, savePrice, removePrice } = useModelPricing(onPricesChanged);
+export function ModelPricingSection() {
+  // [Cache] Saving a price invalidates the workspace's cost figures through React Query
+  const { overview, isLoading, error, savePrice, removePrice } = useModelPricing();
   const [formInitial, setFormInitial] = useState<PriceFormInitial | null>(null);
   const { hasPermission } = useAuth();
   // [RBAC] Mirrors the API: prices are managed by whoever may configure providers

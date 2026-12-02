@@ -1,18 +1,19 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { useWorkspaceGroups, useWorkspaceMembers } from "@/hooks/useWorkspaceDirectory";
 import {
   createWorkspaceGroup,
   deleteWorkspaceGroup,
-  listWorkspaceGroups,
-  listWorkspaceMembers,
   updateWorkspaceGroupMembers,
 } from "@/lib/api";
-import type { WorkspaceGroupDto, WorkspaceMemberDto } from "@/types/auth";
+import { queryKeys } from "@/lib/queryKeys";
+import type { WorkspaceGroupDto } from "@/types/auth";
 import { WorkspaceGroupCard } from "./WorkspaceGroupCard";
 
 interface WorkspaceGroupsTabProps {
@@ -27,32 +28,24 @@ export const WorkspaceGroupsTab: React.FC<WorkspaceGroupsTabProps> = ({
   workspaceId,
   canManageGroups,
 }) => {
-  const [groups, setGroups] = useState<WorkspaceGroupDto[]>([]);
-  const [members, setMembers] = useState<WorkspaceMemberDto[]>([]);
+  const queryClient = useQueryClient();
+  const groupsQuery = useWorkspaceGroups();
+  const membersQuery = useWorkspaceMembers();
+  const groups = groupsQuery.data ?? [];
+  const members = membersQuery.data ?? [];
+  const loading = groupsQuery.isLoading || membersQuery.isLoading;
+  const loadError = groupsQuery.error ?? membersQuery.error;
   const [newName, setNewName] = useState("");
-  const [loading, setLoading] = useState(true);
   const [updatingGroupId, setUpdatingGroupId] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [g, m] = await Promise.all([
-        listWorkspaceGroups(workspaceId),
-        listWorkspaceMembers(workspaceId),
-      ]);
-      setGroups(g);
-      setMembers(m);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to load groups.";
-      toast.add({ title: "Error", description: msg, variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
-  }, [workspaceId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  // [Cache] Mutations write the server's answer straight into the shared groups cache
+  const setGroups = (update: (prev: WorkspaceGroupDto[]) => WorkspaceGroupDto[]) => {
+    queryClient.setQueryData<WorkspaceGroupDto[]>(queryKeys.groups(workspaceId), (prev) =>
+      update(prev ?? []),
+    );
+    // [Consistency] Group usage figures are computed from current members
+    void queryClient.invalidateQueries({ queryKey: queryKeys.observability(workspaceId) });
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,6 +87,14 @@ export const WorkspaceGroupsTab: React.FC<WorkspaceGroupsTabProps> = ({
 
   if (loading) {
     return <p className="text-xs text-zinc-500">Loading groups…</p>;
+  }
+
+  if (loadError) {
+    return (
+      <p className="text-xs text-red-600">
+        {loadError instanceof Error ? loadError.message : "Failed to load groups."}
+      </p>
+    );
   }
 
   return (

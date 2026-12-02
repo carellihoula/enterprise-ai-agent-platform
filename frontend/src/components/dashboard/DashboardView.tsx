@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   Bot,
@@ -13,7 +14,10 @@ import {
 import { NavTabId } from "@/components/Sidebar";
 import { useAuth } from "@/contexts/AuthContext";
 import { listProviderConfigs } from "@/lib/api";
+import { queryKeys } from "@/lib/queryKeys";
 import type { Agent, WorkspaceProviderConfigDto } from "@/types/agent";
+
+const NO_CONFIGS: WorkspaceProviderConfigDto[] = [];
 
 interface DashboardViewProps {
   agents?: Agent[];
@@ -31,27 +35,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
 }) => {
   const { user, activeWorkspaceId } = useAuth();
-  const [providerConfigs, setProviderConfigs] = useState<WorkspaceProviderConfigDto[]>([]);
-
-  useEffect(() => {
-    if (!activeWorkspaceId) return;
-    let active = true;
-    const load = () => {
-      listProviderConfigs()
-        .then((rows) => {
-          if (active) setProviderConfigs(rows);
-        })
-        .catch(() => {
-          if (active) setProviderConfigs([]);
-        });
-    };
-    load();
-    window.addEventListener("provider-configs-updated", load);
-    return () => {
-      active = false;
-      window.removeEventListener("provider-configs-updated", load);
-    };
-  }, [activeWorkspaceId]);
+  // [Cache] Shares the provider configs cached by the Models page, which keeps this
+  // dashboard in sync after every save without a custom browser event
+  const { data: providerConfigs = NO_CONFIGS } = useQuery({
+    queryKey: queryKeys.providerConfigs(activeWorkspaceId),
+    queryFn: listProviderConfigs,
+    enabled: activeWorkspaceId !== null,
+  });
 
   const displayName =
     user?.full_name?.trim().split(/\s+/)[0] || user?.email?.split("@")[0] || "there";
