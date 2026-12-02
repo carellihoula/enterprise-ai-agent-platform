@@ -21,7 +21,7 @@ import { AssistantsListView as AgentsListView, AssistantPickerModal as AgentPick
 import { McpConfigView } from "@/components/mcp";
 import { ModelsConfigView } from "@/components/models";
 import { BuiltinToolsView } from "@/components/tools";
-import { LoginView } from "@/components/auth/LoginView";
+import { PublicEntry } from "@/components/landing";
 import { WorkspaceSettingsView } from "@/components/workspace";
 import { ProfileView } from "@/components/profile";
 import { ObservabilityAccessGuard, TracesView, UsageView } from "@/components/observability";
@@ -47,7 +47,8 @@ export default function EnterpriseAppPage() {
   }
 
   if (!user) {
-    return <LoginView />;
+    // [Public] Signed-out visitors get the landing page; auth forms open from it or from links
+    return <PublicEntry />;
   }
 
   return (

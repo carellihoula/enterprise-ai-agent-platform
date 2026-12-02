@@ -10,7 +10,12 @@ import { VerifyEmailTokenView } from "./VerifyEmailView";
 
 type AuthViewMode = "signin" | "signup" | "forgot" | "sso" | "verify";
 
-export const LoginView: React.FC = () => {
+interface LoginViewProps {
+  /** Form shown first when no token link or first-time setup forces another view. */
+  initialView?: "signin" | "signup";
+}
+
+export const LoginView: React.FC<LoginViewProps> = ({ initialView = "signin" }) => {
   const { login, register, verifyEmailWithToken, needsSetup, authMode, allowPublicSignup } =
     useAuth();
   const initialParams =
@@ -26,7 +31,7 @@ export const LoginView: React.FC = () => {
         ? "forgot"
         : inviteTokenParam || needsSetup
           ? "signup"
-          : "signin",
+          : initialView,
   );
 
   const activeView: AuthViewMode = needsSetup ? "signup" : view;
