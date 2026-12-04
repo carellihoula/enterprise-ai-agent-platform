@@ -14,6 +14,8 @@ from app.api.v1.agents import router as agents_router
 from app.api.v1.attachments import router as attachments_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.chat import router as chat_router
+from app.api.v1.knowledge import router as knowledge_router
+from app.api.v1.knowledge_settings import router as knowledge_settings_router
 from app.api.v1.mcp import router as mcp_router
 from app.api.v1.memories import router as memories_router
 from app.api.v1.models import router as models_router
@@ -27,6 +29,7 @@ from app.core.database import init_db
 from app.core.errors import register_exception_handlers
 from app.core.observability import setup_telemetry, shutdown_telemetry
 from app.core.rate_limit import limiter
+from app.services.knowledge.ingestion import resume_pending_ingestions
 
 # [Initialization] Load global settings singleton
 settings = get_settings()
@@ -43,6 +46,8 @@ async def lifespan(app: FastAPI) -> Any:
     init_db()
     # [Telemetry] Configure span processors before the first request creates spans
     setup_telemetry()
+    # [Knowledge] Re-queue document ingestions interrupted by the previous shutdown
+    await resume_pending_ingestions()
     yield
     # [Telemetry] Flush batched spans so the last turns are not lost on shutdown
     shutdown_telemetry()
@@ -81,6 +86,8 @@ app.include_router(memories_router, prefix=settings.api_v1_prefix)
 app.include_router(models_router, prefix=settings.api_v1_prefix)
 app.include_router(tools_router, prefix=settings.api_v1_prefix)
 app.include_router(attachments_router, prefix=settings.api_v1_prefix)
+app.include_router(knowledge_router, prefix=settings.api_v1_prefix)
+app.include_router(knowledge_settings_router, prefix=settings.api_v1_prefix)
 app.include_router(observability_router, prefix=settings.api_v1_prefix)
 app.include_router(observability_pricing_router, prefix=settings.api_v1_prefix)
 

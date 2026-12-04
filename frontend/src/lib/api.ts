@@ -47,7 +47,7 @@ import {
 } from '@/types/observability';
 import { cleanSerializedContentBlocks } from '@/lib/utils';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 let _accessToken: string | null = null;
 let _activeWorkspaceId: string | null = null;

@@ -56,7 +56,7 @@ export const WORKSPACE_ITEMS: NavItem[] = [
   { id: "home", label: "Home", icon: Home },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "workflows", label: "Workflows", icon: Workflow },
-  { id: "knowledge", label: "Knowledge", icon: Database },
+  { id: "knowledge", label: "Knowledge (RAG)", icon: Database },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "mcp", label: "MCP", icon: Network },
   { id: "models", label: "Models", icon: Cpu },

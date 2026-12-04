@@ -56,6 +56,7 @@ from app.services.attachment_service import (
     format_attached_file_prompt,
     get_attachment_base64_data_uri,
 )
+from app.services.knowledge.search import build_knowledge_tools
 from app.services.memory_service import MemoryService
 from app.services.observability import (
     TelemetryContext,
@@ -922,6 +923,8 @@ async def generate_chat(
     )
     agent_policy = parse_agent_policies(target_agent.policies if target_agent else None)
     agent_tools = await build_langchain_tools_for_agent(target_agent, db)
+    # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
+    agent_tools.extend(build_knowledge_tools(db, target_agent))
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,
@@ -1076,6 +1079,8 @@ async def stream_chat(
     )
     agent_policy = parse_agent_policies(target_agent.policies if target_agent else None)
     agent_tools = await build_langchain_tools_for_agent(target_agent, db)
+    # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
+    agent_tools.extend(build_knowledge_tools(db, target_agent))
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,

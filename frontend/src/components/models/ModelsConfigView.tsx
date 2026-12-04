@@ -26,6 +26,11 @@ import {
 } from "@/lib/api";
 import type { WorkspaceProviderConfigDto } from "@/types/agent";
 import { CustomHeadersEditor, HeaderEntry } from "./CustomHeadersEditor";
+import {
+  DEFAULT_EMBEDDING_MODELS,
+  EMBEDDING_PROVIDER_IDS,
+  EmbeddingModelsManager,
+} from "./EmbeddingModelsManager";
 
 interface ModelsConfigViewProps {
   onBackToAgentConfig?: () => void;
@@ -62,6 +67,7 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
   const [apiKey, setApiKey] = useState<string>("");
   const [baseUrl, setBaseUrl] = useState<string>("");
   const [models, setModels] = useState<string[]>([]);
+  const [embeddingModels, setEmbeddingModels] = useState<string[]>([]);
   const [activeModel, setActiveModel] = useState<string>("");
   const [newModelInput, setNewModelInput] = useState<string>("");
   const [pendingHeaders, setPendingHeaders] = useState<HeaderEntry[]>([]);
@@ -74,6 +80,10 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
     (provId: string, cfg: WorkspaceProviderConfigDto | undefined) => {
       setCustomName(cfg?.custom_name || "");
       setModels(cfg?.models || []);
+      // [Defaults] A provider not configured yet starts with its usual embedding models
+      setEmbeddingModels(
+        cfg ? cfg.embedding_models.map((entry) => entry.name) : DEFAULT_EMBEDDING_MODELS[provId] ?? [],
+      );
       setActiveModel(cfg?.models?.[0] || "");
       setApiKey(cfg?.masked_api_key || "");
       setBaseUrl(
@@ -199,7 +209,7 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
     const modelsToSave =
       pendingModel && !models.includes(pendingModel) ? [...models, pendingModel] : models;
 
-    if (modelsToSave.length === 0) {
+    if (modelsToSave.length === 0 && embeddingModels.length === 0) {
       toast.add({
         title: "Model required",
         description: "Please add at least one model before saving.",
@@ -232,6 +242,7 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
           updated = await createCustomProviderConfig({
             custom_name: customName.trim(),
             models: modelsToSave,
+            embedding_models: embeddingModels,
             base_url: baseUrl.trim() || null,
             api_key: apiKeyToSend,
             custom_headers: customHeadersToSend,
@@ -240,6 +251,7 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
           updated = await updateProviderConfigById(selectedCustomId, {
             custom_name: customName.trim(),
             models: modelsToSave,
+            embedding_models: embeddingModels,
             base_url: baseUrl.trim() || null,
             api_key: apiKeyToSend,
             custom_headers: customHeadersToSend,
@@ -248,6 +260,7 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
       } else {
         updated = await upsertProviderConfig(selectedProviderId, {
           models: modelsToSave,
+          embedding_models: EMBEDDING_PROVIDER_IDS.has(selectedProviderId) ? embeddingModels : undefined,
           base_url: isCustomEndpoint ? baseUrl.trim() || null : null,
           api_key: apiKeyToSend,
         });
@@ -257,6 +270,8 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
         ? allConfigs.map((c) => (c.id === updated.id ? updated : c))
         : [...allConfigs, updated];
       setAllConfigs(nextRows);
+      // [Knowledge] Agents pick their embedding model from these lists
+      void queryClient.invalidateQueries({ queryKey: queryKeys.knowledge(activeWorkspaceId) });
       syncSelection(selectedProviderId, nextRows, selectedProviderId === "custom" ? "new" : updated.id);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("provider-configs-updated"));
@@ -337,7 +352,8 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
     SUPPORTED_PROVIDERS.find((p) => p.id === selectedProviderId) || SUPPORTED_PROVIDERS[0];
 
   const hasValidName = selectedProviderId !== "custom" || customName.trim().length > 0;
-  const hasAtLeastOneModel = models.length > 0 || newModelInput.trim().length > 0;
+  const hasAtLeastOneModel =
+    models.length > 0 || newModelInput.trim().length > 0 || embeddingModels.length > 0;
   const hasRequiredApiKey =
     selectedProviderId === "custom" ||
     apiKey.trim().length > 0 ||
@@ -490,6 +506,14 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
                 setModels([]);
                 setActiveModel("");
               }}
+            />
+
+            <EmbeddingModelsManager
+              providerId={selectedProviderId}
+              providerName={currentProviderDef.name}
+              names={embeddingModels}
+              saved={activeConfig?.embedding_models ?? []}
+              onChange={setEmbeddingModels}
             />
 
             {testResult && (

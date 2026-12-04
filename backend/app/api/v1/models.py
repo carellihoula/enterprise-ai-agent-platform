@@ -19,8 +19,15 @@ from app.core.errors import DomainError
 from app.core.permissions import Permission
 from app.core.security import decrypt_api_key, encrypt_api_key, mask_api_key
 from app.models.entities import WorkspaceProviderConfig
+from app.models.knowledge import KnowledgeBase
 from app.providers.llm.base import ChatMessage, MessageRole, ModelConfig
 from app.providers.llm.langchain_provider import ProviderAdapterRegistry
+from app.services.knowledge.credentials import KnowledgeConfigError
+from app.services.knowledge.embeddings import (
+    build_embedding_target,
+    embedding_family,
+    measure_dimension,
+)
 from app.services.observability import (
     TelemetryContext,
     provider_display_name,
@@ -44,6 +51,22 @@ class ProviderConfigUpsertRequest(BaseModel):
         default=None,
         description="Optional HTTP headers for enterprise AI gateways (encrypted at rest); omit to keep existing.",
     )
+    embedding_models: list[str] | None = Field(
+        default=None,
+        description="Embedding model names; new ones are tested on save. Omit to keep existing.",
+    )
+
+
+class EmbeddingModelEntry(BaseModel):
+    """An embedding model declared in a provider configuration.
+
+    Attributes:
+        name (str): Model identifier at the provider.
+        dimension (int): Vector size measured when the model was added.
+    """
+
+    name: str
+    dimension: int
 
 
 class ProviderConfigResponse(BaseModel):
@@ -53,6 +76,7 @@ class ProviderConfigResponse(BaseModel):
     provider_id: str
     custom_name: str | None = None
     models: list[str] = Field(default_factory=list)
+    embedding_models: list[EmbeddingModelEntry] = Field(default_factory=list)
     base_url: str | None = None
     has_api_key: bool
     masked_api_key: str | None = None
@@ -104,6 +128,10 @@ def _to_response(cfg: WorkspaceProviderConfig) -> ProviderConfigResponse:
         provider_id=cfg.provider_id,
         custom_name=cfg.custom_name,
         models=list(cfg.models or []),
+        embedding_models=[
+            EmbeddingModelEntry(name=str(item["name"]), dimension=int(item["dimension"]))
+            for item in cfg.embedding_models or []
+        ],
         base_url=cfg.base_url,
         has_api_key=bool(cfg.api_key_encrypted),
         masked_api_key=mask_api_key(plain_key),
@@ -119,7 +147,7 @@ def _apply_payload(
 ) -> list[str]:
     """Applies model list, endpoint, and encrypted API key/header updates onto a config entity."""
     clean_models = list(dict.fromkeys(m.strip() for m in payload.models if m.strip()))
-    if not clean_models:
+    if not clean_models and not any(name.strip() for name in payload.embedding_models or []):
         raise DomainError("At least one model is required.", status_code=400)
 
     record.custom_name = payload.custom_name.strip() if payload.custom_name else None
@@ -316,6 +344,7 @@ def create_custom_provider_config(
     db.add(record)
     clean_models = _apply_payload(record, payload, ctx.user_id)
     db.flush()
+    _sync_embedding_models(db, record, payload.embedding_models)
     record_audit_event(
         db=db,
         action="models.custom_provider_create",
@@ -370,6 +399,8 @@ def update_provider_config_by_id(
             raise DomainError(f"Custom provider '{clean_name}' already exists.", status_code=409)
 
     clean_models = _apply_payload(record, payload, ctx.user_id)
+    db.flush()
+    _sync_embedding_models(db, record, payload.embedding_models)
     record_audit_event(
         db=db,
         action="models.provider_config_update",
@@ -401,6 +432,13 @@ def delete_provider_config_by_id(
     )
     if not record:
         raise DomainError("Provider configuration not found.", status_code=404)
+    if _knowledge_users(db, record.id):
+        raise DomainError(
+            "Agents index their files with an embedding model of this provider; switch them to "
+            "another model first.",
+            error_code="CONFLICT",
+            status_code=409,
+        )
     db.delete(record)
     db.commit()
 
@@ -431,6 +469,7 @@ def upsert_provider_config(
 
     clean_models = _apply_payload(record, payload, ctx.user_id)
     db.flush()
+    _sync_embedding_models(db, record, payload.embedding_models)
     record_audit_event(
         db=db,
         action="models.provider_config_update",
@@ -443,3 +482,74 @@ def upsert_provider_config(
     db.commit()
     db.refresh(record)
     return _to_response(record)
+
+
+def _knowledge_users(db: Session, config_id: str, model: str | None = None) -> int:
+    """Counts the knowledge bases indexed with an embedding model of a configuration.
+
+    Args:
+        db (Session): Database session.
+        config_id (str): Configuration UUID.
+        model (str | None): Embedding model name, or None for any model of the configuration.
+
+    Returns:
+        int: Number of knowledge bases.
+    """
+    query = db.query(KnowledgeBase.id).filter(
+        KnowledgeBase.embedding_provider_config_id == config_id
+    )
+    if model is not None:
+        query = query.filter(KnowledgeBase.embedding_model == model)
+    return query.count()
+
+
+def _sync_embedding_models(
+    db: Session, record: WorkspaceProviderConfig, names: list[str] | None
+) -> None:
+    """Saves the embedding models of a provider together with the rest of its configuration.
+
+    New models are checked with a real call using the key being saved, which also measures
+    their vector size; models already listed keep their measured size. A model still used by
+    an agent cannot be removed.
+
+    Args:
+        db (Session): Database session (the configuration is flushed, not committed).
+        record (WorkspaceProviderConfig): Provider configuration being saved.
+        names (list[str] | None): Requested embedding model names, or None to keep them as is.
+
+    Raises:
+        DomainError: If the provider has no embeddings, a used model is removed, or a new
+            model fails its check.
+    """
+    if names is None:
+        return
+    requested = list(dict.fromkeys(name.strip() for name in names if name.strip()))
+    existing = {str(item["name"]): item for item in record.embedding_models or []}
+    for removed in set(existing) - set(requested):
+        if _knowledge_users(db, record.id, removed):
+            raise DomainError(
+                f"Agents index their files with '{removed}'; switch them to another model first.",
+                error_code="CONFLICT",
+                status_code=409,
+            )
+    family = embedding_family(record.provider_id)
+    if requested and family is None:
+        raise DomainError(
+            "This provider has no embedding models.", error_code="VALIDATION_ERROR", status_code=422
+        )
+    entries: list[dict[str, object]] = []
+    for name in requested:
+        if name in existing:
+            entries.append(existing[name])
+            continue
+        try:
+            target = build_embedding_target(
+                db, record.workspace_id, str(family), name, 0, record.id, None, None
+            )
+            entries.append({"name": name, "dimension": measure_dimension(target)})
+        except KnowledgeConfigError as exc:
+            raise DomainError(
+                f"Embedding model '{name}': {exc}", error_code="KNOWLEDGE_CONFIG", status_code=422
+            ) from exc
+    # [JSON Mutation] Assign a new list so SQLAlchemy detects the change
+    record.embedding_models = entries

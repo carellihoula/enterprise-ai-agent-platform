@@ -23,6 +23,7 @@ import {
   ToolsEditor,
   PoliciesEditor,
   AgentVisibilitySelector,
+  KnowledgeSection,
 } from "./assistant-config";
 import { useAssistantConfig } from "./assistant-config/useAssistantConfig";
 
@@ -181,6 +182,12 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
         <ToolsEditor
           tools={tools}
           onChange={setTools}
+        />
+
+        {/* 7b. Knowledge base files searched by the agent (RAG) */}
+        <KnowledgeSection
+          agentId={assistantToEdit?.id ?? null}
+          onOpenModelsConfig={onOpenModelsConfig}
         />
 
         {/* 8. Governance & Policies */}

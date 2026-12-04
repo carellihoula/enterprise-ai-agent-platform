@@ -7,7 +7,7 @@ and session generator for managing persistent platform data (e.g. conversation s
 from collections.abc import Generator
 from typing import Any
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
@@ -67,5 +67,9 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     """Initializes database tables defined in ORM metadata."""
+    if engine.dialect.name == "postgresql":
+        # [pgvector] Knowledge chunk tables declare vector columns that need the extension first
+        with engine.begin() as connection:
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     # [DDL] Create all declared tables if they do not already exist
     Base.metadata.create_all(bind=engine)

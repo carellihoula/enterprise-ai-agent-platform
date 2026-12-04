@@ -100,11 +100,19 @@ export type Assistant = Agent;
 export type AssistantCreatePayload = AgentCreatePayload;
 export type AssistantUpdatePayload = AgentUpdatePayload;
 
+export interface EmbeddingModelEntry {
+  name: string;
+  dimension: number;
+}
+
 export interface WorkspaceProviderConfigDto {
   id: string;
   provider_id: string;
   custom_name?: string | null;
+  /** Chat models, offered in the agent model picker. */
   models: string[];
+  /** Embedding models, offered for agent knowledge bases only. */
+  embedding_models: EmbeddingModelEntry[];
   base_url?: string | null;
   has_api_key: boolean;
   masked_api_key?: string | null;
@@ -115,6 +123,8 @@ export interface WorkspaceProviderConfigDto {
 export interface ProviderConfigUpsertPayload {
   custom_name?: string | null;
   models: string[];
+  /** Embedding model names; new ones are tested on save. */
+  embedding_models?: string[];
   base_url?: string | null;
   api_key?: string;
   custom_headers?: Record<string, string>;

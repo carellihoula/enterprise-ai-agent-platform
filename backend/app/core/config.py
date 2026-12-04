@@ -252,6 +252,68 @@ class Settings(BaseSettings):
         default=None,
         description="Optional comma-separated 'key=value' headers sent with OTLP exports",
     )
+    ollama_base_url: str = Field(
+        default="http://localhost:11434",
+        description="Ollama server URL used for local embeddings and vision when no provider URL is set",
+    )
+    knowledge_vision_language: str = Field(
+        default="French",
+        description="Language in which vision models write page descriptions",
+    )
+    knowledge_vision_concurrency: int = Field(
+        default=2, ge=1, description="Maximum simultaneous vision calls per ingestion"
+    )
+    knowledge_max_visual_pages: int = Field(
+        default=50, ge=0, description="Maximum PDF pages sent to the vision model per document"
+    )
+    knowledge_image_area_ratio: float = Field(
+        default=0.08,
+        gt=0,
+        le=1,
+        description="Minimum share of the page an embedded image must cover to count as visual",
+    )
+    knowledge_min_vector_paths: int = Field(
+        default=30, ge=1, description="Vector drawing count above which a page likely holds a chart"
+    )
+    knowledge_vector_area_ratio: float = Field(
+        default=0.08,
+        gt=0,
+        le=1,
+        description="Minimum share of the page covered by vector paths for the chart signal",
+    )
+    knowledge_scanned_text_chars: int = Field(
+        default=50,
+        ge=0,
+        description="Below this many extractable characters a page counts as scanned",
+    )
+    knowledge_detection_dry_run: bool = Field(
+        default=False,
+        description="Detect and log visual pages without calling the vision model (threshold calibration)",
+    )
+    knowledge_chunk_tokens: int = Field(
+        default=800, ge=100, description="Target chunk size in tokens"
+    )
+    knowledge_chunk_overlap_tokens: int = Field(
+        default=100, ge=0, description="Overlap between consecutive chunks of continuous text"
+    )
+    knowledge_table_rows_per_chunk: int = Field(
+        default=20, ge=1, description="Spreadsheet rows grouped into one embedded chunk"
+    )
+    knowledge_max_embedded_rows: int = Field(
+        default=5000, ge=0, description="Spreadsheet row count above which rows are not embedded"
+    )
+    knowledge_markdown_min_section_tokens: int = Field(
+        default=50, ge=0, description="Markdown sections smaller than this merge with their sibling"
+    )
+    knowledge_search_top_k: int = Field(
+        default=6, ge=1, le=50, description="Default number of chunks returned by knowledge search"
+    )
+    knowledge_max_upload_bytes: int = Field(
+        default=25 * 1024 * 1024, ge=1, description="Maximum size of one knowledge base file"
+    )
+    knowledge_embedding_batch_size: int = Field(
+        default=50, ge=1, description="Chunks embedded per provider request"
+    )
     config_file_path: Path | None = Field(
         default=None,
         description="Path to external YAML/JSON configuration file",

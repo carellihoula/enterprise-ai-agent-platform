@@ -35,5 +35,11 @@ export const queryKeys = {
   sessions: (workspaceId: string | null) => [...ws(workspaceId), "sessions"] as const,
   sessionDetail: (workspaceId: string | null, sessionId: string) =>
     [...ws(workspaceId), "sessions", "detail", sessionId] as const,
+  knowledgeBases: (workspaceId: string | null, agentId: string) =>
+    [...ws(workspaceId), "knowledge", "bases", agentId] as const,
+  knowledge: (workspaceId: string | null) => [...ws(workspaceId), "knowledge"] as const,
+  visionConfig: (workspaceId: string | null) => [...ws(workspaceId), "knowledge", "vision"] as const,
+  knowledgeDocuments: (workspaceId: string | null, kbId: string) =>
+    [...ws(workspaceId), "knowledge", "documents", kbId] as const,
   currentUser: () => ["me"] as const,
 };

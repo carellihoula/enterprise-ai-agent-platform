@@ -435,7 +435,11 @@ class WorkspaceProviderConfig(Base):
     )
     provider_id: Mapped[str] = mapped_column(String(50), nullable=False)
     custom_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # [Typed Models] Chat models feed the agent model picker; embedding models are kept apart
     models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    embedding_models: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     custom_headers_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)

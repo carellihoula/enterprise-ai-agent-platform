@@ -40,6 +40,14 @@ dependencies = [
     "opentelemetry-api>=1.45.2",
     "opentelemetry-sdk>=1.45.2",
     "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "langchain-postgres>=0.0.19",
+    "langchain-ollama>=1.2.0",
+    "langchain-text-splitters>=1.2.0",
+    "pymupdf>=1.26,<2",
+    "markdown-it-py>=4.0",
+    "odfpy>=1.4.1",
+    "xlrd>=2.0.1",
+    "charset-normalizer>=3.3",
 ]
 
 [dependency-groups]
@@ -112,6 +120,12 @@ module = [
     "pandas.*",
     "authlib",
     "authlib.*",
+    "odf",
+    "xlrd",
+    "xlrd.*",
+    "odf.*",
+    "pgvector",
+    "pgvector.*",
 ]
 ignore_missing_imports = true
 
