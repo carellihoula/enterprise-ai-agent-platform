@@ -110,7 +110,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {/* Metric 3: Knowledge Bases */}
           <div
-            onClick={() => onNavigate("knowledge")}
+            onClick={() => onNavigate("agents")}
             className="p-3.5 rounded-md border border-zinc-200 bg-white hover:border-zinc-300 transition-colors cursor-pointer group"
           >
             <div className="flex items-center justify-between">

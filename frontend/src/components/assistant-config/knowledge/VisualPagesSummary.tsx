@@ -22,6 +22,7 @@ export const VisualPagesSummary: React.FC<VisualPagesSummaryProps> = ({ pages })
   const described = pages.filter((page) => page.vision === "described" || page.vision === "cached").length;
   const failed = pages.filter((page) => page.vision === "failed").length;
   const unavailable = pages.some((page) => page.vision === "unavailable");
+  const reason = pages.find((page) => page.vision_error)?.vision_error;
   return (
     <div className="mt-1 flex items-start gap-1.5 text-[11px] text-zinc-500">
       <ScanEye className="mt-0.5 h-3 w-3 shrink-0" />
@@ -37,6 +38,7 @@ export const VisualPagesSummary: React.FC<VisualPagesSummaryProps> = ({ pages })
         {described > 0 && <span className="text-emerald-700"> — {described} described</span>}
         {failed > 0 && <span className="text-red-600"> — {failed} could not be described</span>}
         {unavailable && <span className="text-amber-700"> — vision model unavailable</span>}
+        {reason && <span className="block text-red-600">{reason}</span>}
       </p>
     </div>
   );

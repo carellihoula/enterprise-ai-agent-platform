@@ -20,7 +20,6 @@ import { useAgents } from "@/hooks/useAgents";
 import { AssistantsListView as AgentsListView, AssistantPickerModal as AgentPickerModal } from "@/components/assistants";
 import { McpConfigView } from "@/components/mcp";
 import { ModelsConfigView } from "@/components/models";
-import { KnowledgeView } from "@/components/knowledge";
 import { BuiltinToolsView } from "@/components/tools";
 import { PublicEntry } from "@/components/landing";
 import { WorkspaceSettingsView } from "@/components/workspace";
@@ -342,13 +341,6 @@ function AuthenticatedAppShell({
           </div>
         )}
 
-        {/* 5c. Knowledge (RAG): embedding models and vision model */}
-        {activeTab === "knowledge" && (
-          <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <KnowledgeView />
-          </div>
-        )}
-
         {/* 6. Workspace Settings, Members, API Keys & Audit Logs */}
         {activeTab === "settings" && (
           <div className="flex-1 overflow-y-auto h-full">
@@ -388,7 +380,6 @@ function AuthenticatedAppShell({
           activeTab !== "mcp" &&
           activeTab !== "tools" &&
           activeTab !== "models" &&
-          activeTab !== "knowledge" &&
           activeTab !== "settings" &&
           activeTab !== "profile" && (
             <ModulePlaceholderView

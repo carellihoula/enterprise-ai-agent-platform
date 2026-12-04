@@ -84,51 +84,6 @@ def _compile_tsvector_postgres(
     return "to_tsvector('french', content)"
 
 
-class KnowledgeVisionConfig(Base):
-    """The vision model a workspace uses to describe charts and scanned PDF pages.
-
-    One row per workspace; no row means vision is off and documents are indexed as text only.
-
-    Attributes:
-        id (str): Primary key UUID string identifier.
-        workspace_id (str): Owning workspace UUID (unique).
-        provider_id (str): Chat provider id (``openai``, ``anthropic``, ``gemini``, ``custom``...).
-        model (str): Vision-capable model identifier.
-        provider_config_id (str | None): Models configuration whose key is reused, if any.
-        api_key_encrypted (str | None): Own encrypted key when not reusing Models.
-        base_url (str | None): Own endpoint URL for custom providers.
-        updated_by (str | None): Last editor user UUID.
-        created_at (datetime): Creation timestamp.
-        updated_at (datetime): Last modification timestamp.
-    """
-
-    __tablename__ = "knowledge_vision_configs"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
-    workspace_id: Mapped[str] = mapped_column(
-        String(36),
-        ForeignKey("workspaces.id", ondelete="CASCADE"),
-        nullable=False,
-        unique=True,
-    )
-    provider_id: Mapped[str] = mapped_column(String(50), nullable=False)
-    model: Mapped[str] = mapped_column(String(160), nullable=False)
-    provider_config_id: Mapped[str | None] = mapped_column(
-        String(36),
-        ForeignKey("workspace_provider_configs.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
-    base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    updated_by: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
-    )
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=current_utc_time, onupdate=current_utc_time
-    )
-
-
 class KnowledgeBase(Base):
     """The searchable documents of one agent (one knowledge base per agent).
 
@@ -143,8 +98,11 @@ class KnowledgeBase(Base):
         embedding_provider (str): Embedding family of that configuration.
         embedding_model (str): Embedding model identifier used to index and search.
         embedding_dim (int): Vector dimension; selects the chunk table used for storage.
-        vision_enabled (bool): Whether visual PDF pages are described by the workspace
-            vision model for this agent.
+        vision_enabled (bool): Whether visual PDF pages are described by a vision model.
+        vision_provider_config_id (str | None): Models configuration of the chosen vision
+            model; None with ``vision_model`` set means that configuration was removed.
+        vision_model (str | None): Chat model describing visual PDF pages; None means the
+            agent's own chat model is used.
         created_by (str | None): Creator user UUID.
         created_at (datetime): Creation timestamp.
         updated_at (datetime): Last modification timestamp.
@@ -178,6 +136,16 @@ class KnowledgeBase(Base):
     vision_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
     )
+    vision_provider_config_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey(
+            "workspace_provider_configs.id",
+            ondelete="SET NULL",
+            name="knowledge_bases_vision_provider_config_id_fkey",
+        ),
+        nullable=True,
+    )
+    vision_model: Mapped[str | None] = mapped_column(String(160), nullable=True)
     created_by: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

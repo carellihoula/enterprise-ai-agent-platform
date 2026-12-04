@@ -4,7 +4,6 @@ import {
   Home,
   Bot,
   Workflow,
-  Database,
   Wrench,
   Network,
   Cpu,
@@ -18,7 +17,6 @@ export type NavTabId =
   | "home"
   | "agents"
   | "workflows"
-  | "knowledge"
   | "tools"
   | "mcp"
   | "models"
@@ -56,7 +54,6 @@ export const WORKSPACE_ITEMS: NavItem[] = [
   { id: "home", label: "Home", icon: Home },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "workflows", label: "Workflows", icon: Workflow },
-  { id: "knowledge", label: "Knowledge (RAG)", icon: Database },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "mcp", label: "MCP", icon: Network },
   { id: "models", label: "Models", icon: Cpu },

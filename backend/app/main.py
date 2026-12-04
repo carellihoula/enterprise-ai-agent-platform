@@ -15,7 +15,6 @@ from app.api.v1.attachments import router as attachments_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.chat import router as chat_router
 from app.api.v1.knowledge import router as knowledge_router
-from app.api.v1.knowledge_settings import router as knowledge_settings_router
 from app.api.v1.mcp import router as mcp_router
 from app.api.v1.memories import router as memories_router
 from app.api.v1.models import router as models_router
@@ -87,7 +86,6 @@ app.include_router(models_router, prefix=settings.api_v1_prefix)
 app.include_router(tools_router, prefix=settings.api_v1_prefix)
 app.include_router(attachments_router, prefix=settings.api_v1_prefix)
 app.include_router(knowledge_router, prefix=settings.api_v1_prefix)
-app.include_router(knowledge_settings_router, prefix=settings.api_v1_prefix)
 app.include_router(observability_router, prefix=settings.api_v1_prefix)
 app.include_router(observability_pricing_router, prefix=settings.api_v1_prefix)
 

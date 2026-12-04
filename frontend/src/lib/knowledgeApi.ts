@@ -10,8 +10,7 @@ import type {
   KnowledgeDocument,
   KnowledgeSearchHit,
   KnowledgeUploadResult,
-  VisionConfig,
-  VisionConfigPayload,
+  VisionCheckResult,
 } from "@/types/knowledge";
 
 const BASE = `${API_BASE_URL}/knowledge-bases`;
@@ -109,16 +108,18 @@ export async function searchKnowledgeBase(
   return result.hits;
 }
 
-const SETTINGS = `${API_BASE_URL}/knowledge`;
-
-export function fetchVisionConfig(): Promise<VisionConfig | null> {
-  return request(`${SETTINGS}/vision`, {}, "Failed to load the vision model");
-}
-
-export function saveVisionConfig(payload: VisionConfigPayload): Promise<VisionConfig> {
-  return request(`${SETTINGS}/vision`, json("PUT", payload), "Failed to save the vision model");
-}
-
-export function clearVisionConfig(): Promise<void> {
-  return request(`${SETTINGS}/vision`, { method: "DELETE" }, "Failed to turn vision off");
+/**
+ * Sends a test image to a model (or the agent's chat model when `model` is null) to tell
+ * whether it can describe PDF pages.
+ */
+export function checkVisionModel(
+  agentId: string,
+  providerConfigId: string | null,
+  model: string | null,
+): Promise<VisionCheckResult> {
+  return request(
+    `${BASE}/vision-check`,
+    json("POST", { agent_id: agentId, provider_config_id: providerConfigId, model }),
+    "Failed to test the vision model",
+  );
 }

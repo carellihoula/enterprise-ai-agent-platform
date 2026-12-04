@@ -3,35 +3,6 @@
  */
 
 export type KnowledgeDocumentStatus = "pending" | "processing" | "ready" | "failed";
-export type CredentialSource = "models" | "own";
-
-/** How a knowledge model gets its key: reuse a Models configuration, or its own key. */
-export interface ModelCredentialsInput {
-  credential_source: CredentialSource;
-  provider_config_id?: string | null;
-  api_key?: string | null;
-  base_url?: string | null;
-}
-
-export interface ModelCredentialsView {
-  credential_source: CredentialSource;
-  provider_config_id: string | null;
-  provider_config_label: string | null;
-  has_own_key: boolean;
-  base_url: string | null;
-}
-
-export interface VisionConfig extends ModelCredentialsView {
-  provider_id: string;
-  model: string;
-  updated_at: string;
-}
-
-export interface VisionConfigPayload extends ModelCredentialsInput {
-  provider_id: string;
-  model: string;
-}
-
 export interface KnowledgeBase {
   id: string;
   agent_id: string | null;
@@ -41,7 +12,10 @@ export interface KnowledgeBase {
   embedding_model: string;
   embedding_dim: number;
   vision_enabled: boolean;
-  vision_available: boolean;
+  /** Models configuration of the vision model; null with a model set means it was removed. */
+  vision_provider_config_id: string | null;
+  /** Chat model describing visual PDF pages; null means the agent's own chat model. */
+  vision_model: string | null;
   document_count: number;
   ready_count: number;
   failed_count: number;
@@ -54,12 +28,31 @@ export interface KnowledgeBaseCreatePayload {
   provider_config_id: string;
   embedding_model: string;
   vision_enabled: boolean;
+  vision_provider_config_id?: string | null;
+  vision_model?: string | null;
 }
 
 export interface KnowledgeBaseUpdatePayload {
   provider_config_id?: string;
   embedding_model?: string;
   vision_enabled?: boolean;
+  /** Sent together with vision_model; vision_model null means the agent's chat model. */
+  vision_provider_config_id?: string | null;
+  vision_model?: string | null;
+}
+
+/** A chat model of a Models configuration, offered as the vision model of a knowledge base. */
+export interface VisionOption {
+  value: string;
+  configId: string;
+  model: string;
+  label: string;
+}
+
+export interface VisionCheckResult {
+  model: string | null;
+  reads_images: boolean;
+  message: string | null;
 }
 
 /** An embedding model of a Models configuration, offered to agent knowledge bases. */

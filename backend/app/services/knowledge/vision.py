@@ -3,7 +3,7 @@
 Only pages flagged by ``visual_detection`` reach this module. For each page the cache is read
 first (keyed by file hash, page and ``provider/model``), so re-uploading, reindexing or sharing a
 document never pays twice for the same page. On a miss, the page is rendered at about 150 DPI
-and sent with its already extracted text to a LangChain chat model (Gemini or Ollama), which is
+and sent with its already extracted text to the chat model chosen for the agent, which is
 asked to describe only what the text does not capture. Calls are throttled for free-tier quotas
 and retried on quota or server errors; a page that still fails is logged and skipped, never
 failing the whole document.
@@ -23,9 +23,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
-from app.models.knowledge import KnowledgeBase, KnowledgeVisionCache, KnowledgeVisionConfig
+from app.models.entities import Agent, WorkspaceProviderConfig
+from app.models.knowledge import KnowledgeBase, KnowledgeVisionCache
 from app.services.knowledge.credentials import (
     KnowledgeConfigError,
+    models_configs_for,
     normalize_provider_id,
     resolve_credentials,
 )
@@ -46,7 +48,7 @@ _MAX_PAGE_TEXT_CHARS = 6000
 
 @dataclass(frozen=True)
 class VisionTarget:
-    """Resolved vision model of a workspace.
+    """Resolved vision model of a knowledge base.
 
     Attributes:
         provider (str): Chat provider id (``openai``, ``anthropic``, ``gemini``, ``custom``...).
@@ -137,37 +139,87 @@ def build_vision_target(
     )
 
 
+def resolve_vision_choice(
+    db: Session,
+    workspace_id: str,
+    agent_id: str | None,
+    provider_config_id: str | None,
+    model: str | None,
+) -> VisionTarget:
+    """Resolves a vision model chosen among the chat models of Models, or the agent's own.
+
+    Args:
+        db (Session): Database session.
+        workspace_id (str): Workspace UUID; configurations of other workspaces are never used.
+        agent_id (str | None): Agent whose chat model is used when ``model`` is None.
+        provider_config_id (str | None): Models configuration of the chosen model.
+        model (str | None): Chosen model, or None for the agent's chat model.
+
+    Returns:
+        VisionTarget: Resolved target with the workspace key.
+
+    Raises:
+        KnowledgeConfigError: If the configuration or agent is gone, or credentials are missing.
+    """
+    if model:
+        config = (
+            db.query(WorkspaceProviderConfig)
+            .filter(
+                WorkspaceProviderConfig.id == provider_config_id,
+                WorkspaceProviderConfig.workspace_id == workspace_id,
+            )
+            .first()
+            if provider_config_id
+            else None
+        )
+        if config is None:
+            raise KnowledgeConfigError(
+                f"The provider of the vision model '{model}' was removed from Models."
+            )
+        return build_vision_target(
+            db, workspace_id, config.provider_id, model, config.id, None, None
+        )
+
+    agent = (
+        db.query(Agent).filter(Agent.id == agent_id, Agent.workspace_id == workspace_id).first()
+        if agent_id
+        else None
+    )
+    if agent is None or not agent.model_name:
+        raise KnowledgeConfigError("The agent has no chat model to describe pages with.")
+    config_id = agent.provider_config_id
+    if not config_id and not agent.api_key_encrypted:
+        # [Same Key As Chat] Agents without their own key use the workspace provider config
+        configs = models_configs_for(db, workspace_id, normalize_provider_id(agent.provider_id))
+        config_id = configs[0].id if configs else None
+    return build_vision_target(
+        db,
+        workspace_id,
+        agent.provider_id,
+        agent.model_name,
+        config_id,
+        None if config_id else agent.api_key_encrypted,
+        None if config_id else agent.base_url,
+    )
+
+
 def resolve_vision_target(db: Session, kb: KnowledgeBase) -> VisionTarget | None:
-    """Resolves the workspace vision model for a knowledge base.
+    """Resolves the vision model of a knowledge base.
 
     Args:
         db (Session): Database session.
         kb (KnowledgeBase): Knowledge base being indexed.
 
     Returns:
-        VisionTarget | None: The vision model, or None when vision is off for the workspace
-        or disabled on this agent.
+        VisionTarget | None: The vision model, or None when vision is off for this agent.
 
     Raises:
-        KnowledgeConfigError: If the configured model can no longer be resolved.
+        KnowledgeConfigError: If the chosen model can no longer be resolved.
     """
     if not kb.vision_enabled:
         return None
-    config = (
-        db.query(KnowledgeVisionConfig)
-        .filter(KnowledgeVisionConfig.workspace_id == kb.workspace_id)
-        .first()
-    )
-    if config is None:
-        return None
-    return build_vision_target(
-        db,
-        kb.workspace_id,
-        config.provider_id,
-        config.model,
-        config.provider_config_id,
-        config.api_key_encrypted,
-        config.base_url,
+    return resolve_vision_choice(
+        db, kb.workspace_id, kb.agent_id, kb.vision_provider_config_id, kb.vision_model
     )
 
 

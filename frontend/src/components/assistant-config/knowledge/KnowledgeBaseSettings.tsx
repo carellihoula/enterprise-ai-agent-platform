@@ -10,23 +10,33 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import type { EmbeddingOption, KnowledgeBase, KnowledgeBaseUpdatePayload } from "@/types/knowledge";
+import type {
+  EmbeddingOption,
+  KnowledgeBase,
+  KnowledgeBaseUpdatePayload,
+  VisionOption,
+} from "@/types/knowledge";
+import { VisionModelSelect } from "./VisionModelSelect";
+import { visionSettingsFor, visionValueOf } from "./visionChoice";
 
 interface KnowledgeBaseSettingsProps {
   base: KnowledgeBase;
+  agentId: string;
   options: EmbeddingOption[];
+  visionOptions: VisionOption[];
   documentCount: number;
   onUpdate: (payload: KnowledgeBaseUpdatePayload) => Promise<unknown>;
 }
 
 /**
- * Embedding model and vision switch of an agent's knowledge base.
+ * Embedding model and vision model of an agent's knowledge base.
  * Changing the model asks for confirmation because every file is indexed again.
  */
 export const KnowledgeBaseSettings: React.FC<KnowledgeBaseSettingsProps> = ({
   base,
+  agentId,
   options,
+  visionOptions,
   documentCount,
   onUpdate,
 }) => {
@@ -78,29 +88,23 @@ export const KnowledgeBaseSettings: React.FC<KnowledgeBaseSettingsProps> = ({
         </p>
       </div>
       <div className="space-y-1.5">
-        <Label className="text-xs text-zinc-700">Charts &amp; scanned pages</Label>
-        <div className="flex items-center gap-2">
-          <Switch
-            checked={base.vision_enabled && base.vision_available}
-            disabled={!base.vision_available || isSaving}
-            onCheckedChange={(checked) => void save({ vision_enabled: checked })}
-            aria-label="Describe charts and scanned pages"
-          />
-          <span className="text-[11px] text-zinc-600">
-            {base.vision_available
-              ? "Describe them with the workspace vision model"
-              : "No vision model in Knowledge (RAG): text only"}
-          </span>
-        </div>
-        {!base.embedding_provider_config_id && (
-          <p className="text-[11px] text-red-600">
-            Its provider was removed from Models: pick another embedding model.
-          </p>
-        )}
-        {base.vision_available && documentCount > 0 && (
+        <VisionModelSelect
+          agentId={agentId}
+          value={visionValueOf(base)}
+          options={visionOptions}
+          disabled={isSaving}
+          missingProvider={Boolean(base.vision_model && !base.vision_provider_config_id)}
+          onChange={(value) => void save(visionSettingsFor(value, visionOptions))}
+        />
+        {documentCount > 0 && (
           <p className="text-[11px] text-zinc-500">Applies to new files; reindex to apply it to all.</p>
         )}
       </div>
+      {!base.embedding_provider_config_id && (
+        <p className="text-[11px] text-red-600 sm:col-span-2">
+          The embedding model&apos;s provider was removed from Models: pick another embedding model.
+        </p>
+      )}
 
       <GenericModal
         isOpen={pending !== undefined}

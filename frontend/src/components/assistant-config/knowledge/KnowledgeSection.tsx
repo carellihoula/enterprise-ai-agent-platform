@@ -3,7 +3,7 @@
 import React from "react";
 import { BookOpen, Loader2 } from "lucide-react";
 import { useKnowledgeBases } from "@/hooks/useKnowledgeBases";
-import { useEmbeddingOptions, useVisionConfig } from "@/hooks/useKnowledgeSettings";
+import { useEmbeddingOptions, useVisionOptions } from "@/hooks/useKnowledgeSettings";
 import { NewKnowledgeSetup } from "./NewKnowledgeSetup";
 import { KnowledgeBasePanel } from "./KnowledgeBasePanel";
 
@@ -36,7 +36,7 @@ const AgentKnowledge: React.FC<{ agentId: string; onOpenModelsConfig?: () => voi
   const { bases, isLoading, error, createBase, updateBase, deleteBase, reindexBase } =
     useKnowledgeBases(agentId);
   const { options, isLoading: optionsLoading } = useEmbeddingOptions();
-  const { vision } = useVisionConfig();
+  const { options: visionOptions } = useVisionOptions();
   const base = bases[0];
 
   if (isLoading || optionsLoading) {
@@ -53,7 +53,7 @@ const AgentKnowledge: React.FC<{ agentId: string; onOpenModelsConfig?: () => voi
       <NewKnowledgeSetup
         agentId={agentId}
         options={options}
-        visionAvailable={vision !== null}
+        visionOptions={visionOptions}
         onCreateBase={createBase}
         onOpenModelsConfig={onOpenModelsConfig}
       />
@@ -66,6 +66,7 @@ const AgentKnowledge: React.FC<{ agentId: string; onOpenModelsConfig?: () => voi
       base={base}
       agentId={agentId}
       options={options}
+      visionOptions={visionOptions}
       onUpdate={(payload) => updateBase(base.id, payload)}
       onReindex={() => reindexBase(base.id)}
       onDelete={() => deleteBase(base.id)}

@@ -5,6 +5,7 @@ same rules as the parent agent: reading requires access to the agent, changing r
 right to modify it.
 """
 
+import asyncio
 import hashlib
 import logging
 from collections import Counter
@@ -29,11 +30,7 @@ from app.core.errors import DomainError
 from app.core.permissions import Permission
 from app.core.rate_limit import get_rate_limit_key, limiter
 from app.models.entities import Agent, WorkspaceProviderConfig
-from app.models.knowledge import (
-    KnowledgeBase,
-    KnowledgeDocument,
-    KnowledgeVisionConfig,
-)
+from app.models.knowledge import KnowledgeBase, KnowledgeDocument
 from app.models.knowledge_schemas import (
     KnowledgeBaseCreate,
     KnowledgeBaseResponse,
@@ -43,6 +40,8 @@ from app.models.knowledge_schemas import (
     KnowledgeSearchRequest,
     KnowledgeSearchResponse,
     KnowledgeUploadResponse,
+    VisionCheckRequest,
+    VisionCheckResponse,
 )
 from app.services.attachment_service import sanitize_filename
 from app.services.knowledge.credentials import KnowledgeConfigError
@@ -55,6 +54,7 @@ from app.services.knowledge.ingestion import (
     schedule_ingestion,
 )
 from app.services.knowledge.search import search_knowledge
+from app.services.knowledge.vision import check_vision_model, resolve_vision_choice
 from app.services.storage_service import get_storage_backend
 
 logger = logging.getLogger(__name__)
@@ -203,6 +203,35 @@ def _use_embedding_model(
     kb.embedding_dim = int(entry["dimension"])
 
 
+def _vision_config_id(db: Session, ctx: AuthContext, config_id: str | None) -> str | None:
+    """Checks that the configuration of a chosen vision model belongs to the workspace.
+
+    Args:
+        db (Session): Database session.
+        ctx (AuthContext): Caller context.
+        config_id (str | None): Models configuration id, or None.
+
+    Returns:
+        str | None: The same id when valid.
+
+    Raises:
+        DomainError: 404 when the configuration is not in the workspace.
+    """
+    if config_id is None:
+        return None
+    found = (
+        db.query(WorkspaceProviderConfig.id)
+        .filter(
+            WorkspaceProviderConfig.id == config_id,
+            WorkspaceProviderConfig.workspace_id == ctx.workspace_id,
+        )
+        .first()
+    )
+    if found is None:
+        raise _not_found("Provider configuration")
+    return config_id
+
+
 def _to_kb_response(db: Session, kb: KnowledgeBase) -> KnowledgeBaseResponse:
     """Serializes a knowledge base with its document status counters.
 
@@ -220,10 +249,6 @@ def _to_kb_response(db: Session, kb: KnowledgeBase) -> KnowledgeBaseResponse:
         .all()
     )
     response = KnowledgeBaseResponse.model_validate(kb)
-    response.vision_available = (
-        db.query(KnowledgeVisionConfig.id).filter_by(workspace_id=kb.workspace_id).first()
-        is not None
-    )
     response.document_count = sum(counts.values())
     response.ready_count = counts.get("ready", 0)
     response.failed_count = counts.get("failed", 0)
@@ -308,6 +333,12 @@ def create_knowledge_base(
         agent_id=agent.id,
         name=f"{agent.name} documents"[:120],
         vision_enabled=payload.vision_enabled,
+        vision_provider_config_id=(
+            _vision_config_id(db, ctx, payload.vision_provider_config_id)
+            if payload.vision_model
+            else None
+        ),
+        vision_model=payload.vision_model,
         created_by=ctx.user_id,
     )
     _use_embedding_model(kb, config, entry)
@@ -325,6 +356,45 @@ def create_knowledge_base(
     db.commit()
     db.refresh(kb)
     return _to_kb_response(db, kb)
+
+
+@router.post(
+    "/vision-check", response_model=VisionCheckResponse, summary="Test that a model reads images"
+)
+@limiter.limit("20/minute", key_func=get_rate_limit_key)
+async def check_vision(
+    request: Request,
+    response: Response,
+    payload: VisionCheckRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> VisionCheckResponse:
+    """Sends a small image to a model to tell whether it can describe PDF pages.
+
+    A failed test is reported, never refused: the builder may keep the model anyway.
+
+    Args:
+        request (Request): Incoming request, used by the rate limiter.
+        response (Response): Outgoing response, receiving the rate limit headers.
+        payload (VisionCheckRequest): Agent and the model to test (None for its chat model).
+        ctx (AuthContext): Caller context.
+        db (Session): Database session.
+
+    Returns:
+        VisionCheckResponse: Whether the model read the test image, and why not.
+    """
+    agent = _load_agent(db, ctx, payload.agent_id, write=True)
+    try:
+        target = resolve_vision_choice(
+            db, ctx.workspace_id, agent.id, payload.provider_config_id, payload.model
+        )
+    except KnowledgeConfigError as exc:
+        return VisionCheckResponse(model=payload.model, reads_images=False, message=str(exc))
+    try:
+        await asyncio.to_thread(check_vision_model, target)
+    except KnowledgeConfigError as exc:
+        return VisionCheckResponse(model=target.model, reads_images=False, message=str(exc))
+    return VisionCheckResponse(model=target.model, reads_images=True)
 
 
 @router.get("/{kb_id}", response_model=KnowledgeBaseResponse, summary="Get a knowledge base")
@@ -378,6 +448,14 @@ def update_knowledge_base(
             model_changed = True
     if payload.vision_enabled is not None:
         kb.vision_enabled = payload.vision_enabled
+    if "vision_model" in payload.model_fields_set:
+        # [Agent Model] A null vision model means the agent's own chat model describes pages
+        kb.vision_model = payload.vision_model
+        kb.vision_provider_config_id = (
+            _vision_config_id(db, ctx, payload.vision_provider_config_id)
+            if payload.vision_model
+            else None
+        )
     db.commit()
     if model_changed:
         # [Comparable Vectors] Vectors from two models cannot be mixed in one index

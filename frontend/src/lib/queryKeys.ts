@@ -38,7 +38,8 @@ export const queryKeys = {
   knowledgeBases: (workspaceId: string | null, agentId: string) =>
     [...ws(workspaceId), "knowledge", "bases", agentId] as const,
   knowledge: (workspaceId: string | null) => [...ws(workspaceId), "knowledge"] as const,
-  visionConfig: (workspaceId: string | null) => [...ws(workspaceId), "knowledge", "vision"] as const,
+  visionCheck: (workspaceId: string | null, agentId: string, choice: string) =>
+    [...ws(workspaceId), "knowledge", "visionCheck", agentId, choice] as const,
   knowledgeDocuments: (workspaceId: string | null, kbId: string) =>
     [...ws(workspaceId), "knowledge", "documents", kbId] as const,
   currentUser: () => ["me"] as const,

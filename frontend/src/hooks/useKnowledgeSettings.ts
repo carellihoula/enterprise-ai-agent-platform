@@ -1,15 +1,16 @@
 /**
- * Knowledge settings: embedding models declared in Models, and the workspace vision model.
+ * Knowledge settings derived from Models: embedding models and chat models offered for vision,
+ * plus the vision test of a chosen model.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useMemo } from "react";
 import { listProviderConfigs } from "@/lib/api";
-import { clearVisionConfig, fetchVisionConfig, saveVisionConfig } from "@/lib/knowledgeApi";
+import { checkVisionModel } from "@/lib/knowledgeApi";
 import { queryKeys } from "@/lib/queryKeys";
 import type { WorkspaceProviderConfigDto } from "@/types/agent";
-import type { EmbeddingOption, VisionConfig, VisionConfigPayload } from "@/types/knowledge";
+import type { EmbeddingOption, VisionOption } from "@/types/knowledge";
 
 const NO_CONFIGS: WorkspaceProviderConfigDto[] = [];
 const PROVIDER_NAMES: Record<string, string> = {
@@ -18,19 +19,35 @@ const PROVIDER_NAMES: Record<string, string> = {
   openai: "OpenAI",
   mistral: "Mistral AI",
   mistralai: "Mistral AI",
+  anthropic: "Anthropic",
+  groq: "Groq",
+  openrouter: "OpenRouter",
 };
 
 /**
- * Lists the embedding models declared in Models, across every provider configuration.
+ * Display name of a Models configuration.
  */
-export function useEmbeddingOptions() {
+const configLabel = (config: WorkspaceProviderConfigDto): string =>
+  config.custom_name || PROVIDER_NAMES[config.provider_id] || config.provider_id;
+
+/**
+ * Loads the Models configurations of the active workspace (shared cache with Models).
+ */
+function useProviderConfigs() {
   const { activeWorkspaceId } = useAuth();
   const query = useQuery({
     queryKey: queryKeys.providerConfigs(activeWorkspaceId),
     queryFn: listProviderConfigs,
     enabled: activeWorkspaceId !== null,
   });
-  const configs = query.data ?? NO_CONFIGS;
+  return { configs: query.data ?? NO_CONFIGS, isLoading: query.isLoading };
+}
+
+/**
+ * Lists the embedding models declared in Models, across every provider configuration.
+ */
+export function useEmbeddingOptions() {
+  const { configs, isLoading } = useProviderConfigs();
   const options = useMemo<EmbeddingOption[]>(
     () =>
       configs.flatMap((config) =>
@@ -39,35 +56,49 @@ export function useEmbeddingOptions() {
           configId: config.id,
           model: entry.name,
           dimension: entry.dimension,
-          label: `${config.custom_name || PROVIDER_NAMES[config.provider_id] || config.provider_id} · ${entry.name}`,
+          label: `${configLabel(config)} · ${entry.name}`,
         })),
       ),
     [configs],
   );
-  return { options, isLoading: query.isLoading };
+  return { options, isLoading };
 }
 
 /**
- * Loads the workspace vision model (null means text only) and exposes save and clear.
+ * Lists the chat models declared in Models, which can be chosen to describe visual PDF pages.
  */
-export function useVisionConfig() {
+export function useVisionOptions() {
+  const { configs, isLoading } = useProviderConfigs();
+  const options = useMemo<VisionOption[]>(
+    () =>
+      configs.flatMap((config) =>
+        (config.models ?? []).map((model) => ({
+          value: `${config.id}::${model}`,
+          configId: config.id,
+          model,
+          label: `${configLabel(config)} · ${model}`,
+        })),
+      ),
+    [configs],
+  );
+  return { options, isLoading };
+}
+
+/**
+ * Tests whether a chosen vision model reads images. `choice` is null until the builder picks a
+ * model, so opening a saved agent never spends a call on the test.
+ */
+export function useVisionCheck(
+  agentId: string,
+  choice: { value: string; configId: string | null; model: string | null } | null,
+) {
   const { activeWorkspaceId } = useAuth();
-  const queryClient = useQueryClient();
-  const query = useQuery({
-    queryKey: queryKeys.visionConfig(activeWorkspaceId),
-    queryFn: fetchVisionConfig,
-    enabled: activeWorkspaceId !== null,
+  return useQuery({
+    queryKey: queryKeys.visionCheck(activeWorkspaceId, agentId, choice?.value ?? ""),
+    queryFn: () => checkVisionModel(agentId, choice?.configId ?? null, choice?.model ?? null),
+    enabled: activeWorkspaceId !== null && choice !== null,
+    // [Cost] A model's ability to read images does not change; test it once per session
+    staleTime: Infinity,
+    retry: false,
   });
-  const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: queryKeys.knowledge(activeWorkspaceId) });
-
-  const save = useMutation({ mutationFn: saveVisionConfig, onSuccess: refresh });
-  const clear = useMutation({ mutationFn: clearVisionConfig, onSuccess: refresh });
-
-  return {
-    vision: (query.data ?? null) as VisionConfig | null,
-    isLoading: query.isLoading,
-    saveVision: (payload: VisionConfigPayload) => save.mutateAsync(payload),
-    clearVision: () => clear.mutateAsync(),
-  };
 }

@@ -29,7 +29,6 @@ from app.models.knowledge import (
     KnowledgeIndexRecord,
     KnowledgeTable,
     KnowledgeVisionCache,
-    KnowledgeVisionConfig,
 )
 from app.models.observability import LlmCall, ModelPrice, TraceSpan
 
@@ -49,7 +48,6 @@ __all__ = [
     "KnowledgeSource",
     "KnowledgeTable",
     "KnowledgeVisionCache",
-    "KnowledgeVisionConfig",
     "LlmCall",
     "ModelPrice",
     "ModelSpec",

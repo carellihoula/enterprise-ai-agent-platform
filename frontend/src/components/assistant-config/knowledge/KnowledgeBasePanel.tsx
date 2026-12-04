@@ -3,7 +3,12 @@ import { Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GenericModal } from "@/components/ui/generic-modal";
 import { useKnowledgeDocuments } from "@/hooks/useKnowledgeDocuments";
-import type { EmbeddingOption, KnowledgeBase, KnowledgeBaseUpdatePayload } from "@/types/knowledge";
+import type {
+  EmbeddingOption,
+  KnowledgeBase,
+  KnowledgeBaseUpdatePayload,
+  VisionOption,
+} from "@/types/knowledge";
 import { DocumentRow } from "./DocumentRow";
 import { DocumentUploadZone } from "./DocumentUploadZone";
 import { KnowledgeBaseSettings } from "./KnowledgeBaseSettings";
@@ -13,6 +18,7 @@ interface KnowledgeBasePanelProps {
   base: KnowledgeBase;
   agentId: string;
   options: EmbeddingOption[];
+  visionOptions: VisionOption[];
   onUpdate: (payload: KnowledgeBaseUpdatePayload) => Promise<unknown>;
   onReindex: () => Promise<unknown>;
   onDelete: () => Promise<unknown>;
@@ -26,6 +32,7 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
   base,
   agentId,
   options,
+  visionOptions,
   onUpdate,
   onReindex,
   onDelete,
@@ -49,7 +56,9 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
     <div className="space-y-4 rounded-md border border-zinc-200 p-4">
       <KnowledgeBaseSettings
         base={base}
+        agentId={agentId}
         options={options}
+        visionOptions={visionOptions}
         documentCount={documents.length}
         onUpdate={onUpdate}
       />

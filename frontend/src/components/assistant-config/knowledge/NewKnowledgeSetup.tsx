@@ -10,7 +10,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/contexts/AuthContext";
 import { uploadKnowledgeDocument } from "@/lib/knowledgeApi";
 import { queryKeys } from "@/lib/queryKeys";
@@ -19,13 +18,16 @@ import type {
   KnowledgeBase,
   KnowledgeBaseCreatePayload,
   KnowledgeUploadResult,
+  VisionOption,
 } from "@/types/knowledge";
 import { DocumentUploadZone } from "./DocumentUploadZone";
+import { VisionModelSelect } from "./VisionModelSelect";
+import { VISION_SAME_AS_CHAT, visionSettingsFor } from "./visionChoice";
 
 interface NewKnowledgeSetupProps {
   agentId: string;
   options: EmbeddingOption[];
-  visionAvailable: boolean;
+  visionOptions: VisionOption[];
   onCreateBase: (payload: KnowledgeBaseCreatePayload) => Promise<KnowledgeBase>;
   onOpenModelsConfig?: () => void;
 }
@@ -37,14 +39,14 @@ interface NewKnowledgeSetupProps {
 export const NewKnowledgeSetup: React.FC<NewKnowledgeSetupProps> = ({
   agentId,
   options,
-  visionAvailable,
+  visionOptions,
   onCreateBase,
   onOpenModelsConfig,
 }) => {
   const { activeWorkspaceId } = useAuth();
   const queryClient = useQueryClient();
   const [value, setValue] = useState<string | null>(null);
-  const [visionEnabled, setVisionEnabled] = useState(true);
+  const [visionValue, setVisionValue] = useState(VISION_SAME_AS_CHAT);
   // [Single Creation] Files dropped together must share one knowledge base
   const baseRef = useRef<Promise<KnowledgeBase> | null>(null);
   const selected = options.find((option) => option.value === value) ?? options[0];
@@ -71,7 +73,7 @@ export const NewKnowledgeSetup: React.FC<NewKnowledgeSetupProps> = ({
         agent_id: agentId,
         provider_config_id: selected.configId,
         embedding_model: selected.model,
-        vision_enabled: visionAvailable && visionEnabled,
+        ...visionSettingsFor(visionValue, visionOptions),
       }).catch((err: unknown) => {
         baseRef.current = null;
         throw err;
@@ -107,20 +109,12 @@ export const NewKnowledgeSetup: React.FC<NewKnowledgeSetupProps> = ({
             Independent from the agent&apos;s chat model. Files are indexed and searched with it.
           </p>
         </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs text-zinc-700">Charts &amp; scanned pages</Label>
-          <div className="flex items-center gap-2">
-            <Switch
-              checked={visionAvailable && visionEnabled}
-              disabled={!visionAvailable}
-              onCheckedChange={setVisionEnabled}
-              aria-label="Describe charts and scanned pages"
-            />
-            <span className="text-[11px] text-zinc-600">
-              {visionAvailable ? "Describe them with the vision model" : "No vision model: text only"}
-            </span>
-          </div>
-        </div>
+        <VisionModelSelect
+          agentId={agentId}
+          value={visionValue}
+          options={visionOptions}
+          onChange={setVisionValue}
+        />
       </div>
 
       <DocumentUploadZone onUpload={upload} />

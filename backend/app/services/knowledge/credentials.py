@@ -1,8 +1,8 @@
 """Credentials of knowledge models (embeddings and vision), owned by the workspace.
 
-A model registered in the Knowledge (RAG) page either reuses a provider configuration from
-Models (same key the workspace uses for chat, so a key rotation there applies here too) or
-carries its own encrypted key and endpoint. Hosted providers are never called without a key
+A knowledge model either reuses a provider configuration from Models (same key the workspace
+uses for chat, so a key rotation there applies here too) or the agent's own encrypted key and
+endpoint. Hosted providers are never called without a key
 from the workspace: the platform's own environment keys are not a fallback, so the platform
 never pays for a customer's indexing.
 """
@@ -142,8 +142,8 @@ def resolve_credentials(
         )
         if config is None:
             raise KnowledgeConfigError(
-                "The Models configuration this model reuses no longer exists. Update the model "
-                "in Knowledge (RAG)."
+                "The Models configuration this model reuses no longer exists. Pick another "
+                "model in the agent's Knowledge settings."
             )
         if normalize_provider_id(config.provider_id) != provider_id:
             raise KnowledgeConfigError("The reused Models configuration is for another provider.")

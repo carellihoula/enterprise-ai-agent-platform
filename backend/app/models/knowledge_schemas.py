@@ -1,68 +1,9 @@
 """Pydantic request and response contracts for the knowledge (RAG) API."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
-
-CredentialSource = Literal["models", "own"]
-
-
-class ModelCredentialsInput(BaseModel):
-    """How a knowledge model gets its key: reuse Models, or its own key and endpoint.
-
-    Attributes:
-        credential_source (CredentialSource): ``models`` reuses a configuration from Models;
-            ``own`` uses ``api_key`` and ``base_url`` given here.
-        provider_config_id (str | None): Models configuration to reuse (``models`` only).
-        api_key (str | None): Own API key (``own`` only); omitted on update keeps the current one.
-        base_url (str | None): Own endpoint URL for custom providers or a remote Ollama.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    credential_source: CredentialSource = "own"
-    provider_config_id: str | None = None
-    api_key: str | None = Field(default=None, max_length=500)
-    base_url: str | None = Field(default=None, max_length=255)
-
-
-class ModelCredentialsView(BaseModel):
-    """Credentials summary of a knowledge model; keys are never returned.
-
-    Attributes:
-        credential_source (str): ``models`` or ``own``.
-        provider_config_id (str | None): Reused Models configuration.
-        provider_config_label (str | None): Display name of that configuration.
-        has_own_key (bool): Whether an own key is stored.
-        base_url (str | None): Own endpoint URL.
-    """
-
-    credential_source: str
-    provider_config_id: str | None
-    provider_config_label: str | None
-    has_own_key: bool
-    base_url: str | None
-
-
-class VisionConfigInput(ModelCredentialsInput):
-    """Sets the workspace vision model.
-
-    Attributes:
-        provider_id (str): Chat provider id (``openai``, ``anthropic``, ``gemini``, ``custom``...).
-        model (str): Vision-capable model identifier.
-    """
-
-    provider_id: str = Field(..., min_length=1, max_length=50)
-    model: str = Field(..., min_length=1, max_length=160)
-
-
-class VisionConfigResponse(ModelCredentialsView):
-    """The workspace vision model."""
-
-    provider_id: str
-    model: str
-    updated_at: datetime
 
 
 class KnowledgeBaseCreate(BaseModel):
@@ -73,6 +14,9 @@ class KnowledgeBaseCreate(BaseModel):
         provider_config_id (str): Models configuration that lists the embedding model.
         embedding_model (str): Embedding model name in that configuration.
         vision_enabled (bool): Whether visual PDF pages are described for this agent.
+        vision_provider_config_id (str | None): Models configuration of the vision model.
+        vision_model (str | None): Chat model describing visual pages; None reuses the
+            agent's chat model.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -81,15 +25,22 @@ class KnowledgeBaseCreate(BaseModel):
     provider_config_id: str
     embedding_model: str = Field(..., min_length=1, max_length=160)
     vision_enabled: bool = True
+    vision_provider_config_id: str | None = None
+    vision_model: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 class KnowledgeBaseUpdate(BaseModel):
-    """Changes the embedding model (full reindex) or the vision switch of a knowledge base.
+    """Changes the embedding model (full reindex) or the vision settings of a knowledge base.
+
+    The vision model changes only when ``vision_model`` is sent; sending it as null switches
+    back to the agent's chat model.
 
     Attributes:
         provider_config_id (str | None): Models configuration of the new embedding model.
         embedding_model (str | None): New embedding model name.
         vision_enabled (bool | None): New vision switch.
+        vision_provider_config_id (str | None): Models configuration of the vision model.
+        vision_model (str | None): Vision model name, or null for the agent's chat model.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -97,6 +48,8 @@ class KnowledgeBaseUpdate(BaseModel):
     provider_config_id: str | None = None
     embedding_model: str | None = Field(default=None, min_length=1, max_length=160)
     vision_enabled: bool | None = None
+    vision_provider_config_id: str | None = None
+    vision_model: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 class KnowledgeBaseResponse(BaseModel):
@@ -112,12 +65,43 @@ class KnowledgeBaseResponse(BaseModel):
     embedding_model: str
     embedding_dim: int
     vision_enabled: bool
-    vision_available: bool = False
+    vision_provider_config_id: str | None
+    vision_model: str | None
     document_count: int = 0
     ready_count: int = 0
     failed_count: int = 0
     created_at: datetime
     updated_at: datetime
+
+
+class VisionCheckRequest(BaseModel):
+    """A vision model to test before it is used for an agent.
+
+    Attributes:
+        agent_id (str): Agent whose chat model is tested when no model is given.
+        provider_config_id (str | None): Models configuration of the model to test.
+        model (str | None): Model to test; None tests the agent's chat model.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    agent_id: str
+    provider_config_id: str | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=160)
+
+
+class VisionCheckResponse(BaseModel):
+    """Result of a vision test.
+
+    Attributes:
+        model (str | None): Model that was tested, when it could be resolved.
+        reads_images (bool): Whether the model read the code written in the test image.
+        message (str | None): Why the test failed.
+    """
+
+    model: str | None
+    reads_images: bool
+    message: str | None = None
 
 
 class KnowledgeDocumentResponse(BaseModel):

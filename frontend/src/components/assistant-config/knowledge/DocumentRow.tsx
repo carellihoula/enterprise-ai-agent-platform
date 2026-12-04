@@ -34,6 +34,10 @@ function formatSize(bytes: number): string {
  */
 export const DocumentRow: React.FC<DocumentRowProps> = ({ document, onRetry, onDelete }) => {
   const [busy, setBusy] = useState<"retry" | "delete" | null>(null);
+  // [Vision Recovery] After switching to a model that reads images, the pages can be redone
+  const hasUndescribedPages =
+    document.status === "ready" &&
+    document.visual_pages.some((page) => page.vision === "failed" || page.vision === "unavailable");
 
   const run = async (action: "retry" | "delete") => {
     setBusy(action);
@@ -65,13 +69,14 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({ document, onRetry, onD
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        {document.status === "failed" && (
+        {(document.status === "failed" || hasUndescribedPages) && (
           <Button
             variant="ghost"
             size="sm"
             disabled={busy !== null}
             onClick={() => void run("retry")}
             aria-label={`Retry indexing ${document.filename}`}
+            title={document.status === "failed" ? "Retry indexing" : "Describe the visual pages again"}
             className="h-7 w-7 p-0 text-zinc-500 hover:text-zinc-900"
           >
             {busy === "retry" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCw className="h-3.5 w-3.5" />}
