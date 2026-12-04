@@ -4,6 +4,7 @@ This module initializes the core FastAPI web application, registers route router
 configures exception handlers, and defines baseline system health endpoints.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -28,7 +29,10 @@ from app.core.database import init_db
 from app.core.errors import register_exception_handlers
 from app.core.observability import setup_telemetry, shutdown_telemetry
 from app.core.rate_limit import limiter
-from app.services.knowledge.ingestion import resume_pending_ingestions
+from app.services.knowledge.ingestion import (
+    purge_vision_cache_periodically,
+    resume_pending_ingestions,
+)
 
 # [Initialization] Load global settings singleton
 settings = get_settings()
@@ -47,7 +51,10 @@ async def lifespan(app: FastAPI) -> Any:
     setup_telemetry()
     # [Knowledge] Re-queue document ingestions interrupted by the previous shutdown
     await resume_pending_ingestions()
+    # [Knowledge] Cached page descriptions expire after a period without use
+    cache_purge = asyncio.create_task(purge_vision_cache_periodically())
     yield
+    cache_purge.cancel()
     # [Telemetry] Flush batched spans so the last turns are not lost on shutdown
     shutdown_telemetry()
 

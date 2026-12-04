@@ -6,6 +6,7 @@ need Postgres (description cache and vector tables) and are skipped without it.
 
 import uuid
 from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,12 @@ from app.models.knowledge import (
 )
 from app.services.knowledge import ingestion, vision
 from app.services.knowledge.embeddings import EmbeddingTarget, KnowledgeEmbeddings
-from app.services.knowledge.vision import VisionTarget, describe_pages
+from app.services.knowledge.vision import (
+    VisionTarget,
+    describe_pages,
+    drop_unused_vision_cache,
+    purge_expired_vision_cache,
+)
 from app.services.storage_service import get_storage_backend
 from tests.integration.test_knowledge_pgvector import _postgres_with_pgvector, make_knowledge_base
 
@@ -106,31 +112,71 @@ def _chart_pdf() -> bytes:
     return bytes(document.tobytes())
 
 
-@pytest.fixture
-def chart_pdf() -> Generator[tuple[bytes, str], None, None]:
-    """Provides the chart PDF with a unique cache key and cleans cached descriptions.
+def _create_workspaces(count: int) -> tuple[str, list[str]]:
+    """Creates an owner and workspaces that own cached descriptions.
 
-    Yields:
-        tuple[bytes, str]: PDF bytes and the SHA key used for caching.
+    Args:
+        count (int): Number of workspaces.
+
+    Returns:
+        tuple[str, list[str]]: Owner user id and workspace ids.
     """
-    if not _postgres_with_pgvector():
-        pytest.skip("Postgres with pgvector is not available")
-    sha = uuid.uuid4().hex
-    yield _chart_pdf(), sha
+    suffix = uuid.uuid4().hex[:10]
     with SessionLocal() as db:
-        db.query(KnowledgeVisionCache).filter(KnowledgeVisionCache.content_sha256 == sha).delete()
+        user = User(email=f"vision-cache-{suffix}@example.com", auth_provider="local")
+        db.add(user)
+        db.flush()
+        workspaces = [
+            Workspace(name=f"Cache {index}", slug=f"cache-{suffix}-{index}", owner_id=user.id)
+            for index in range(count)
+        ]
+        db.add_all(workspaces)
+        db.commit()
+        return user.id, [workspace.id for workspace in workspaces]
+
+
+def _delete_workspaces(user_id: str, workspace_ids: list[str]) -> None:
+    """Deletes test workspaces (their cache entries cascade) and their owner.
+
+    Args:
+        user_id (str): Owner user id.
+        workspace_ids (list[str]): Workspace ids.
+    """
+    with SessionLocal() as db:
+        db.query(Workspace).filter(Workspace.id.in_(workspace_ids)).delete()
+        db.query(User).filter_by(id=user_id).delete()
         db.commit()
 
 
+@pytest.fixture
+def chart_pdf() -> Generator[tuple[bytes, str, list[str]], None, None]:
+    """Provides the chart PDF, a unique cache key and two workspaces, cleaned afterwards.
+
+    Yields:
+        tuple[bytes, str, list[str]]: PDF bytes, SHA cache key and two workspace ids.
+    """
+    if not _postgres_with_pgvector():
+        pytest.skip("Postgres with pgvector is not available")
+    user_id, workspace_ids = _create_workspaces(2)
+    yield _chart_pdf(), uuid.uuid4().hex, workspace_ids
+    _delete_workspaces(user_id, workspace_ids)
+
+
 @pytest.mark.asyncio
-async def test_second_pass_on_same_pdf_makes_no_vision_call(chart_pdf: tuple[bytes, str]) -> None:
+async def test_second_pass_on_same_pdf_makes_no_vision_call(
+    chart_pdf: tuple[bytes, str, list[str]],
+) -> None:
     """The second description of the same file and page is served from the cache."""
-    raw, sha = chart_pdf
+    raw, sha, (workspace_id, _) = chart_pdf
     pages = [{"page": 2, "signals": ["vector_graphics"], "skipped": False}]
     model = CountingVisionModel()
 
-    first = await describe_pages(raw, sha, pages, {2: "Monthly sales"}, TARGET, model=model)
-    second = await describe_pages(raw, sha, pages, {2: "Monthly sales"}, TARGET, model=model)
+    first = await describe_pages(
+        workspace_id, raw, sha, pages, {2: "Monthly sales"}, TARGET, model=model
+    )
+    second = await describe_pages(
+        workspace_id, raw, sha, pages, {2: "Monthly sales"}, TARGET, model=model
+    )
 
     assert model.calls == 1
     assert first[0].text and not first[0].cached
@@ -138,14 +184,42 @@ async def test_second_pass_on_same_pdf_makes_no_vision_call(chart_pdf: tuple[byt
 
 
 @pytest.mark.asyncio
-async def test_failed_page_is_reported_without_raising(chart_pdf: tuple[bytes, str]) -> None:
+async def test_failed_page_is_reported_without_raising(
+    chart_pdf: tuple[bytes, str, list[str]],
+) -> None:
     """A vision error on a page is returned as a result and nothing is cached."""
-    raw, sha = chart_pdf
+    raw, sha, (workspace_id, _) = chart_pdf
     pages = [{"page": 2, "signals": ["vector_graphics"], "skipped": False}]
     results = await describe_pages(
-        raw, sha, pages, {}, TARGET, model=CountingVisionModel(fail=True)
+        workspace_id, raw, sha, pages, {}, TARGET, model=CountingVisionModel(fail=True)
     )
     assert results[0].text is None and "invalid image" in (results[0].error or "")
+    with SessionLocal() as db:
+        assert db.query(KnowledgeVisionCache).filter_by(content_sha256=sha).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_cache_is_private_to_a_workspace_and_expires(
+    chart_pdf: tuple[bytes, str, list[str]],
+) -> None:
+    """Workspaces never share descriptions; entries go with the last file or after the TTL."""
+    raw, sha, (first_ws, second_ws) = chart_pdf
+    pages = [{"page": 2, "signals": ["vector_graphics"], "skipped": False}]
+    model = CountingVisionModel()
+
+    await describe_pages(first_ws, raw, sha, pages, {}, TARGET, model=model)
+    other = await describe_pages(second_ws, raw, sha, pages, {}, TARGET, model=model)
+    assert model.calls == 2 and not other[0].cached
+
+    with SessionLocal() as db:
+        # [Last Copy] No document of the first workspace uses this file anymore
+        assert drop_unused_vision_cache(db, first_ws, [sha]) == 1
+        db.commit()
+        db.query(KnowledgeVisionCache).filter_by(workspace_id=second_ws).update(
+            {"last_used_at": datetime.now(UTC) - timedelta(days=400)}
+        )
+        db.commit()
+    assert purge_expired_vision_cache() >= 1
     with SessionLocal() as db:
         assert db.query(KnowledgeVisionCache).filter_by(content_sha256=sha).count() == 0
 
@@ -191,8 +265,6 @@ def vision_kb(
     yield ids
 
     db = SessionLocal()
-    for row in db.query(KnowledgeDocument).filter_by(knowledge_base_id=ids["kb_id"]):
-        db.query(KnowledgeVisionCache).filter_by(content_sha256=row.content_sha256).delete()
     ingestion.clear_knowledge_base_index(db, db.get(KnowledgeBase, ids["kb_id"]))  # type: ignore[arg-type]
     db.query(Workspace).filter_by(id=ids["workspace_id"]).delete()
     db.query(User).filter_by(id=ids["user_id"]).delete()

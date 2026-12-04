@@ -31,6 +31,8 @@ from app.models.auth import (
     WorkspaceMember,
 )
 from app.models.entities import Agent
+from app.models.knowledge import KnowledgeBase
+from app.services.knowledge.ingestion import purge_knowledge_base
 
 router = APIRouter(prefix="/agents", tags=["Agents"])
 
@@ -504,7 +506,17 @@ def delete_agent(
     ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_DELETE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
-    """Deletes an agent configuration permanently from the active workspace."""
+    """Deletes an agent permanently from the active workspace, with its knowledge base files.
+
+    Args:
+        agent_id (str): Agent UUID.
+        ctx (AuthContext): Caller context.
+        db (Session): Database session.
+
+    Raises:
+        HTTPException: 404 when the agent is not in the workspace, 403 without the right to
+            delete it.
+    """
     record = (
         db.query(Agent).filter(Agent.id == agent_id, Agent.workspace_id == ctx.workspace_id).first()
     )
@@ -527,5 +539,9 @@ def delete_agent(
         resource_id=record.id,
         metadata={"name": record.name},
     )
+    knowledge_base = db.query(KnowledgeBase).filter(KnowledgeBase.agent_id == record.id).first()
+    if knowledge_base is not None:
+        # [Cleanup] Row cascades miss stored files, spreadsheet tables and cached descriptions
+        purge_knowledge_base(db, knowledge_base)
     db.delete(record)
     db.commit()

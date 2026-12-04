@@ -260,6 +260,11 @@ class Settings(BaseSettings):
         default="French",
         description="Language in which vision models write page descriptions",
     )
+    knowledge_vision_cache_ttl_days: int = Field(
+        default=30,
+        ge=1,
+        description="Days a cached page description is kept without being used",
+    )
     knowledge_vision_concurrency: int = Field(
         default=2, ge=1, description="Maximum simultaneous vision calls per ingestion"
     )

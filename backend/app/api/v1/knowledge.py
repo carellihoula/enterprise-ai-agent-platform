@@ -50,11 +50,16 @@ from app.services.knowledge.ingestion import (
     FILE_TYPE_BY_EXTENSION,
     MIME_BY_FILE_TYPE,
     clear_knowledge_base_index,
+    purge_knowledge_base,
     remove_document_chunks,
     schedule_ingestion,
 )
 from app.services.knowledge.search import search_knowledge
-from app.services.knowledge.vision import check_vision_model, resolve_vision_choice
+from app.services.knowledge.vision import (
+    check_vision_model,
+    drop_unused_vision_cache,
+    resolve_vision_choice,
+)
 from app.services.storage_service import get_storage_backend
 
 logger = logging.getLogger(__name__)
@@ -483,14 +488,7 @@ def delete_knowledge_base(
         Response: Empty 204 response.
     """
     kb = _load_kb(db, ctx, kb_id, write=True)
-    storage = get_storage_backend()
-    for (storage_key,) in (
-        db.query(KnowledgeDocument.storage_key)
-        .filter(KnowledgeDocument.knowledge_base_id == kb.id)
-        .all()
-    ):
-        storage.delete(storage_key)
-    clear_knowledge_base_index(db, kb)
+    purge_knowledge_base(db, kb)
     record_audit_event(
         db,
         "knowledge_base.deleted",
@@ -720,6 +718,8 @@ async def delete_document(
     await remove_document_chunks(kb, document.id)
     get_storage_backend().delete(document.storage_key)
     db.delete(document)
+    db.flush()
+    drop_unused_vision_cache(db, kb.workspace_id, [document.content_sha256])
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

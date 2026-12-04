@@ -1,8 +1,10 @@
 """Descriptions of visual PDF pages by a vision model, with a persistent cache.
 
-Only pages flagged by ``visual_detection`` reach this module. For each page the cache is read
-first (keyed by file hash, page and ``provider/model``), so re-uploading, reindexing or sharing a
-document never pays twice for the same page. On a miss, the page is rendered at about 150 DPI
+Only pages flagged by ``visual_detection`` reach this module. For each page the workspace cache
+is read first (keyed by workspace, file hash, page and ``provider/model``), so re-uploading or
+reindexing a document never pays twice for the same page. Cached descriptions leave with the
+last document of the workspace that uses them, or after ``knowledge_vision_cache_ttl_days``
+without use. On a miss, the page is rendered at about 150 DPI
 and sent with its already extracted text to the chat model chosen for the agent, which is
 asked to describe only what the text does not capture. Calls are throttled for free-tier quotas
 and retried on quota or server errors; a page that still fails is logged and skipped, never
@@ -12,7 +14,9 @@ failing the whole document.
 import asyncio
 import base64
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pymupdf
@@ -24,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.models.entities import Agent, WorkspaceProviderConfig
-from app.models.knowledge import KnowledgeBase, KnowledgeVisionCache
+from app.models.knowledge import KnowledgeBase, KnowledgeDocument, KnowledgeVisionCache
 from app.services.knowledge.credentials import (
     KnowledgeConfigError,
     models_configs_for,
@@ -352,10 +356,11 @@ def build_vision_messages(
     ]
 
 
-def _read_cache(content_sha256: str, page: int, model_key: str) -> str | None:
-    """Reads a cached page description.
+def _read_cache(workspace_id: str, content_sha256: str, page: int, model_key: str) -> str | None:
+    """Reads a cached page description of the workspace and marks it as used.
 
     Args:
+        workspace_id (str): Workspace UUID; other workspaces' descriptions are never read.
         content_sha256 (str): File hash.
         page (int): 1-based page number.
         model_key (str): ``provider/model``.
@@ -365,21 +370,30 @@ def _read_cache(content_sha256: str, page: int, model_key: str) -> str | None:
     """
     with SessionLocal() as db:
         row = (
-            db.query(KnowledgeVisionCache.description)
+            db.query(KnowledgeVisionCache)
             .filter(
+                KnowledgeVisionCache.workspace_id == workspace_id,
                 KnowledgeVisionCache.content_sha256 == content_sha256,
                 KnowledgeVisionCache.page_number == page,
                 KnowledgeVisionCache.vision_model == model_key,
             )
             .first()
         )
-        return row[0] if row else None
+        if row is None:
+            return None
+        # [Expiry] A hit pushes the entry's expiry back, so files in use stay cached
+        row.last_used_at = datetime.now(UTC)
+        db.commit()
+        return row.description
 
 
-def _write_cache(content_sha256: str, page: int, model_key: str, description: str) -> None:
+def _write_cache(
+    workspace_id: str, content_sha256: str, page: int, model_key: str, description: str
+) -> None:
     """Stores a page description, ignoring a concurrent insert of the same key.
 
     Args:
+        workspace_id (str): Workspace UUID that paid for the description.
         content_sha256 (str): File hash.
         page (int): 1-based page number.
         model_key (str): ``provider/model``.
@@ -388,6 +402,7 @@ def _write_cache(content_sha256: str, page: int, model_key: str, description: st
     with SessionLocal() as db:
         db.add(
             KnowledgeVisionCache(
+                workspace_id=workspace_id,
                 content_sha256=content_sha256,
                 page_number=page,
                 vision_model=model_key,
@@ -399,6 +414,62 @@ def _write_cache(content_sha256: str, page: int, model_key: str, description: st
         except IntegrityError:
             # [Race] Another ingestion of the same file stored it first; its value is equivalent
             db.rollback()
+
+
+def drop_unused_vision_cache(db: Session, workspace_id: str, hashes: Iterable[str]) -> int:
+    """Deletes cached descriptions of files that no document of the workspace uses anymore.
+
+    Args:
+        db (Session): Database session (committed by the caller); deleted documents must
+            already be flushed.
+        workspace_id (str): Workspace UUID.
+        hashes (Iterable[str]): Hashes of the files that were just removed.
+
+    Returns:
+        int: Number of deleted cache entries.
+    """
+    candidates = set(hashes)
+    if not candidates:
+        return 0
+    still_used = {
+        row[0]
+        for row in db.query(KnowledgeDocument.content_sha256)
+        .filter(
+            KnowledgeDocument.workspace_id == workspace_id,
+            KnowledgeDocument.content_sha256.in_(candidates),
+        )
+        .all()
+    }
+    unused = candidates - still_used
+    if not unused:
+        return 0
+    return (
+        db.query(KnowledgeVisionCache)
+        .filter(
+            KnowledgeVisionCache.workspace_id == workspace_id,
+            KnowledgeVisionCache.content_sha256.in_(unused),
+        )
+        .delete(synchronize_session=False)
+    )
+
+
+def purge_expired_vision_cache() -> int:
+    """Deletes cached descriptions unused for longer than the configured lifetime.
+
+    Returns:
+        int: Number of deleted cache entries.
+    """
+    cutoff = datetime.now(UTC) - timedelta(days=get_settings().knowledge_vision_cache_ttl_days)
+    with SessionLocal() as db:
+        deleted = (
+            db.query(KnowledgeVisionCache)
+            .filter(KnowledgeVisionCache.last_used_at < cutoff)
+            .delete(synchronize_session=False)
+        )
+        db.commit()
+    if deleted:
+        logger.info("[Knowledge] Purged %s expired vision cache entries", deleted)
+    return deleted
 
 
 def _response_text(content: Any) -> str:
@@ -453,6 +524,7 @@ async def _call_with_retry(model: BaseChatModel, messages: list[Any], page: int)
 
 
 async def describe_pages(
+    workspace_id: str,
     raw_bytes: bytes,
     content_sha256: str,
     pages: list[dict[str, Any]],
@@ -463,6 +535,7 @@ async def describe_pages(
     """Describes visual pages, using the cache first and a bounded number of parallel calls.
 
     Args:
+        workspace_id (str): Workspace UUID scoping the cache.
         raw_bytes (bytes): Raw PDF content.
         content_sha256 (str): File hash used as the cache key.
         pages (list[dict[str, Any]]): Visual page entries (``page``, ``signals``, ``skipped``).
@@ -487,7 +560,9 @@ async def describe_pages(
             PageDescription: Description, cache flag or error.
         """
         page = int(entry["page"])
-        cached = await asyncio.to_thread(_read_cache, content_sha256, page, target.cache_key)
+        cached = await asyncio.to_thread(
+            _read_cache, workspace_id, content_sha256, page, target.cache_key
+        )
         if cached is not None:
             return PageDescription(page=page, text=cached, cached=True)
         async with slots:
@@ -506,7 +581,9 @@ async def describe_pages(
                 return PageDescription(page=page, text=None, error=str(exc)[:300])
         if not text:
             return PageDescription(page=page, text=None, error="Empty description.")
-        await asyncio.to_thread(_write_cache, content_sha256, page, target.cache_key, text)
+        await asyncio.to_thread(
+            _write_cache, workspace_id, content_sha256, page, target.cache_key, text
+        )
         return PageDescription(page=page, text=text)
 
     selected = [entry for entry in pages if not entry.get("skipped")]

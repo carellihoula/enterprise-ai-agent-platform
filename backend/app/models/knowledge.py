@@ -5,8 +5,9 @@ are chunked and embedded into a per-dimension vector table (``knowledge_chunks_7
 ``knowledge_chunks_1024``) so that every table has a fixed vector size and its own HNSW index.
 The chunk tables follow the column layout expected by LangChain's ``PGVectorStore`` while
 remaining owned by Alembic. Chunk bookkeeping for LangChain's indexing API lives in
-``knowledge_index_records`` and page descriptions produced by vision models are cached in
-``knowledge_vision_cache`` so the same page is never described twice.
+``knowledge_index_records`` and page descriptions produced by vision models are cached per
+workspace in ``knowledge_vision_cache`` so re-uploading a file does not pay twice; entries leave
+with the last document that uses them, or after a period without use.
 """
 
 from datetime import datetime
@@ -327,20 +328,26 @@ class KnowledgeIndexRecord(Base):
 
 
 class KnowledgeVisionCache(Base):
-    """Cached description of one visual page, keyed by file hash, page and vision model.
+    """Cached description of one visual page of a workspace's file.
+
+    Entries are scoped to the workspace that paid for them, so descriptions of a document
+    (possibly a sensitive scan) never serve another tenant.
 
     Attributes:
         id (str): Primary key UUID string identifier.
+        workspace_id (str): Owning workspace UUID.
         content_sha256 (str): SHA-256 of the source file.
         page_number (int): 1-based page number.
         vision_model (str): ``provider/model`` key of the model that produced the description.
         description (str): Description or transcription returned by the model.
         created_at (datetime): Creation timestamp.
+        last_used_at (datetime): Last write or cache hit; old entries expire from it.
     """
 
     __tablename__ = "knowledge_vision_cache"
     __table_args__ = (
         UniqueConstraint(
+            "workspace_id",
             "content_sha256",
             "page_number",
             "vision_model",
@@ -349,11 +356,22 @@ class KnowledgeVisionCache(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey(
+            "workspaces.id", ondelete="CASCADE", name="knowledge_vision_cache_workspace_id_fkey"
+        ),
+        nullable=False,
+        index=True,
+    )
     content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     page_number: Mapped[int] = mapped_column(Integer, nullable=False)
     vision_model: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
+    last_used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=current_utc_time, index=True
+    )
 
 
 class KnowledgeTable(Base):

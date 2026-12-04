@@ -54,7 +54,12 @@ from app.services.knowledge.table_store import (
     workspace_schema,
 )
 from app.services.knowledge.vector_store import get_vector_store
-from app.services.knowledge.vision import describe_pages, resolve_vision_target
+from app.services.knowledge.vision import (
+    describe_pages,
+    drop_unused_vision_cache,
+    purge_expired_vision_cache,
+    resolve_vision_target,
+)
 from app.services.knowledge.visual_detection import DetectionOptions
 from app.services.observability.context import TelemetryContext, set_telemetry_context
 from app.services.storage_service import get_storage_backend
@@ -337,6 +342,7 @@ async def _add_visual_descriptions(
     )
     try:
         descriptions = await describe_pages(
+            document.workspace_id,
             raw_bytes,
             document.content_sha256,
             parsed.visual_pages,
@@ -480,6 +486,20 @@ def schedule_ingestion(document_id: str) -> None:
     task.add_done_callback(_running_tasks.discard)
 
 
+_CACHE_PURGE_INTERVAL_SECONDS = 24 * 3600
+
+
+async def purge_vision_cache_periodically() -> None:
+    """Deletes expired vision cache entries now, then once a day while the server runs."""
+    while True:
+        try:
+            await asyncio.to_thread(purge_expired_vision_cache)
+        except Exception:
+            # [Resilience] A failed purge is retried on the next cycle; it must not stop the loop
+            logger.exception("[Knowledge] Vision cache purge failed")
+        await asyncio.sleep(_CACHE_PURGE_INTERVAL_SECONDS)
+
+
 async def resume_pending_ingestions() -> int:
     """Re-queues documents interrupted by a restart.
 
@@ -609,3 +629,29 @@ def clear_knowledge_base_index(db: Session, kb: KnowledgeBase) -> None:
     PostgresRecordManager(knowledge_namespace(kb.id)).delete_keys(
         PostgresRecordManager(knowledge_namespace(kb.id)).list_keys()
     )
+
+
+def purge_knowledge_base(db: Session, kb: KnowledgeBase) -> None:
+    """Deletes everything a knowledge base owns, before the base or its agent is deleted.
+
+    Database cascades only reach rows: stored files, spreadsheet SQL tables, index records and
+    the workspace's cached page descriptions are removed here.
+
+    Args:
+        db (Session): Database session (committed by the caller).
+        kb (KnowledgeBase): Knowledge base to empty.
+    """
+    documents = (
+        db.query(KnowledgeDocument).filter(KnowledgeDocument.knowledge_base_id == kb.id).all()
+    )
+    storage = get_storage_backend()
+    for document in documents:
+        if document.storage_key:
+            storage.delete(document.storage_key)
+    clear_knowledge_base_index(db, kb)
+    hashes = {document.content_sha256 for document in documents}
+    for document in documents:
+        db.delete(document)
+    db.flush()
+    # [Privacy] Descriptions of a scanned page must not outlive the last copy of the file
+    drop_unused_vision_cache(db, kb.workspace_id, hashes)
