@@ -4,6 +4,21 @@
 
 export type ReasoningEffort = "low" | "medium" | "high";
 export type AgentVisibility = "private" | "groups" | "shared" | "workspace_public";
+/** Chat agents talk to users; sub-agents only run tasks delegated by chat agents. */
+export type AgentKind = "agent" | "subagent";
+
+/** Run limits and expected output of a sub-agent. */
+export interface SubagentSettings {
+  max_steps: number;
+  timeout_seconds: number;
+  output_format: string;
+}
+
+export const DEFAULT_SUBAGENT_SETTINGS: SubagentSettings = {
+  max_steps: 8,
+  timeout_seconds: 180,
+  output_format: "",
+};
 
 export interface ModelSpec {
   provider_id: string;
@@ -60,12 +75,18 @@ export interface Agent {
   shared_user_ids?: string[];
   /** Workspace skills the agent may load on demand. */
   skill_ids?: string[];
+  kind?: AgentKind;
+  /** Sub-agents a chat agent may delegate tasks to. */
+  subagent_ids?: string[];
+  /** Run limits, set for sub-agents only. */
+  subagent_settings?: SubagentSettings | null;
   has_api_key?: boolean;
   created_at: string;
   updated_at: string;
 }
 
 export interface AgentCreatePayload {
+  kind?: AgentKind;
   name: string;
   description?: string | null;
   avatar?: string | null;
@@ -80,6 +101,8 @@ export interface AgentCreatePayload {
   shared_group_ids?: string[];
   shared_user_ids?: string[];
   skill_ids?: string[];
+  subagent_ids?: string[];
+  subagent_settings?: SubagentSettings | null;
 }
 
 export interface AgentUpdatePayload {
@@ -97,6 +120,8 @@ export interface AgentUpdatePayload {
   shared_group_ids?: string[];
   shared_user_ids?: string[];
   skill_ids?: string[];
+  subagent_ids?: string[];
+  subagent_settings?: SubagentSettings | null;
 }
 
 // [Compatibility Aliases]

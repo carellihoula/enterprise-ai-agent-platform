@@ -12,11 +12,13 @@ import {
   BarChart3,
   Settings,
   Sparkles,
+  GitFork,
 } from "lucide-react";
 
 export type NavTabId =
   | "home"
   | "agents"
+  | "subagents"
   | "workflows"
   | "skills"
   | "tools"
@@ -55,6 +57,7 @@ export interface SidebarProps {
 export const WORKSPACE_ITEMS: NavItem[] = [
   { id: "home", label: "Home", icon: Home },
   { id: "agents", label: "Agents", icon: Bot },
+  { id: "subagents", label: "Sub-agents", icon: GitFork },
   { id: "workflows", label: "Workflows", icon: Workflow },
   { id: "skills", label: "Skills", icon: Sparkles },
   { id: "tools", label: "Tools", icon: Wrench },

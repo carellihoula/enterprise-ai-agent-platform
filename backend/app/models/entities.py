@@ -62,6 +62,10 @@ class Agent(Base):
         tools (list[dict[str, Any]]): JSON array of tool specifications and MCP servers.
         knowledge (list[dict[str, Any]]): JSON array of connected knowledge bases queried by RAG agents.
         policies (dict[str, Any] | list[dict[str, Any]]): JSON governance and guardrail policies.
+        kind (str): ``agent`` for chat agents, ``subagent`` for agents only called by other
+            agents through delegation.
+        subagent_settings (dict[str, Any]): Sub-agent run limits and output format
+            (``max_steps``, ``timeout_seconds``, ``output_format``); empty for chat agents.
         created_at (datetime): Creation timestamp with timezone.
         updated_at (datetime): Last modification timestamp with timezone.
     """
@@ -111,6 +115,12 @@ class Agent(Base):
     knowledge: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     policies: Mapped[dict[str, Any] | list[dict[str, Any]]] = mapped_column(
         JSON, nullable=False, default=dict
+    )
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="agent", server_default="agent", index=True
+    )
+    subagent_settings: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict, server_default="{}"
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
     updated_at: Mapped[datetime] = mapped_column(

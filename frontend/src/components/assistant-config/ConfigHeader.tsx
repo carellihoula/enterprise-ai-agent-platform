@@ -6,6 +6,9 @@ interface ConfigHeaderProps {
   isEditing?: boolean;
   assistantName?: string;
   onNavigateToPlayground: () => void;
+  /** Entity edited: "Agent" or "Sub-agent". */
+  entityLabel?: string;
+  backLabel?: string;
 }
 
 /**
@@ -15,12 +18,14 @@ export const ConfigHeader: React.FC<ConfigHeaderProps> = ({
   isEditing = false,
   assistantName,
   onNavigateToPlayground,
+  entityLabel = "Agent",
+  backLabel = "Back to Agents",
 }) => {
   return (
     <div className="flex items-start sm:items-center justify-between gap-4 flex-col sm:flex-row pb-5 border-b border-zinc-200">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-          {isEditing ? `Edit Agent: ${assistantName || ""}` : "Create New Agent"}
+          {isEditing ? `Edit ${entityLabel}: ${assistantName || ""}` : `Create New ${entityLabel}`}
         </h1>
       </div>
 
@@ -31,7 +36,7 @@ export const ConfigHeader: React.FC<ConfigHeaderProps> = ({
         className="text-xs rounded-md border-zinc-200 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 gap-1.5 shadow-none shrink-0"
       >
         <ArrowLeft className="w-3.5 h-3.5 text-zinc-400" />
-        <span>Back to Agents</span>
+        <span>{backLabel}</span>
       </Button>
     </div>
   );

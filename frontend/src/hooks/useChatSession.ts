@@ -14,6 +14,7 @@ import {
   deleteChatAttachment,
 } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
+import { applyToolEvent } from "@/lib/traceSteps";
 
 interface UseChatSessionOptions {
   modelConfig: ModelConfigState;
@@ -293,75 +294,20 @@ export function useChatSession({
           });
           return;
         }
-        if (evt.type === "tool_end") {
+        // [HITL] A finished call (nested ones included) resolves any pending approval
+        if (evt.type === "tool_end" || evt.event?.type === "tool_end") {
           setPendingApproval(null);
         }
         setMessages((prev) => {
-          const updated = [...prev];
-          const lastIndex = updated.length - 1;
-          if (lastIndex < 0 || updated[lastIndex].role !== "assistant") {
+          const lastIndex = prev.length - 1;
+          if (lastIndex < 0 || prev[lastIndex].role !== "assistant") {
             return prev;
           }
-          const existing = updated[lastIndex].toolCalls ?? [];
-          let nextCalls = [...existing];
-          if (evt.type === "think_delta" && evt.delta) {
-            const lastStep = nextCalls[nextCalls.length - 1];
-            if (lastStep && lastStep.type === "think") {
-              nextCalls[nextCalls.length - 1] = {
-                ...lastStep,
-                text: (lastStep.text ?? "") + evt.delta,
-              };
-            } else {
-              nextCalls.push({
-                id: `think-${nextCalls.length}`,
-                type: "think",
-                name: "Reasoning",
-                status: "running",
-                text: evt.delta,
-              });
-            }
-          } else if (evt.type === "think" && evt.text) {
-            nextCalls.push({
-              id: `think-${nextCalls.length}`,
-              type: "think",
-              name: "Reasoning",
-              status: "done",
-              text: evt.text,
-            });
-          } else if (evt.type === "tool_start" && evt.tool_name) {
-            nextCalls = nextCalls.map((c) =>
-              c.type === "think" && c.status === "running"
-                ? { ...c, status: "done" as const }
-                : c,
-            );
-            nextCalls.push({
-              id: `tool-${nextCalls.length}`,
-              type: "tool",
-              name: evt.tool_name,
-              status: "running",
-              arguments: evt.arguments,
-            });
-          } else if (evt.type === "tool_end" && evt.tool_name) {
-            const idx = nextCalls.findLastIndex(
-              (c) => c.name === evt.tool_name && c.status === "running",
-            );
-            const prevArgs = idx >= 0 ? nextCalls[idx].arguments : undefined;
-            const resolved = {
-              id: idx >= 0 ? nextCalls[idx].id : `tool-${nextCalls.length}`,
-              type: "tool" as const,
-              name: evt.tool_name,
-              status: evt.ok === false ? ("error" as const) : ("done" as const),
-              latencyMs: evt.latency_ms,
-              arguments: prevArgs,
-              output: evt.output,
-            };
-            if (idx >= 0) {
-              nextCalls[idx] = resolved;
-            } else {
-              nextCalls = [...nextCalls, resolved];
-            }
-          }
-          updated[lastIndex] = { ...updated[lastIndex], toolCalls: nextCalls };
+          const updated = [...prev];
+          updated[lastIndex] = {
+            ...updated[lastIndex],
+            toolCalls: applyToolEvent(updated[lastIndex].toolCalls ?? [], evt),
+          };
           return updated;
         });
       },

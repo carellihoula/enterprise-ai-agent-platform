@@ -42,7 +42,8 @@ from app.engine.short_term_memory import (
     maybe_update_rolling_summary,
     resolve_history_token_budget,
 )
-from app.models.entities import Agent, ChatAttachment, WorkspaceProviderConfig
+from app.engine.subagent_runner import build_delegate_tool
+from app.models.entities import Agent, ChatAttachment
 from app.providers.llm.base import (
     ChatMessage,
     MessageRole,
@@ -51,6 +52,7 @@ from app.providers.llm.base import (
     ModelResponse,
 )
 from app.providers.llm.langchain_provider import LangChainModelProvider, ProviderAdapterRegistry
+from app.services.agent_models import find_provider_config as _find_provider_config
 from app.services.attachment_service import (
     MAX_ATTACHMENTS_PER_MESSAGE,
     format_attached_file_prompt,
@@ -70,6 +72,7 @@ from app.services.observability import (
 )
 from app.services.session_service import SessionService
 from app.services.skills import build_skill_tools, load_agent_skills, with_skills_catalog
+from app.services.subagents import load_agent_subagents, with_subagents_catalog
 
 logger = logging.getLogger(__name__)
 _BACKGROUND_MEMORY_TASKS: set[asyncio.Task[Any]] = set()
@@ -618,49 +621,6 @@ async def _persist_chat_turn(
     task.add_done_callback(_BACKGROUND_MEMORY_TASKS.discard)
 
 
-def _find_provider_config(
-    db: Session,
-    workspace_id: str,
-    provider_name: str,
-    agent: Agent | None,
-) -> WorkspaceProviderConfig | None:
-    """Finds the workspace provider configuration a turn runs on.
-
-    Single source of truth shared by credential resolution and usage attribution, so the
-    configuration billed is always the one whose credentials were used.
-
-    Args:
-        db (Session): Database session.
-        workspace_id (str): Active workspace UUID.
-        provider_name (str): Requested provider adapter identifier.
-        agent (Agent | None): Executing agent, whose bound configuration wins when set.
-
-    Returns:
-        WorkspaceProviderConfig | None: Matching configuration, or None when the provider is
-        used with environment credentials only.
-    """
-    # [Workspace Models Fallback] Prefer the exact provider_config_id when bound (multi-custom), else match provider_id
-    if agent and agent.provider_config_id:
-        bound = (
-            db.query(WorkspaceProviderConfig)
-            .filter(
-                WorkspaceProviderConfig.id == agent.provider_config_id,
-                WorkspaceProviderConfig.workspace_id == workspace_id,
-            )
-            .first()
-        )
-        if bound:
-            return bound
-    return (
-        db.query(WorkspaceProviderConfig)
-        .filter(
-            WorkspaceProviderConfig.workspace_id == workspace_id,
-            WorkspaceProviderConfig.provider_id == provider_name.lower().strip(),
-        )
-        .first()
-    )
-
-
 def _resolve_provider_credentials(
     request: ChatRequest,
     db: Session,
@@ -754,12 +714,21 @@ def _resolve_target_agent(
 def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any]) -> None:
     """Appends or updates a trace step dictionary from an agent loop lifecycle event.
 
+    Sub-agent events are recorded as ``children`` of the delegation step they belong to.
+
     Args:
         recorded_steps (list[dict[str, Any]]): Mutable list of trace steps to persist.
         evt (dict[str, Any]): Event payload emitted by run_agent_tool_loop.
     """
     evt_type = evt.get("type")
-    if evt_type == "think_delta" and evt.get("delta"):
+    if evt_type == "subagent_event" and isinstance(evt.get("event"), dict):
+        parent = next(
+            (step for step in reversed(recorded_steps) if step.get("callId") == evt.get("call_id")),
+            None,
+        )
+        if parent is not None:
+            _record_trace_event(parent.setdefault("children", []), evt["event"])
+    elif evt_type == "think_delta" and evt.get("delta"):
         delta = str(evt["delta"])
         if recorded_steps and recorded_steps[-1].get("type") == "think":
             recorded_steps[-1]["text"] = str(recorded_steps[-1].get("text") or "") + delta
@@ -791,6 +760,7 @@ def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any
                 "name": str(evt["tool_name"]),
                 "status": "running",
                 "arguments": evt.get("arguments") or {},
+                "callId": evt.get("call_id"),
             }
         )
     elif evt_type == "tool_end" and evt.get("tool_name"):
@@ -802,8 +772,11 @@ def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any
             evt.get("latency_ms"),
             ok=evt.get("ok") is not False,
         )
+        call_id = evt.get("call_id")
         for step in reversed(recorded_steps):
-            if step.get("name") == tool_name and step.get("status") == "running":
+            # [Parallel Calls] Match by call id first: two delegations share the same tool name
+            same_call = step.get("callId") == call_id if call_id else step.get("name") == tool_name
+            if same_call and step.get("status") == "running":
                 step["status"] = "error" if evt.get("ok") is False else "done"
                 step["latencyMs"] = evt.get("latency_ms")
                 step["output"] = evt.get("output")
@@ -816,6 +789,7 @@ def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any
                 "status": "error" if evt.get("ok") is False else "done",
                 "latencyMs": evt.get("latency_ms"),
                 "output": evt.get("output"),
+                "callId": call_id,
             }
         )
 
@@ -901,6 +875,9 @@ async def generate_chat(
     # [Skills] Only names and descriptions enter the prompt; full instructions load on demand
     agent_skills = load_agent_skills(db, target_agent)
     resolved_system_prompt = with_skills_catalog(resolved_system_prompt, agent_skills)
+    # [Sub-agents] Only names and descriptions enter the prompt; tasks run on delegation
+    agent_subagents = load_agent_subagents(db, target_agent)
+    resolved_system_prompt = with_subagents_catalog(resolved_system_prompt, agent_subagents)
     resolved_enable_reasoning = (
         payload.enable_reasoning
         if payload.enable_reasoning is not None
@@ -930,6 +907,9 @@ async def generate_chat(
     # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
     agent_tools.extend(build_knowledge_tools(db, target_agent))
     agent_tools.extend(build_skill_tools(agent_skills))
+    delegate_tool = build_delegate_tool(agent_subagents, ctx.workspace_id)
+    if delegate_tool is not None:
+        agent_tools.append(delegate_tool)
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,
@@ -1061,6 +1041,9 @@ async def stream_chat(
     # [Skills] Only names and descriptions enter the prompt; full instructions load on demand
     agent_skills = load_agent_skills(db, target_agent)
     resolved_system_prompt = with_skills_catalog(resolved_system_prompt, agent_skills)
+    # [Sub-agents] Only names and descriptions enter the prompt; tasks run on delegation
+    agent_subagents = load_agent_subagents(db, target_agent)
+    resolved_system_prompt = with_subagents_catalog(resolved_system_prompt, agent_subagents)
     resolved_enable_reasoning = (
         payload.enable_reasoning
         if payload.enable_reasoning is not None
@@ -1090,6 +1073,9 @@ async def stream_chat(
     # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
     agent_tools.extend(build_knowledge_tools(db, target_agent))
     agent_tools.extend(build_skill_tools(agent_skills))
+    delegate_tool = build_delegate_tool(agent_subagents, ctx.workspace_id)
+    if delegate_tool is not None:
+        agent_tools.append(delegate_tool)
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,
@@ -1141,8 +1127,13 @@ async def stream_chat(
                     allow_hitl=True,
                 ):
                     evt_type = evt.get("type")
-                    if evt_type in ("tool_start", "tool_end", "approval_required"):
-                        if evt_type in ("tool_start", "tool_end"):
+                    if evt_type in (
+                        "tool_start",
+                        "tool_end",
+                        "approval_required",
+                        "subagent_event",
+                    ):
+                        if evt_type != "approval_required":
                             _record_trace_event(recorded_steps, evt)
                         yield f"data: {json.dumps({'tool_event': evt})}\n\n"
                     elif evt_type in ("think", "think_delta"):

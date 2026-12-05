@@ -24,7 +24,7 @@ import { AssistantCardProps } from "./types";
 /**
  * Maps avatar string identifiers to Lucide React SVG components.
  */
-function getAssistantIcon(avatar?: string | null) {
+export function getAssistantIcon(avatar?: string | null) {
   switch (avatar?.toLowerCase()) {
     case "code":
     case "code2":

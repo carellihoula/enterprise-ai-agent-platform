@@ -40,6 +40,7 @@ export const queryKeys = {
     [...ws(workspaceId), "knowledge", "bases", agentId] as const,
   knowledge: (workspaceId: string | null) => [...ws(workspaceId), "knowledge"] as const,
   skills: (workspaceId: string | null) => [...ws(workspaceId), "skills"] as const,
+  subagents: (workspaceId: string | null) => [...ws(workspaceId), "subagents"] as const,
   visionCheck: (workspaceId: string | null, agentId: string, choice: string) =>
     [...ws(workspaceId), "knowledge", "visionCheck", agentId, choice] as const,
   knowledgeDocuments: (workspaceId: string | null, kbId: string) =>

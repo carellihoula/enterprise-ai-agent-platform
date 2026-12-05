@@ -11,6 +11,27 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 AgentVisibility = Literal["private", "groups", "shared", "workspace_public"]
+AgentKind = Literal["agent", "subagent"]
+
+
+class SubagentSettings(BaseModel):
+    """Run limits and expected output of a sub-agent.
+
+    Attributes:
+        max_steps (int): Maximum tool-calling rounds per delegated task.
+        timeout_seconds (int): Wall-clock limit of one delegated task.
+        output_format (str): How the sub-agent must shape its final result.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    max_steps: int = Field(default=8, ge=1, le=25, description="Maximum tool-calling rounds")
+    timeout_seconds: int = Field(
+        default=180, ge=10, le=600, description="Wall-clock limit of one delegated task"
+    )
+    output_format: str = Field(
+        default="", max_length=2000, description="How the final result must be shaped"
+    )
 
 
 class ModelSpec(BaseModel):
@@ -117,6 +138,9 @@ class AgentCreate(BaseModel):
         avatar (str | None): UI avatar identifier.
         is_default (bool): Whether this agent serves as the default for new sessions.
         skill_ids (list[str]): Workspace skills the agent may load on demand.
+        kind (AgentKind): ``agent`` for chat agents, ``subagent`` for delegated workers.
+        subagent_ids (list[str]): Sub-agents a chat agent may delegate tasks to.
+        subagent_settings (SubagentSettings | None): Run limits of a sub-agent.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -164,6 +188,14 @@ class AgentCreate(BaseModel):
         default_factory=list,
         description="Workspace skill UUIDs the agent may load on demand",
     )
+    kind: AgentKind = Field(default="agent", description="Chat agent or delegated sub-agent")
+    subagent_ids: list[str] = Field(
+        default_factory=list,
+        description="Sub-agent UUIDs a chat agent may delegate tasks to",
+    )
+    subagent_settings: SubagentSettings | None = Field(
+        default=None, description="Run limits and output format of a sub-agent"
+    )
 
 
 class AgentUpdate(BaseModel):
@@ -180,6 +212,8 @@ class AgentUpdate(BaseModel):
         avatar (str | None): Updated avatar key.
         is_default (bool | None): Updated default status flag.
         skill_ids (list[str] | None): Updated skills; omitted keeps the current ones.
+        subagent_ids (list[str] | None): Updated sub-agents; omitted keeps the current ones.
+        subagent_settings (SubagentSettings | None): Updated sub-agent run limits.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -198,6 +232,8 @@ class AgentUpdate(BaseModel):
     shared_group_ids: list[str] | None = None
     shared_user_ids: list[str] | None = None
     skill_ids: list[str] | None = None
+    subagent_ids: list[str] | None = None
+    subagent_settings: SubagentSettings | None = None
 
 
 class AgentResponse(BaseModel):
@@ -215,6 +251,9 @@ class AgentResponse(BaseModel):
         avatar (str | None): UI avatar icon.
         is_default (bool): Default agent indicator.
         skill_ids (list[str]): Skills the agent may load.
+        kind (AgentKind): Chat agent or delegated sub-agent.
+        subagent_ids (list[str]): Sub-agents the agent may delegate to.
+        subagent_settings (SubagentSettings | None): Run limits, for sub-agents only.
         has_api_key (bool): Boolean indicator denoting if an encrypted API key is stored.
         created_at (datetime): Entity creation timestamp.
         updated_at (datetime): Entity last modification timestamp.
@@ -240,6 +279,9 @@ class AgentResponse(BaseModel):
     shared_group_ids: list[str] = Field(default_factory=list)
     shared_user_ids: list[str] = Field(default_factory=list)
     skill_ids: list[str] = Field(default_factory=list)
+    kind: AgentKind = "agent"
+    subagent_ids: list[str] = Field(default_factory=list)
+    subagent_settings: SubagentSettings | None = None
     has_api_key: bool
     created_at: datetime
     updated_at: datetime

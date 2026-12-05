@@ -5,27 +5,13 @@ import { Check, ChevronRight, Loader2, Sparkles, Wrench, X } from "lucide-react"
 import { ToolExecutionBadge } from "@/types/chat";
 import { cn } from "@/lib/utils";
 import { JsonCodeBlock } from "./JsonCodeBlock";
+import { SubagentTraceStep } from "./SubagentTraceStep";
+import { formatDuration, splitToolName } from "./traceFormat";
+import { DELEGATE_TOOL } from "@/lib/traceSteps";
 
 interface AgentTraceProps {
   steps?: ToolExecutionBadge[];
   isStreaming?: boolean;
-}
-
-function formatDuration(ms?: number): string {
-  if (ms === undefined || ms === null) return "";
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  return `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
-}
-
-function splitToolName(fullName: string): { server: string; fn: string } {
-  const sepIdx = fullName.indexOf("__");
-  if (sepIdx > 0) {
-    return {
-      server: fullName.slice(0, sepIdx),
-      fn: fullName.slice(sepIdx + 2),
-    };
-  }
-  return { server: "builtin", fn: fullName };
 }
 
 function formatInlineArgs(args?: Record<string, unknown>): string {
@@ -131,6 +117,18 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps, isStreaming = fal
                     )}
                   </div>
                 </div>
+              );
+            }
+
+            if (step.name === DELEGATE_TOOL) {
+              return (
+                <SubagentTraceStep
+                  key={key}
+                  step={step}
+                  isLast={isLast}
+                  isOpen={isOpen}
+                  onToggle={() => toggleItem(key)}
+                />
               );
             }
 

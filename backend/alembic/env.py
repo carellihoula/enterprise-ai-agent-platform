@@ -15,6 +15,7 @@ import app.models.entities  # noqa: F401 - import models to register with metada
 import app.models.knowledge  # noqa: F401 - register knowledge base and vector chunk models
 import app.models.observability  # noqa: F401 - register usage and trace span models
 import app.models.skills  # noqa: F401 - register agent skill models
+import app.models.subagents  # noqa: F401 - register agent sub-agent links
 from app.core.config import get_settings
 from app.core.database import Base
 

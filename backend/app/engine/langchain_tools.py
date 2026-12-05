@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from typing import Any, Literal, cast
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -33,6 +33,10 @@ from app.services.mcp_catalog import runtime_stdio_payload
 from app.services.mcp_secrets import decrypt_secret_map
 
 logger = logging.getLogger(__name__)
+
+# [Streaming Tools] A tool whose metadata holds an event stream factory (sub-agent delegation)
+# streams nested events to the user and runs in parallel with the other such calls of a round
+EVENT_STREAM_KEY = "event_stream"
 
 _JSON_TYPE_MAP: dict[str, Any] = {
     "string": str,
@@ -448,6 +452,165 @@ async def _execute_single_tool(
         return _build_tool_error_payload(tool, str(exc)), False, elapsed_ms
 
 
+def _event_stream_of(
+    tool: StructuredTool | None,
+) -> Callable[[dict[str, Any]], AsyncGenerator[dict[str, Any], None]] | None:
+    """Returns the event stream factory of a streaming tool.
+
+    Args:
+        tool (StructuredTool | None): Tool to inspect.
+
+    Returns:
+        Callable | None: Factory taking the call arguments, or None for a regular tool.
+    """
+    factory = (getattr(tool, "metadata", None) or {}).get(EVENT_STREAM_KEY)
+    return factory if callable(factory) else None
+
+
+async def _drive_streaming_call(
+    factory: Callable[[dict[str, Any]], AsyncGenerator[dict[str, Any], None]],
+    call_id: str,
+    args: dict[str, Any],
+    queue: asyncio.Queue[tuple[str, str, Any]],
+) -> None:
+    """Runs one streaming tool call, pushing its events and final result to a shared queue.
+
+    Args:
+        factory (Callable): Event stream factory of the tool.
+        call_id (str): Tool call identifier.
+        args (dict[str, Any]): Validated call arguments.
+        queue (asyncio.Queue): Queue drained by the tool loop.
+    """
+    start = time.perf_counter()
+    output, ok = "The task returned no result.", False
+    try:
+        async for evt in factory(args):
+            if evt.get("type") == "result":
+                output, ok = str(evt.get("output", "")), bool(evt.get("ok", True))
+            else:
+                queue.put_nowait(("event", call_id, evt))
+    except Exception as exc:
+        logger.warning(f"[Tool Loop] Streaming call '{call_id}' failed: {exc}")
+        output = json.dumps({"error": f"The task failed: {exc}"})
+    queue.put_nowait(("done", call_id, (output, ok, int((time.perf_counter() - start) * 1000))))
+
+
+def _streaming_call_error(
+    tool: StructuredTool,
+    tc_name: str,
+    args: dict[str, Any],
+    policy: AgentPolicyConfig | None,
+) -> str | None:
+    """Checks a streaming call before it starts: arguments and governance policy.
+
+    Args:
+        tool (StructuredTool): Streaming tool.
+        tc_name (str): Tool name requested by the model.
+        args (dict[str, Any]): Call arguments.
+        policy (AgentPolicyConfig | None): Agent policy.
+
+    Returns:
+        str | None: JSON error payload, or None when the call may start.
+    """
+    schema = getattr(tool, "args_schema", None)
+    if isinstance(schema, type) and issubclass(schema, BaseModel):
+        try:
+            schema.model_validate(args)
+        except ValidationError as exc:
+            return _build_tool_error_payload(tool, f"Invalid arguments: {exc}")
+    decision = evaluate_tool_call(tc_name, args, policy)
+    if decision.decision == "allow":
+        return None
+    # [Governance] Approval pauses are not supported inside a parallel delegation round
+    return json.dumps(
+        {
+            "error": f"Blocked by governance policy: {decision.reason}",
+            "instruction": "Do not retry this blocked action; inform the user or choose a safe alternative.",
+        }
+    )
+
+
+async def _run_streaming_calls(
+    tool_calls: list[tuple[str, dict[str, Any]]],
+    tool_map: dict[str, StructuredTool],
+    policy: AgentPolicyConfig | None,
+    blocked_sigs: set[str],
+    results: dict[str, tuple[str, bool, int]],
+) -> AsyncGenerator[dict[str, Any], None]:
+    """Runs the streaming calls of a round in parallel and streams their nested events.
+
+    Args:
+        tool_calls (list[tuple[str, dict[str, Any]]]): ``(call_id, tool_call)`` pairs of the
+            round, in order.
+        tool_map (dict[str, StructuredTool]): Available tools.
+        policy (AgentPolicyConfig | None): Agent policy.
+        blocked_sigs (set[str]): Signatures already called (duplicates) or of disabled tools;
+            those calls are left to the regular loop. Updated with the calls started here.
+        results (dict[str, tuple[str, bool, int]]): Filled with ``(output, ok, latency_ms)``
+            by call id.
+
+    Yields:
+        dict[str, Any]: ``tool_start``/``tool_end`` of each streaming call, its nested events
+        as ``subagent_event``, and approval requests raised inside it.
+    """
+    queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
+    tasks: list[asyncio.Task[None]] = []
+    names: dict[str, str] = {}
+    for call_id, tc in tool_calls:
+        tc_name = str(tc.get("name", ""))
+        tool = tool_map.get(tc_name)
+        factory = _event_stream_of(tool)
+        raw_args = tc.get("args")
+        args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
+        sig = f"{tc_name}:{json.dumps(args, sort_keys=True, default=str)}"
+        if tool is None or factory is None or sig in blocked_sigs:
+            continue
+        names[call_id] = tc_name
+        yield {"type": "tool_start", "tool_name": tc_name, "arguments": args, "call_id": call_id}
+        error = _streaming_call_error(tool, tc_name, args, policy)
+        if error is not None:
+            results[call_id] = (error, False, 0)
+            yield {
+                "type": "tool_end",
+                "tool_name": tc_name,
+                "ok": False,
+                "latency_ms": 0,
+                "output": error[:4000],
+                "call_id": call_id,
+            }
+            continue
+        blocked_sigs.add(sig)
+        tasks.append(asyncio.create_task(_drive_streaming_call(factory, call_id, args, queue)))
+
+    pending = len(tasks)
+    try:
+        while pending:
+            kind, call_id, payload = await queue.get()
+            if kind == "event":
+                if payload.get("type") == "approval_required":
+                    # [HITL] Surfaced at top level so the user can approve the nested action
+                    yield {**payload, "parent_call_id": call_id}
+                else:
+                    yield {"type": "subagent_event", "call_id": call_id, "event": payload}
+                continue
+            pending -= 1
+            output, ok, latency_ms = payload
+            results[call_id] = (output, ok, latency_ms)
+            yield {
+                "type": "tool_end",
+                "tool_name": names[call_id],
+                "ok": ok,
+                "latency_ms": latency_ms,
+                "output": output[:4000],
+                "call_id": call_id,
+            }
+    finally:
+        # [Disconnect Safety] A closed stream must not leave sub-agents running
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+
+
 _THINK_TAG_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
 
 
@@ -703,19 +866,40 @@ async def run_agent_tool_loop(
 
         working_messages.append(ai_message)
         steering_notes: list[str] = []
-        for tc in tool_calls:
+        # [Call Ids] Fallback ids keep parallel calls without provider ids apart
+        round_calls = [
+            (str(tc.get("id") or f"{tc.get('name', '')}-{index}"), tc)
+            for index, tc in enumerate(tool_calls)
+        ]
+        streamed_results: dict[str, tuple[str, bool, int]] = {}
+        blocked_sigs = set(seen_calls) | {
+            f"{name}:{json.dumps(tc.get('args') or {}, sort_keys=True, default=str)}"
+            for _, tc in round_calls
+            if (name := str(tc.get("name", ""))) in disabled_tools
+        }
+        async for stream_evt in _run_streaming_calls(
+            round_calls, tool_map, policy, blocked_sigs, streamed_results
+        ):
+            yield stream_evt
+        for tc_id, tc in round_calls:
             tc_name = str(tc.get("name", ""))
             tc_args = tc.get("args") or {}
-            tc_id = str(tc.get("id") or tc_name)
             call_sig = f"{tc_name}:{json.dumps(tc_args, sort_keys=True, default=str)}"
 
-            yield {
-                "type": "tool_start",
-                "tool_name": tc_name,
-                "arguments": tc_args,
-            }
+            # [Streaming Tools] Delegations already ran (and streamed) in parallel above
+            streamed = streamed_results.get(tc_id)
+            if streamed is None:
+                yield {
+                    "type": "tool_start",
+                    "tool_name": tc_name,
+                    "arguments": tc_args,
+                    "call_id": tc_id,
+                }
 
-            if tc_name in disabled_tools:
+            if streamed is not None:
+                seen_calls.add(call_sig)
+                result_str, ok, latency_ms = streamed
+            elif tc_name in disabled_tools:
                 remaining_names = [t.name for t in tools if t.name not in disabled_tools]
                 result_str = json.dumps(
                     {
@@ -787,13 +971,15 @@ async def run_agent_tool_loop(
                     seen_calls.add(call_sig)
                     result_str, ok, latency_ms = await _execute_single_tool(tool_map, tc)
 
-            yield {
-                "type": "tool_end",
-                "tool_name": tc_name,
-                "ok": ok,
-                "latency_ms": latency_ms,
-                "output": result_str[:4000],
-            }
+            if streamed is None:
+                yield {
+                    "type": "tool_end",
+                    "tool_name": tc_name,
+                    "ok": ok,
+                    "latency_ms": latency_ms,
+                    "output": result_str[:4000],
+                    "call_id": tc_id,
+                }
             compressed_out = _truncate_tool_output(result_str)
             injection_flags = scan_prompt_injection(compressed_out)
             if injection_flags:

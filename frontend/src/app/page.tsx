@@ -24,6 +24,7 @@ import { BuiltinToolsView } from "@/components/tools";
 import { PublicEntry } from "@/components/landing";
 import { WorkspaceSettingsView } from "@/components/workspace";
 import { SkillsView } from "@/components/skills";
+import { SubagentsView } from "@/components/subagents";
 import { ProfileView } from "@/components/profile";
 import { ObservabilityAccessGuard, TracesView, UsageView } from "@/components/observability";
 import { useAuth } from "@/contexts/AuthContext";
@@ -297,6 +298,7 @@ function AuthenticatedAppShell({
                 setActiveTab("models");
               }}
               onOpenSkills={() => setActiveTab("skills")}
+              onOpenSubagents={() => setActiveTab("subagents")}
             />
           ) : (
             <AgentsListView
@@ -311,6 +313,17 @@ function AuthenticatedAppShell({
             />
           )}
         </div>
+
+        {/* 3b. Sub-agents: specialists that chat agents delegate tasks to */}
+        {activeTab === "subagents" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <SubagentsView
+              config={modelConfig}
+              onOpenModelsConfig={() => setActiveTab("models")}
+              onOpenSkills={() => setActiveTab("skills")}
+            />
+          </div>
+        )}
 
         {/* 4. MCP Servers Configuration View */}
         {activeTab === "mcp" && (
@@ -386,6 +399,7 @@ function AuthenticatedAppShell({
           activeTab !== "logs" &&
           activeTab !== "chat" &&
           activeTab !== "agents" &&
+          activeTab !== "subagents" &&
           activeTab !== "mcp" &&
           activeTab !== "tools" &&
           activeTab !== "models" &&

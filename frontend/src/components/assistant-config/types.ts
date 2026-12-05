@@ -1,5 +1,6 @@
 import { ModelConfigState } from "@/types/chat";
 import { Assistant, AssistantCreatePayload, AssistantUpdatePayload } from "@/types/assistant";
+import type { AgentKind } from "@/types/agent";
 
 /**
  * Interface defining a supported LLM provider specification.
@@ -87,4 +88,8 @@ export interface AssistantConfigViewProps {
   onOpenModelsConfig?: () => void;
   /** Opens the Skills page to create or edit skills. */
   onOpenSkills?: () => void;
+  /** Opens the Sub-agents page to create or edit sub-agents. */
+  onOpenSubagents?: () => void;
+  /** `subagent` edits a sub-agent instead of a chat agent. */
+  kind?: AgentKind;
 }

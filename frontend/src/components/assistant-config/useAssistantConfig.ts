@@ -4,10 +4,13 @@ import { ModelConfigState } from "@/types/chat";
 import {
   Agent,
   AgentCreatePayload,
+  AgentKind,
   AgentUpdatePayload,
   AgentVisibility,
+  DEFAULT_SUBAGENT_SETTINGS,
   KnowledgeSource,
   ReasoningEffort,
+  SubagentSettings,
 } from "@/types/agent";
 import { SUPPORTED_PROVIDERS, ProviderDefinition } from "./types";
 
@@ -18,6 +21,8 @@ interface UseAssistantConfigProps {
   onNavigateToPlayground: () => void;
   onCreateAssistant?: (payload: any) => Promise<void>;
   onUpdateAssistant?: (id: string, payload: any) => Promise<void>;
+  /** `subagent` edits a sub-agent: description required, run limits, no chat-only settings. */
+  kind?: AgentKind;
 }
 
 /**
@@ -31,9 +36,13 @@ export function useAssistantConfig({
   onNavigateToPlayground,
   onCreateAssistant,
   onUpdateAssistant,
+  kind = "agent",
 }: UseAssistantConfigProps) {
   const { activeWorkspaceId } = useAuth();
-  const draftKey = `agent_config_draft:${activeWorkspaceId || "default"}:${assistantToEdit?.id || "new"}`;
+  const isSubagent = kind === "subagent";
+  // [Draft Isolation] Sub-agent and agent drafts never overwrite each other
+  const draftPrefix = isSubagent ? "subagent_config_draft" : "agent_config_draft";
+  const draftKey = `${draftPrefix}:${activeWorkspaceId || "default"}:${assistantToEdit?.id || "new"}`;
   const hydratedKeyRef = useRef<string | null>(null);
 
   const [name, setName] = useState<string>(assistantToEdit?.name || "");
@@ -78,6 +87,10 @@ export function useAssistantConfig({
     assistantToEdit?.tools || []
   );
   const [skillIds, setSkillIds] = useState<string[]>(assistantToEdit?.skill_ids || []);
+  const [subagentIds, setSubagentIds] = useState<string[]>(assistantToEdit?.subagent_ids || []);
+  const [subagentSettings, setSubagentSettings] = useState<SubagentSettings>(
+    assistantToEdit?.subagent_settings ?? DEFAULT_SUBAGENT_SETTINGS,
+  );
   const [policies, setPolicies] = useState<Record<string, unknown>>(
     (assistantToEdit?.policies as Record<string, unknown>) || {}
   );
@@ -143,6 +156,10 @@ export function useAssistantConfig({
           if (Array.isArray(d.knowledge)) setKnowledge(d.knowledge);
           if (Array.isArray(d.tools)) setTools(d.tools);
           if (Array.isArray(d.skillIds)) setSkillIds(d.skillIds);
+          if (Array.isArray(d.subagentIds)) setSubagentIds(d.subagentIds);
+          if (d.subagentSettings && typeof d.subagentSettings === "object") {
+            setSubagentSettings({ ...DEFAULT_SUBAGENT_SETTINGS, ...d.subagentSettings });
+          }
           if (d.policies && typeof d.policies === "object") setPolicies(d.policies);
           hydratedKeyRef.current = draftKey;
           return;
@@ -180,6 +197,8 @@ export function useAssistantConfig({
       setKnowledge(assistantToEdit.knowledge || []);
       setTools(assistantToEdit.tools || []);
       setSkillIds(assistantToEdit.skill_ids || []);
+      setSubagentIds(assistantToEdit.subagent_ids || []);
+      setSubagentSettings(assistantToEdit.subagent_settings ?? DEFAULT_SUBAGENT_SETTINGS);
       setPolicies((assistantToEdit.policies as Record<string, unknown>) || {});
       if (modelName) {
         setProviderModels((prev) => {
@@ -238,6 +257,9 @@ export function useAssistantConfig({
       setSystemPrompt("");
       setKnowledge([]);
       setTools([]);
+      setSkillIds([]);
+      setSubagentIds([]);
+      setSubagentSettings(DEFAULT_SUBAGENT_SETTINGS);
       setPolicies({});
     }
     hydratedKeyRef.current = draftKey;
@@ -267,6 +289,8 @@ export function useAssistantConfig({
           knowledge,
           tools,
           skillIds,
+          subagentIds,
+          subagentSettings,
           policies,
         }),
       );
@@ -292,6 +316,8 @@ export function useAssistantConfig({
     knowledge,
     tools,
     skillIds,
+    subagentIds,
+    subagentSettings,
     policies,
   ]);
 
@@ -369,6 +395,10 @@ export function useAssistantConfig({
       setValidationError("Please add and select at least one Model ID for this provider");
       return;
     }
+    if (isSubagent && !description.trim()) {
+      setValidationError("Describe when agents should delegate to this sub-agent");
+      return;
+    }
     setValidationError(null);
     setIsSubmitting(true);
 
@@ -414,6 +444,9 @@ export function useAssistantConfig({
           knowledge,
           tools,
           skill_ids: skillIds,
+          ...(isSubagent
+            ? { subagent_settings: subagentSettings }
+            : { subagent_ids: subagentIds }),
           policies,
           is_default: isDefault,
           visibility,
@@ -431,6 +464,9 @@ export function useAssistantConfig({
           knowledge,
           tools,
           skill_ids: skillIds,
+          ...(isSubagent
+            ? { subagent_settings: subagentSettings }
+            : { subagent_ids: subagentIds }),
           policies,
           is_default: isDefault,
           visibility,
@@ -439,7 +475,8 @@ export function useAssistantConfig({
         });
       }
 
-      onSaveConfig({
+      // [Playground Sync] Sub-agents are never chatted with, so they leave the playground as is
+      if (!isSubagent) onSaveConfig({
         providerId: selectedProviderId,
         modelName: finalModelName,
         temperature,
@@ -488,6 +525,10 @@ export function useAssistantConfig({
     setTools,
     skillIds,
     setSkillIds,
+    subagentIds,
+    setSubagentIds,
+    subagentSettings,
+    setSubagentSettings,
     policies,
     setPolicies,
     currentApiKey,

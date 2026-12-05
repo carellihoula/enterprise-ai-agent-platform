@@ -11,6 +11,10 @@ export interface ToolExecutionBadge {
   arguments?: Record<string, unknown>;
   output?: string;
   text?: string;
+  /** Tool call id from the stream; tells parallel calls of the same tool apart. */
+  callId?: string;
+  /** Steps of a sub-agent run, nested under its delegation step. */
+  children?: ToolExecutionBadge[];
 }
 
 export interface PendingApproval {

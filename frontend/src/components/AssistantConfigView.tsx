@@ -25,6 +25,8 @@ import {
   AgentVisibilitySelector,
   KnowledgeSection,
   SkillsSection,
+  SubagentsSection,
+  SubagentSettingsEditor,
 } from "./assistant-config";
 import { useAssistantConfig } from "./assistant-config/useAssistantConfig";
 
@@ -40,7 +42,10 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
   onUpdateAssistant,
   onOpenModelsConfig,
   onOpenSkills,
+  onOpenSubagents,
+  kind = "agent",
 }) => {
+  const isSubagent = kind === "subagent";
   const {
     name,
     setName,
@@ -70,6 +75,10 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     setTools,
     skillIds,
     setSkillIds,
+    subagentIds,
+    setSubagentIds,
+    subagentSettings,
+    setSubagentSettings,
     policies,
     setPolicies,
     currentApiKey,
@@ -102,12 +111,14 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     onNavigateToPlayground,
     onCreateAssistant,
     onUpdateAssistant,
+    kind,
   });
 
   const canSaveAgent =
     name.trim().length > 0 &&
     activeModel.trim().length > 0 &&
-    (selectedProviderId !== "custom" || Boolean(selectedProviderConfigId));
+    (selectedProviderId !== "custom" || Boolean(selectedProviderConfigId)) &&
+    (!isSubagent || description.trim().length > 0);
 
   return (
     <div className="flex-1 overflow-y-auto bg-white p-4 sm:p-6 md:p-8">
@@ -116,6 +127,8 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           isEditing={!!assistantToEdit}
           assistantName={assistantToEdit?.name}
           onNavigateToPlayground={onNavigateToPlayground}
+          entityLabel={isSubagent ? "Sub-agent" : "Agent"}
+          backLabel={isSubagent ? "Back to Sub-agents" : "Back to Agents"}
         />
 
         {validationError && (
@@ -134,17 +147,20 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           setAvatar={setAvatar}
           isDefault={isDefault}
           setIsDefault={setIsDefault}
+          isSubagent={isSubagent}
         />
 
-        {/* 1b. Agent Access & Sharing (private / shared / workspace_public) */}
-        <AgentVisibilitySelector
-          visibility={visibility}
-          setVisibility={setVisibility}
-          sharedGroupIds={sharedGroupIds}
-          setSharedGroupIds={setSharedGroupIds}
-          sharedUserIds={sharedUserIds}
-          setSharedUserIds={setSharedUserIds}
-        />
+        {/* 1b. Agent Access & Sharing; sub-agents are usable by every workspace member */}
+        {!isSubagent && (
+          <AgentVisibilitySelector
+            visibility={visibility}
+            setVisibility={setVisibility}
+            sharedGroupIds={sharedGroupIds}
+            setSharedGroupIds={setSharedGroupIds}
+            sharedUserIds={sharedUserIds}
+            setSharedUserIds={setSharedUserIds}
+          />
+        )}
 
         {/* 2. Provider Selection */}
         <ProviderSelector
@@ -191,6 +207,17 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
         {/* 7a. Skills the agent loads on demand */}
         <SkillsSection skillIds={skillIds} onChange={setSkillIds} onOpenSkills={onOpenSkills} />
 
+        {/* 7a-bis. Sub-agents for chat agents (one level only), run limits for sub-agents */}
+        {isSubagent ? (
+          <SubagentSettingsEditor settings={subagentSettings} onChange={setSubagentSettings} />
+        ) : (
+          <SubagentsSection
+            subagentIds={subagentIds}
+            onChange={setSubagentIds}
+            onOpenSubagents={onOpenSubagents}
+          />
+        )}
+
         {/* 7b. Knowledge base files searched by the agent (RAG) */}
         <KnowledgeSection
           agentId={assistantToEdit?.id ?? null}
@@ -232,6 +259,8 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
                 ? "Saving..."
                 : assistantToEdit
                 ? "Save Changes"
+                : isSubagent
+                ? "Create Sub-agent"
                 : "Create Agent"}
             </span>
           </Button>

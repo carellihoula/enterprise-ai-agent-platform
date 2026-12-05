@@ -177,7 +177,13 @@ export async function deleteSession(sessionId: string): Promise<void> {
 }
 
 export interface ChatToolEvent {
-  type: 'tool_start' | 'tool_end' | 'think' | 'think_delta' | 'approval_required';
+  type: 'tool_start' | 'tool_end' | 'think' | 'think_delta' | 'approval_required' | 'subagent_event';
+  /** Identifies one tool call; parallel delegations share a tool name. */
+  call_id?: string;
+  /** For `subagent_event`: the event raised inside the delegated sub-agent run. */
+  event?: ChatToolEvent;
+  /** For approvals raised inside a sub-agent: the delegation call they belong to. */
+  parent_call_id?: string;
   tool_name?: string;
   ok?: boolean;
   latency_ms?: number;
@@ -322,6 +328,15 @@ export async function fetchAgents(): Promise<Agent[]> {
   return res.json();
 }
 
+/** Lists the workspace sub-agents (agents only called through delegation). */
+export async function fetchSubagents(): Promise<Agent[]> {
+  const res = await apiFetch(`${API_BASE_URL}/agents?kind=subagent`, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch sub-agents (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function fetchAgent(id: string): Promise<Agent> {
   const res = await apiFetch(`${API_BASE_URL}/agents/${id}`, { cache: 'no-store' });
   if (!res.ok) {
@@ -337,7 +352,7 @@ export async function createAgentApi(payload: AgentCreatePayload): Promise<Agent
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw new Error(`Failed to create agent (${res.status})`);
+    throw new Error(await _parseErrorDetail(res, `Failed to create agent (${res.status})`));
   }
   return res.json();
 }
@@ -352,7 +367,7 @@ export async function updateAgentApi(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
-    throw new Error(`Failed to update agent ${id} (${res.status})`);
+    throw new Error(await _parseErrorDetail(res, `Failed to update agent (${res.status})`));
   }
   return res.json();
 }
@@ -556,7 +571,9 @@ export async function deleteChatAttachment(attachmentId: string): Promise<void> 
 async function _parseErrorDetail(res: Response, fallback: string): Promise<string> {
   try {
     const json = await res.json();
-    return json.error?.message || json.message || json.detail || fallback;
+    // [Validation Errors] FastAPI 422 details are arrays; only plain messages are shown
+    const detail = typeof json.detail === 'string' ? json.detail : undefined;
+    return json.error?.message || json.message || detail || fallback;
   } catch {
     return fallback;
   }

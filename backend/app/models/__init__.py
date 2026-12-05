@@ -32,12 +32,14 @@ from app.models.knowledge import (
 )
 from app.models.observability import LlmCall, ModelPrice, TraceSpan
 from app.models.skills import AgentSkill, Skill, SkillResource
+from app.models.subagents import AgentSubagent
 
 __all__ = [
     "Agent",
     "AgentCreate",
     "AgentResponse",
     "AgentSkill",
+    "AgentSubagent",
     "AgentUpdate",
     "ApiKey",
     "AuditLog",

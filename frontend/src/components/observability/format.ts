@@ -58,6 +58,7 @@ export function formatBucketLabel(bucketStart: string, bucket: "hour" | "day"): 
 export function formatCallKind(kind: string): string {
   if (kind === "chat") return "Chat";
   if (kind === "memory_maintenance") return "Memory";
+  if (kind === "subagent") return "Sub-agent";
   if (kind === "connection_test") return "Connection test";
   return kind.replace(/_/g, " ");
 }
