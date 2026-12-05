@@ -8,26 +8,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { McpCatalogFields } from "./McpCatalogFields";
 import { McpStdioFields } from "./McpStdioFields";
 import { McpRemoteFields } from "./McpRemoteFields";
 import { McpToolsDialog } from "./McpToolsDialog";
 import {
+  McpCatalogServerDto,
   McpServerFormState,
+  McpStdioMode,
   McpTestState,
   McpTransportType,
   McpValidationErrors,
 } from "@/types/mcp";
 
-const TRANSPORT_OPTIONS: ReadonlyArray<{
-  value: McpTransportType;
-  title: string;
-  description: string;
-}> = [
-  {
-    value: "stdio",
-    title: "Local (stdio)",
-    description: "The agent runs a command on the machine.",
-  },
+type TransportOption = { value: McpTransportType; title: string; description: string };
+
+const REMOTE_OPTIONS: ReadonlyArray<TransportOption> = [
   {
     value: "http",
     title: "Streamable HTTP",
@@ -39,6 +35,19 @@ const TRANSPORT_OPTIONS: ReadonlyArray<{
     description: "Remote server, event stream.",
   },
 ];
+
+/**
+ * Transport choices allowed by the platform's stdio policy: remote servers always; local
+ * servers from the catalog, or free commands only in unrestricted installs.
+ */
+function transportOptions(mode: McpStdioMode): ReadonlyArray<TransportOption> {
+  if (mode === "disabled") return REMOTE_OPTIONS;
+  const local: TransportOption =
+    mode === "catalog"
+      ? { value: "stdio", title: "Catalog", description: "An approved local server, run by the platform." }
+      : { value: "stdio", title: "Local (stdio)", description: "The agent runs a command on the machine." };
+  return [local, ...REMOTE_OPTIONS];
+}
 
 export interface McpServerCardProps {
   server: McpServerFormState;
@@ -52,6 +61,10 @@ export interface McpServerCardProps {
   onTestConnection: () => void;
   onChangeTransport: (type: McpTransportType) => void;
   onUpdate: (patch: Partial<McpServerFormState>) => void;
+  /** Platform policy for local servers. */
+  stdioMode: McpStdioMode;
+  /** Approved local servers, used in catalog mode. */
+  catalog: McpCatalogServerDto[];
 }
 
 /**
@@ -68,6 +81,8 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
   onDelete,
   onTestConnection,
   onChangeTransport,
+  stdioMode,
+  catalog,
   onUpdate,
 }) => {
   const [toolsDialogOpen, setToolsDialogOpen] = useState(false);
@@ -283,7 +298,7 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
                 aria-labelledby={`tr-${server.id}`}
                 className="grid grid-cols-1 md:grid-cols-3 gap-2"
               >
-                {TRANSPORT_OPTIONS.map((opt) => {
+                {transportOptions(stdioMode).map((opt) => {
                   const isChecked = server.type === opt.value;
                   return (
                     <button
@@ -313,7 +328,14 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
           </div>
 
           {/* Transport-Specific Fields */}
-          {server.type === "stdio" ? (
+          {server.type === "stdio" && stdioMode !== "unrestricted" ? (
+            <McpCatalogFields
+              server={server}
+              catalog={catalog}
+              errors={errors}
+              onUpdate={onUpdate}
+            />
+          ) : server.type === "stdio" ? (
             <McpStdioFields
               server={server}
               errors={errors}

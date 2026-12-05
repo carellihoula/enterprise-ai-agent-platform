@@ -18,6 +18,7 @@ export const queryKeys = {
     [...ws(workspaceId), "audit-logs", limit] as const,
   providerConfigs: (workspaceId: string | null) => [...ws(workspaceId), "provider-configs"] as const,
   builtinTools: (workspaceId: string | null) => [...ws(workspaceId), "builtin-tools"] as const,
+  mcpCatalog: (workspaceId: string | null) => [...ws(workspaceId), "mcp-catalog"] as const,
   mcpConfig: (workspaceId: string | null, agentId: string | null) =>
     [...ws(workspaceId), "mcp-config", agentId ?? "global"] as const,
   observability: (workspaceId: string | null) => [...ws(workspaceId), "observability"] as const,

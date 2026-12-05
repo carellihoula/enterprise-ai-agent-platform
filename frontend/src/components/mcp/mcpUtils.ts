@@ -299,7 +299,9 @@ export function validateMcpServer(
   }
 
   if (server.type === "stdio") {
-    if (!server.command.trim()) {
+    // [Catalog] A catalog server's command is set by the platform, not typed by the user
+    const fromCatalog = typeof server.extra.catalog_id === "string" && server.extra.catalog_id !== "";
+    if (!fromCatalog && !server.command.trim()) {
       errors.command = "Command is required.";
     }
     if (server.env.some((r) => !r.k.trim() && r.v)) {

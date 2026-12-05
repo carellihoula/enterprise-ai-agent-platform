@@ -18,7 +18,12 @@ import {
   ProviderTestResponse,
   WorkspaceProviderConfigDto,
 } from '@/types/agent';
-import { McpConfigResponseDto, McpServerDto, McpTestResponseDto } from '@/types/mcp';
+import {
+  McpCatalogResponseDto,
+  McpConfigResponseDto,
+  McpServerDto,
+  McpTestResponseDto,
+} from '@/types/mcp';
 import {
   ApiKeyCreatedDto,
   ApiKeyDto,
@@ -377,6 +382,20 @@ export const deleteAssistantApi = deleteAgentApi;
  * Returns:
  *   Promise<McpConfigResponseDto>: Synchronized structured servers and mcpServers JSON map.
  */
+/**
+ * Loads the platform's stdio policy and its catalog of approved local MCP servers.
+ *
+ * Returns:
+ *   Promise<McpCatalogResponseDto>: Stdio mode and catalog entries.
+ */
+export async function fetchMcpCatalog(): Promise<McpCatalogResponseDto> {
+  const res = await apiFetch(`${API_BASE_URL}/mcp/catalog`, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch the MCP catalog (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function fetchMcpConfig(agentId?: string): Promise<McpConfigResponseDto> {
   const query = agentId ? `?agent_id=${encodeURIComponent(agentId)}` : '';
   const res = await apiFetch(`${API_BASE_URL}/mcp${query}`, { cache: 'no-store' });

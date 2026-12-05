@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Card } from "@/components/ui/card";
+import { useMcpCatalog } from "@/hooks/useMcpCatalog";
 import { useMcpConfig } from "@/hooks/useMcpConfig";
 import { McpHeader } from "./McpHeader";
 import { McpToolbar } from "./McpToolbar";
@@ -24,6 +25,7 @@ export interface McpConfigViewProps {
  */
 export const McpConfigView: React.FC<McpConfigViewProps> = () => {
   const { hasPermission } = useAuth();
+  const { stdioMode, catalog } = useMcpCatalog();
   const canManageMcp = hasPermission("mcp:manage");
   const {
     servers,
@@ -105,6 +107,8 @@ export const McpConfigView: React.FC<McpConfigViewProps> = () => {
                         changeTransport(server.id, type)
                       }
                       onUpdate={(patch) => updateServerField(server.id, patch)}
+                      stdioMode={stdioMode}
+                      catalog={catalog}
                     />
                   ))}
                 </div>

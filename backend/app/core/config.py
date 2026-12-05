@@ -236,6 +236,14 @@ class Settings(BaseSettings):
         default=None,
         description="Tavily API key for the live web_search builtin tool",
     )
+    mcp_stdio_mode: Literal["disabled", "catalog", "unrestricted"] = Field(
+        default="catalog",
+        description=(
+            "Local (stdio) MCP servers: 'disabled' (remote HTTP/SSE only), 'catalog' (approved "
+            "servers pinned in the sandbox image, for SaaS) or 'unrestricted' (free commands by "
+            "workspace admins, reserved for future self-hosted and desktop installs)"
+        ),
+    )
     telemetry_enabled: bool = Field(
         default=True,
         description="Record business spans (turns, LLM calls, tools) for the in-app trace view",

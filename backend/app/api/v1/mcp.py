@@ -16,6 +16,9 @@ from app.core.permissions import Permission
 from app.engine.mcp_client import probe_mcp_server
 from app.models.entities import Agent, McpServer
 from app.models.mcp import (
+    McpCatalogEnvVar,
+    McpCatalogResponse,
+    McpCatalogServer,
     McpConfigResponse,
     McpConfigSyncRequest,
     McpConnectionStatus,
@@ -26,6 +29,18 @@ from app.models.mcp import (
     McpTransport,
     parse_mcp_json_entry,
     server_to_mcp_json_entry,
+)
+from app.services.mcp_catalog import (
+    CATALOG,
+    StdioPolicyError,
+    apply_stdio_policy,
+    current_stdio_mode,
+)
+from app.services.mcp_secrets import (
+    decrypt_secret_map,
+    encrypt_secret_map,
+    mask_secret_map,
+    merge_secret_map,
 )
 
 router = APIRouter(prefix="/mcp", tags=["MCP"])
@@ -59,9 +74,10 @@ def _to_server_response(record: McpServer) -> McpServerResponse:
         type=transport_val,
         command=record.command or "",
         args=record.args or [],
-        env=record.env or {},
+        # [Secrets] Values are never returned in clear; a masked value sent back keeps the secret
+        env=mask_secret_map(record.env),
         url=record.url or "",
-        headers=record.headers or {},
+        headers=mask_secret_map(record.headers),
         disabled=bool(record.disabled),
         extra=record.extra or {},
         connection_status=conn_status,
@@ -114,6 +130,73 @@ def _query_scoped_servers(
     ).all()
 
 
+def _apply_stdio_policy(item: McpServerPayload, ctx: AuthContext) -> McpServerPayload:
+    """Applies the platform's stdio policy to a server sent by the caller.
+
+    Remote Streamable HTTP and SSE servers are untouched. Local (stdio) servers must come from
+    the approved catalog, which replaces whatever command the request contained; free commands
+    are only accepted in ``unrestricted`` mode, from workspace admins.
+
+    Args:
+        item (McpServerPayload): Server configuration sent by the caller.
+        ctx (AuthContext): Caller context (its role matters in ``unrestricted`` mode).
+
+    Returns:
+        McpServerPayload: The configuration to save or test.
+
+    Raises:
+        HTTPException: 422 or 403 with the reason when the server is not allowed.
+    """
+    try:
+        return apply_stdio_policy(item, ctx.role)
+    except StdioPolicyError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _ensure_agent_in_workspace(db: Session, agent_id: str | None, workspace_id: str) -> None:
+    """Rejects an ``agent_id`` scope that does not belong to the caller's workspace.
+
+    Args:
+        db (Session): Active database session.
+        agent_id (str | None): Optional agent UUID from the query string.
+        workspace_id (str): Caller workspace UUID.
+
+    Raises:
+        HTTPException: 404 when the agent is not in the workspace.
+    """
+    if agent_id is None:
+        return
+    found = (
+        db.query(Agent.id).filter(Agent.id == agent_id, Agent.workspace_id == workspace_id).first()
+    )
+    if found is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent '{agent_id}' not found."
+        )
+
+
+def _stored_secrets(
+    item: McpServerPayload, target: McpServer | None
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Resolves the plaintext environment and headers a server should keep after an edit.
+
+    Args:
+        item (McpServerPayload): Incoming configuration (possibly with masked values).
+        target (McpServer | None): Existing record, or None for a new server.
+
+    Returns:
+        tuple[dict[str, str], dict[str, str]]: Plaintext env (stdio only) and headers (remote
+        only).
+    """
+    env = merge_secret_map(item.env, target.env if target else None) if item.type == "stdio" else {}
+    headers = (
+        merge_secret_map(item.headers, target.headers if target else None)
+        if item.type != "stdio"
+        else {}
+    )
+    return env, headers
+
+
 def _sync_agent_mcp_tools(db: Session, agent_id: str, records: list[McpServer]) -> None:
     """Synchronizes an Agent's tools JSON column with its bound MCP server configurations.
 
@@ -122,7 +205,11 @@ def _sync_agent_mcp_tools(db: Session, agent_id: str, records: list[McpServer]) 
         agent_id (str): Target Agent UUID.
         records (list[McpServer]): Current MCP server records for the agent.
     """
-    agent = db.query(Agent).filter(Agent.id == agent_id).first()
+    workspace_ids = {r.workspace_id for r in records}
+    query = db.query(Agent).filter(Agent.id == agent_id)
+    if len(workspace_ids) == 1:
+        query = query.filter(Agent.workspace_id == next(iter(workspace_ids)))
+    agent = query.first()
     if not agent:
         return
 
@@ -135,7 +222,12 @@ def _sync_agent_mcp_tools(db: Session, agent_id: str, records: list[McpServer]) 
             "name": r.name,
             "type": "mcp",
             "description": f"MCP ({r.transport}) server: {r.name}",
-            "config": server_to_mcp_json_entry(_to_server_response(r)),
+            # [Secrets] Agent tools are returned by the agents API: keep credentials out of them
+            "config": {
+                key: value
+                for key, value in server_to_mcp_json_entry(_to_server_response(r)).items()
+                if key not in ("env", "headers")
+            },
         }
         for r in records
         if not r.disabled
@@ -150,6 +242,7 @@ def get_mcp_config(
     agent_id: Annotated[str | None, Query(description="Optional agent ID scope")] = None,
 ) -> McpConfigResponse:
     """Retrieves the workspace MCP server configuration in structured and mcp.json formats."""
+    _ensure_agent_in_workspace(db, agent_id, ctx.workspace_id)
     records = _query_scoped_servers(db, agent_id, workspace_id=ctx.workspace_id)
     return _build_config_response(records)
 
@@ -194,6 +287,8 @@ def sync_mcp_config(
             detail="Either 'servers' list or 'mcpServers' object must be provided.",
         )
 
+    normalized_items = [_apply_stdio_policy(item, ctx) for item in normalized_items]
+
     # [Uniqueness Check] Reject duplicate server identifiers within the same configuration scope
     seen_names: set[str] = set()
     for item in normalized_items:
@@ -204,6 +299,7 @@ def sync_mcp_config(
             )
         seen_names.add(item.name)
 
+    _ensure_agent_in_workspace(db, agent_id, ctx.workspace_id)
     existing_records = _query_scoped_servers(db, agent_id, workspace_id=ctx.workspace_id)
     existing_by_id = {r.id: r for r in existing_records}
     existing_by_name = {r.name: r for r in existing_records}
@@ -219,22 +315,23 @@ def sync_mcp_config(
             else existing_by_name.get(item.name)
         )
         if target and target.id not in kept_ids:
+            plain_env, plain_headers = _stored_secrets(item, target)
             config_changed = (
                 target.name != item.name
                 or target.transport != item.type
                 or (target.command or "") != (item.command if item.type == "stdio" else "")
                 or (target.args or []) != (item.args if item.type == "stdio" else [])
-                or (target.env or {}) != (item.env if item.type == "stdio" else {})
+                or decrypt_secret_map(target.env) != plain_env
                 or (target.url or "") != (item.url if item.type != "stdio" else "")
-                or (target.headers or {}) != (item.headers if item.type != "stdio" else {})
+                or decrypt_secret_map(target.headers) != plain_headers
             )
             target.name = item.name
             target.transport = item.type
             target.command = item.command if item.type == "stdio" else ""
             target.args = item.args if item.type == "stdio" else []
-            target.env = item.env if item.type == "stdio" else {}
+            target.env = encrypt_secret_map(plain_env)
             target.url = item.url if item.type != "stdio" else ""
-            target.headers = item.headers if item.type != "stdio" else {}
+            target.headers = encrypt_secret_map(plain_headers)
             target.disabled = item.disabled
             target.extra = item.extra
             target.sort_order = index
@@ -256,6 +353,7 @@ def sync_mcp_config(
             kept_ids.add(target.id)
             updated_records.append(target)
         else:
+            plain_env, plain_headers = _stored_secrets(item, None)
             new_record = McpServer(
                 workspace_id=ctx.workspace_id,
                 created_by=ctx.user_id,
@@ -264,9 +362,9 @@ def sync_mcp_config(
                 transport=item.type,
                 command=item.command if item.type == "stdio" else "",
                 args=item.args if item.type == "stdio" else [],
-                env=item.env if item.type == "stdio" else {},
+                env=encrypt_secret_map(plain_env),
                 url=item.url if item.type != "stdio" else "",
-                headers=item.headers if item.type != "stdio" else {},
+                headers=encrypt_secret_map(plain_headers),
                 disabled=item.disabled,
                 extra=item.extra,
                 sort_order=index,
@@ -304,6 +402,8 @@ def create_mcp_server(
     agent_id: Annotated[str | None, Query(description="Optional agent ID scope")] = None,
 ) -> McpServerResponse:
     """Creates a single MCP server configuration entry in the active workspace."""
+    payload = _apply_stdio_policy(payload, ctx)
+    _ensure_agent_in_workspace(db, agent_id, ctx.workspace_id)
     existing = _query_scoped_servers(db, agent_id, workspace_id=ctx.workspace_id)
     if any(r.name == payload.name for r in existing):
         raise HTTPException(
@@ -319,9 +419,9 @@ def create_mcp_server(
         transport=payload.type,
         command=payload.command if payload.type == "stdio" else "",
         args=payload.args if payload.type == "stdio" else [],
-        env=payload.env if payload.type == "stdio" else {},
+        env=encrypt_secret_map(payload.env if payload.type == "stdio" else {}),
         url=payload.url if payload.type != "stdio" else "",
-        headers=payload.headers if payload.type != "stdio" else {},
+        headers=encrypt_secret_map(payload.headers if payload.type != "stdio" else {}),
         disabled=payload.disabled,
         extra=payload.extra,
         sort_order=len(existing),
@@ -352,6 +452,7 @@ def update_mcp_server(
     db: Annotated[Session, Depends(get_db)],
 ) -> McpServerResponse:
     """Updates an existing MCP server configuration by ID within the active workspace."""
+    payload = _apply_stdio_policy(payload, ctx)
     record = (
         db.query(McpServer)
         .filter(McpServer.id == server_id, McpServer.workspace_id == ctx.workspace_id)
@@ -370,13 +471,14 @@ def update_mcp_server(
             detail=f"MCP server '{payload.name}' already exists.",
         )
 
+    plain_env, plain_headers = _stored_secrets(payload, record)
     record.name = payload.name
     record.transport = payload.type
     record.command = payload.command if payload.type == "stdio" else ""
     record.args = payload.args if payload.type == "stdio" else []
-    record.env = payload.env if payload.type == "stdio" else {}
+    record.env = encrypt_secret_map(plain_env)
     record.url = payload.url if payload.type != "stdio" else ""
-    record.headers = payload.headers if payload.type != "stdio" else {}
+    record.headers = encrypt_secret_map(plain_headers)
     record.disabled = payload.disabled
     record.extra = payload.extra
 
@@ -416,40 +518,83 @@ def delete_mcp_server(
     db.commit()
 
 
+@router.get("/catalog", response_model=McpCatalogResponse, status_code=status.HTTP_200_OK)
+def get_mcp_catalog(
+    _ctx: Annotated[AuthContext, Depends(require_permission(Permission.MCP_READ.value))],
+) -> McpCatalogResponse:
+    """Lists the approved local (stdio) servers and the platform's stdio policy.
+
+    Args:
+        _ctx (AuthContext): Caller context (authentication only).
+
+    Returns:
+        McpCatalogResponse: Stdio mode and catalog entries.
+    """
+    return McpCatalogResponse(
+        stdio_mode=current_stdio_mode(),
+        servers=[
+            McpCatalogServer(
+                id=entry.id,
+                name=entry.name,
+                description=entry.description,
+                package=entry.package,
+                needs_network=entry.needs_network,
+                env=[
+                    McpCatalogEnvVar(name=var.name, label=var.label, required=var.required)
+                    for var in entry.env
+                ],
+                homepage=entry.homepage,
+            )
+            for entry in CATALOG
+        ],
+    )
+
+
 @router.post("/test", response_model=McpTestResponse, status_code=status.HTTP_200_OK)
 async def test_mcp_server_connection(
     payload: McpServerPayload,
-    _ctx: Annotated[AuthContext, Depends(require_permission(Permission.MCP_MANAGE.value))],
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.MCP_MANAGE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> McpTestResponse:
     """Tests a live MCP server connection and returns handshake status and discovered tools.
 
     Args:
-        payload (McpServerPayload): MCP server configuration to probe.
+        payload (McpServerPayload): MCP server configuration to probe (masked secret values of
+            a saved server are replaced by the stored ones).
+        ctx (AuthContext): Caller context; only servers of its workspace are read or updated.
         db (Session): Database session dependency.
 
     Returns:
         McpTestResponse: Diagnostic result indicating whether the server is reachable and active.
     """
-    result = await probe_mcp_server(payload)
+    payload = _apply_stdio_policy(payload, ctx)
+    # [Tenant Isolation] A saved server is only read from, and updated in, the caller's workspace
+    record = (
+        db.query(McpServer)
+        .filter(McpServer.id == payload.id, McpServer.workspace_id == ctx.workspace_id)
+        .first()
+        if payload.id
+        else None
+    )
+    plain_env, plain_headers = _stored_secrets(payload, record)
+    probe_payload = payload.model_copy(update={"env": plain_env, "headers": plain_headers})
+    result = await probe_mcp_server(probe_payload, workspace_id=ctx.workspace_id)
 
     # [Status Persistence] Persist live test result if testing an existing saved server
-    if payload.id:
-        record = db.query(McpServer).filter(McpServer.id == payload.id).first()
-        if record and (
-            record.name == payload.name
-            and record.transport == payload.type
-            and (record.command or "") == (payload.command if payload.type == "stdio" else "")
-            and (record.args or []) == (payload.args if payload.type == "stdio" else [])
-            and (record.env or {}) == (payload.env if payload.type == "stdio" else {})
-            and (record.url or "") == (payload.url if payload.type != "stdio" else "")
-            and (record.headers or {}) == (payload.headers if payload.type != "stdio" else {})
-        ):
-            record.connection_status = result.status
-            record.connection_message = result.message
-            record.tools_count = result.tools_count
-            record.discovered_tools = [t.model_dump() for t in result.tool_details]
-            record.latency_ms = result.latency_ms
-            db.commit()
+    if record and (
+        record.name == payload.name
+        and record.transport == payload.type
+        and (record.command or "") == (payload.command if payload.type == "stdio" else "")
+        and (record.args or []) == (payload.args if payload.type == "stdio" else [])
+        and decrypt_secret_map(record.env) == plain_env
+        and (record.url or "") == (payload.url if payload.type != "stdio" else "")
+        and decrypt_secret_map(record.headers) == plain_headers
+    ):
+        record.connection_status = result.status
+        record.connection_message = result.message
+        record.tools_count = result.tools_count
+        record.discovered_tools = [t.model_dump() for t in result.tool_details]
+        record.latency_ms = result.latency_ms
+        db.commit()
 
     return result

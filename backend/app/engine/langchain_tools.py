@@ -29,6 +29,8 @@ from app.engine.short_term_memory import compact_old_tool_observations, compress
 from app.models.entities import Agent, McpServer
 from app.models.mcp import McpServerPayload
 from app.providers.llm.langchain_provider import LangChainModelProvider
+from app.services.mcp_catalog import runtime_stdio_payload
+from app.services.mcp_secrets import decrypt_secret_map
 
 logger = logging.getLogger(__name__)
 
@@ -179,9 +181,10 @@ def _mcp_row_to_payload(row: McpServer) -> McpServerPayload:
         type=row.transport,  # type: ignore[arg-type]
         command=row.command or "",
         args=list(row.args or []),
-        env=dict(row.env or {}),
+        # [Secrets] Decrypted only here, right before the server is started or called
+        env=decrypt_secret_map(row.env),
         url=row.url or "",
-        headers=dict(row.headers or {}),
+        headers=decrypt_secret_map(row.headers),
         extra=dict(row.extra or {}),
     )
 
@@ -195,9 +198,14 @@ async def build_mcp_structured_tools(server_row: McpServer) -> list[StructuredTo
     Returns:
         list[StructuredTool]: List of LangChain StructuredTools exposed by the MCP server.
     """
-    payload = _mcp_row_to_payload(server_row)
+    # [Policy] Catalog servers run the catalog's pinned command; anything else the current
+    # stdio policy forbids (free commands, disabled stdio) never starts
+    payload = runtime_stdio_payload(_mcp_row_to_payload(server_row))
+    if payload is None:
+        logger.warning(f"[MCP Tools] '{server_row.name}' is not allowed by the stdio policy")
+        return []
     try:
-        schemas = await list_mcp_tool_schemas(payload)
+        schemas = await list_mcp_tool_schemas(payload, workspace_id=server_row.workspace_id)
     except Exception as exc:
         logger.warning(f"[MCP Tools] Could not discover tools from '{server_row.name}': {exc}")
         return []
@@ -215,10 +223,13 @@ async def build_mcp_structured_tools(server_row: McpServer) -> list[StructuredTo
         async def _run_mcp(
             _payload: McpServerPayload = payload,
             _tool_name: str = remote_name,
+            _workspace_id: str | None = server_row.workspace_id,
             **kwargs: Any,
         ) -> str:
             cleaned_args = {k: v for k, v in kwargs.items() if v is not None}
-            return await call_mcp_tool(_payload, _tool_name, cleaned_args)
+            return await call_mcp_tool(
+                _payload, _tool_name, cleaned_args, workspace_id=_workspace_id
+            )
 
         wrapped.append(
             StructuredTool(
@@ -264,7 +275,17 @@ async def build_langchain_tools_for_agent(
                 resolved_tools.append(st)
                 seen_names.add(st.name)
         elif tool_type == "mcp":
-            server_row = db.query(McpServer).filter(McpServer.name == tool_name).first()
+            # [Tenant Isolation] Only the agent's own workspace servers; a name alone could match
+            # another tenant's server and run it with that tenant's credentials
+            server_row = (
+                db.query(McpServer)
+                .filter(
+                    McpServer.workspace_id == agent.workspace_id,
+                    McpServer.name == tool_name,
+                    McpServer.disabled.is_(False),
+                )
+                .first()
+            )
             if not server_row:
                 continue
             mcp_tools = await build_mcp_structured_tools(server_row)
