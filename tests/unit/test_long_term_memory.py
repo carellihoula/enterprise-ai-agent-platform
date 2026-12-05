@@ -15,8 +15,10 @@ from app.engine.long_term_memory import (
     format_long_term_memory_block,
     should_run_llm_consolidation,
 )
-from app.models.entities import Agent
+from app.models.entities import Agent, ConversationSession
 from app.services.memory_service import MemoryService
+
+WS, USER = "ws-1", "user-1"
 
 
 def _make_memory_session() -> Session:
@@ -42,6 +44,8 @@ def test_memory_service_crud_and_scored_retrieval() -> None:
             agent_id=agent.id,
             tags=["supabase", "users", "table"],
             importance=0.9,
+            workspace_id=WS,
+            user_id=USER,
         )
         service.create_memory(
             content="User likes concise French summaries.",
@@ -49,10 +53,16 @@ def test_memory_service_crud_and_scored_retrieval() -> None:
             agent_id=agent.id,
             tags=["french", "style"],
             importance=0.6,
+            workspace_id=WS,
+            user_id=USER,
         )
 
         ranked = service.retrieve_relevant_memories(
-            query="List users from supabase table", agent_id=agent.id, limit=2
+            query="List users from supabase table",
+            agent_id=agent.id,
+            limit=2,
+            workspace_id=WS,
+            user_id=USER,
         )
         assert len(ranked) == 2
         assert ranked[0].id == m1.id
@@ -61,6 +71,36 @@ def test_memory_service_crud_and_scored_retrieval() -> None:
         updated = service.update_memory(m1.id, content="Primary table is public.accounts.")
         assert updated.content == "Primary table is public.accounts."
         assert service.delete_memory(m1.id) is True
+
+
+def test_memories_never_cross_workspaces_or_users() -> None:
+    """A prompt only gets memories of its workspace: the user's own and workspace-wide ones."""
+    with _make_memory_session() as db:
+        service = MemoryService(db)
+        query = "supabase users table"
+        own = service.create_memory(
+            content="Own supabase users fact", workspace_id=WS, user_id=USER
+        )
+        shared = service.create_memory(
+            content="Shared supabase users fact", workspace_id="ws-1", user_id=None
+        )
+        service.create_memory(
+            content="Colleague supabase users secret", workspace_id="ws-1", user_id="user-2"
+        )
+        service.create_memory(
+            content="Other tenant supabase users secret", workspace_id="ws-2", user_id="user-1"
+        )
+        service.create_memory(content="Legacy supabase users fact without workspace")
+
+        found = {
+            m.id
+            for m in service.retrieve_relevant_memories(
+                query=query, limit=10, workspace_id=WS, user_id=USER
+            )
+        }
+
+        assert found == {own.id, shared.id}
+        assert service.retrieve_relevant_memories(query=query, limit=10) == []
 
 
 def test_format_long_term_memory_block_bounds() -> None:
@@ -92,7 +132,11 @@ async def test_consolidate_turn_memories_add_and_update() -> None:
             memory_type="procedural",
             agent_id=agent.id,
             importance=0.5,
+            workspace_id=WS,
+            user_id=USER,
         )
+        db.add(ConversationSession(id="sess-1", title="t", workspace_id=WS, user_id=USER))
+        db.commit()
 
         ops_payload = json.dumps(
             [
@@ -133,6 +177,8 @@ async def test_consolidate_turn_memories_add_and_update() -> None:
         contents = {m.content for m in all_mems}
         assert "Default SQL limit is 10." in contents
         assert "User prefers responses in French." in contents
+        added = next(m for m in all_mems if m.content == "User prefers responses in French.")
+        assert (added.workspace_id, added.user_id) == ("ws-1", "user-1")
 
 
 def test_should_run_llm_consolidation_gating() -> None:

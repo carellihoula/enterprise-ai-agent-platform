@@ -129,6 +129,8 @@ class MemoryService:
         source_session_id: str | None = None,
         tags: list[str] | None = None,
         importance: float = 0.5,
+        workspace_id: str | None = None,
+        user_id: str | None = None,
     ) -> AgentMemory:
         """Persists a new long-term memory entry.
 
@@ -140,11 +142,16 @@ class MemoryService:
             source_session_id (str | None, optional): Optional originating session UUID.
             tags (list[str] | None, optional): Keywords for lexical retrieval.
             importance (float, optional): Salience score in `[0.0, 1.0]`. Defaults to 0.5.
+            workspace_id (str | None, optional): Owning workspace UUID.
+            user_id (str | None, optional): User whose conversation produced the memory;
+                None for a memory shared with the whole workspace.
 
         Returns:
             AgentMemory: Newly created ORM memory instance.
         """
         memory = AgentMemory(
+            workspace_id=workspace_id,
+            user_id=user_id,
             agent_id=agent_id,
             source_session_id=source_session_id,
             memory_type=memory_type,
@@ -217,6 +224,8 @@ class MemoryService:
         agent_id: str | None = None,
         include_global: bool = True,
         pool_limit: int = 80,
+        workspace_id: str | None = None,
+        user_id: str | None = None,
     ) -> list[AgentMemory]:
         """Fetches a bounded candidate pool from SQL using lexical pre-filters and salience order.
 
@@ -225,11 +234,24 @@ class MemoryService:
             agent_id (str | None, optional): Active agent UUID.
             include_global (bool, optional): Include global (`agent_id IS NULL`) memories.
             pool_limit (int, optional): Maximum total candidates loaded from SQL. Defaults to 80.
+            workspace_id (str | None, optional): Workspace the memories must belong to.
+            user_id (str | None, optional): User whose memories are read, besides the
+                memories shared with the whole workspace.
 
         Returns:
-            list[AgentMemory]: Deduplicated bounded list of candidate memories.
+            list[AgentMemory]: Deduplicated bounded list of candidate memories, empty without
+            a workspace.
         """
-        base = self.db.query(AgentMemory)
+        # [Tenant Isolation] Fail closed: without a workspace no memory can be attributed safely
+        if not workspace_id:
+            return []
+        base = self.db.query(AgentMemory).filter(
+            AgentMemory.workspace_id == workspace_id,
+            # [Privacy] A user's memories never reach another member's prompts
+            or_(AgentMemory.user_id == user_id, AgentMemory.user_id.is_(None))
+            if user_id
+            else AgentMemory.user_id.is_(None),
+        )
         if agent_id is not None:
             if include_global:
                 base = base.filter(
@@ -269,6 +291,8 @@ class MemoryService:
         agent_id: str | None,
         query_text: str,
         limit: int = 10,
+        workspace_id: str | None = None,
+        user_id: str | None = None,
     ) -> list[AgentMemory]:
         """Selects the closest existing agent memories for targeted deduplication/consolidation.
 
@@ -276,6 +300,8 @@ class MemoryService:
             agent_id (str | None): Agent UUID scoping the memories.
             query_text (str): Current turn text used to find related memories.
             limit (int, optional): Maximum candidates returned. Defaults to 10.
+            workspace_id (str | None, optional): Workspace the memories must belong to.
+            user_id (str | None, optional): User whose memories may be updated.
 
         Returns:
             list[AgentMemory]: Top related existing memories for this agent.
@@ -285,6 +311,8 @@ class MemoryService:
             agent_id=agent_id,
             include_global=False,
             pool_limit=40,
+            workspace_id=workspace_id,
+            user_id=user_id,
         )
         if not candidates:
             return []
@@ -301,6 +329,8 @@ class MemoryService:
         query: str,
         agent_id: str | None = None,
         limit: int = 6,
+        workspace_id: str | None = None,
+        user_id: str | None = None,
     ) -> list[AgentMemory]:
         """Retrieves and ranks the most relevant long-term memories for a user query.
 
@@ -308,6 +338,10 @@ class MemoryService:
             query (str): Current user message text used for lexical relevance scoring.
             agent_id (str | None, optional): Active agent UUID (includes global memories).
             limit (int, optional): Maximum number of memories returned. Defaults to 6.
+            workspace_id (str | None, optional): Active workspace; nothing is returned
+                without it.
+            user_id (str | None, optional): Active user, whose memories are added to the
+                workspace-wide ones.
 
         Returns:
             list[AgentMemory]: Top-ranked long-term memories with refreshed access stats.
@@ -317,6 +351,8 @@ class MemoryService:
             agent_id=agent_id,
             include_global=agent_id is not None,
             pool_limit=80,
+            workspace_id=workspace_id,
+            user_id=user_id,
         )
         if not candidates:
             return []

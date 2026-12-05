@@ -18,6 +18,12 @@ from sqlalchemy.orm import Session
 
 from app.engine.builtin_tools import BUILTIN_TOOLS_REGISTRY, execute_builtin_tool
 from app.engine.mcp_client import call_mcp_tool, list_mcp_tool_schemas
+from app.engine.mcp_sessions import (
+    cached_tool_schemas,
+    call_tool_in_run,
+    current_mcp_sessions,
+    server_fingerprint,
+)
 from app.engine.policies import (
     AgentPolicyConfig,
     approval_manager,
@@ -31,6 +37,7 @@ from app.models.mcp import McpServerPayload
 from app.providers.llm.langchain_provider import LangChainModelProvider
 from app.services.mcp_catalog import runtime_stdio_payload
 from app.services.mcp_secrets import decrypt_secret_map
+from app.services.observability import get_telemetry_context
 
 logger = logging.getLogger(__name__)
 
@@ -208,8 +215,15 @@ async def build_mcp_structured_tools(server_row: McpServer) -> list[StructuredTo
     if payload is None:
         logger.warning(f"[MCP Tools] '{server_row.name}' is not allowed by the stdio policy")
         return []
+    workspace_id = server_row.workspace_id
+    key = server_fingerprint(server_row.id, payload)
+
+    async def _discover() -> list[dict[str, Any]]:
+        return await list_mcp_tool_schemas(payload, workspace_id=workspace_id)
+
     try:
-        schemas = await list_mcp_tool_schemas(payload, workspace_id=server_row.workspace_id)
+        # [Fast Start] Cached tool lists avoid connecting to every server on every turn
+        schemas = await cached_tool_schemas(key, payload, workspace_id, _discover)
     except Exception as exc:
         logger.warning(f"[MCP Tools] Could not discover tools from '{server_row.name}': {exc}")
         return []
@@ -227,10 +241,17 @@ async def build_mcp_structured_tools(server_row: McpServer) -> list[StructuredTo
         async def _run_mcp(
             _payload: McpServerPayload = payload,
             _tool_name: str = remote_name,
-            _workspace_id: str | None = server_row.workspace_id,
+            _workspace_id: str | None = workspace_id,
+            _key: str = key,
             **kwargs: Any,
         ) -> str:
             cleaned_args = {k: v for k, v in kwargs.items() if v is not None}
+            sessions = current_mcp_sessions()
+            if sessions is not None:
+                # [Stateful Servers] Same connection for every call of the run (e.g. one browser)
+                return await call_tool_in_run(
+                    sessions, _key, _payload, _tool_name, cleaned_args, _workspace_id
+                )
             return await call_mcp_tool(
                 _payload, _tool_name, cleaned_args, workspace_id=_workspace_id
             )
@@ -264,6 +285,7 @@ async def build_langchain_tools_for_agent(
 
     resolved_tools: list[StructuredTool] = []
     seen_names: set[str] = set()
+    server_rows: list[McpServer] = []
 
     for entry in agent.tools:
         if not isinstance(entry, dict):
@@ -290,13 +312,16 @@ async def build_langchain_tools_for_agent(
                 )
                 .first()
             )
-            if not server_row:
-                continue
-            mcp_tools = await build_mcp_structured_tools(server_row)
-            for mt in mcp_tools:
-                if mt.name not in seen_names:
-                    resolved_tools.append(mt)
-                    seen_names.add(mt.name)
+            if server_row and server_row not in server_rows:
+                server_rows.append(server_row)
+
+    # [Parallel Discovery] Servers are independent: one slow server no longer delays the others
+    discovered = await asyncio.gather(*(build_mcp_structured_tools(row) for row in server_rows))
+    for mcp_tools in discovered:
+        for mt in mcp_tools:
+            if mt.name not in seen_names:
+                resolved_tools.append(mt)
+                seen_names.add(mt.name)
 
     return resolved_tools
 
@@ -544,8 +569,9 @@ async def _run_streaming_calls(
             round, in order.
         tool_map (dict[str, StructuredTool]): Available tools.
         policy (AgentPolicyConfig | None): Agent policy.
-        blocked_sigs (set[str]): Signatures already called (duplicates) or of disabled tools;
-            those calls are left to the regular loop. Updated with the calls started here.
+        blocked_sigs (set[str]): Signatures that would be duplicates (identical call with
+            nothing run since) or belong to disabled tools; those calls are left to the
+            regular loop. Updated with the calls started here.
         results (dict[str, tuple[str, bool, int]]): Filled with ``(output, ok, latency_ms)``
             by call id.
 
@@ -839,7 +865,10 @@ async def run_agent_tool_loop(
     bound_model = chat_model.bind_tools(tools)
     # [ReAct / Plan-and-Solve] Guide the model to discover schemas/resources before acting
     working_messages = _with_react_guidance(messages)
-    seen_calls: set[str] = set()
+    # [Duplicate Guard] An identical call is only pointless if nothing ran since: each executed
+    # call bumps the state version, and a signature records the version its call produced
+    seen_calls: dict[str, int] = {}
+    state_version = 0
     consecutive_failures: dict[str, int] = {}
     error_counts: dict[tuple[str, str], int] = {}
     disabled_tools: set[str] = set()
@@ -872,7 +901,7 @@ async def run_agent_tool_loop(
             for index, tc in enumerate(tool_calls)
         ]
         streamed_results: dict[str, tuple[str, bool, int]] = {}
-        blocked_sigs = set(seen_calls) | {
+        blocked_sigs = {sig for sig, version in seen_calls.items() if version == state_version} | {
             f"{name}:{json.dumps(tc.get('args') or {}, sort_keys=True, default=str)}"
             for _, tc in round_calls
             if (name := str(tc.get("name", ""))) in disabled_tools
@@ -897,7 +926,8 @@ async def run_agent_tool_loop(
                 }
 
             if streamed is not None:
-                seen_calls.add(call_sig)
+                state_version += 1
+                seen_calls[call_sig] = state_version
                 result_str, ok, latency_ms = streamed
             elif tc_name in disabled_tools:
                 remaining_names = [t.name for t in tools if t.name not in disabled_tools]
@@ -912,12 +942,13 @@ async def run_agent_tool_loop(
                     }
                 )
                 ok, latency_ms = False, 0
-            elif call_sig in seen_calls:
+            elif seen_calls.get(call_sig) == state_version:
                 result_str = json.dumps(
                     {
                         "error": (
-                            f"Duplicate call to '{tc_name}' with identical arguments skipped. "
-                            "Use the previous result or answer the user directly."
+                            f"Duplicate call to '{tc_name}' with identical arguments skipped: "
+                            "nothing ran since the identical call. Use its result or answer "
+                            "the user directly."
                         )
                     }
                 )
@@ -941,10 +972,14 @@ async def run_agent_tool_loop(
                         )
                         ok, latency_ms = False, 0
                     else:
+                        # [HITL Owner] The run's user is the only one allowed to decide
+                        run_ctx = get_telemetry_context()
                         req = approval_manager.create_request(
                             tool_name=tc_name,
                             arguments=tc_args,
                             reason=policy_decision.reason,
+                            workspace_id=run_ctx.workspace_id if run_ctx else None,
+                            user_id=run_ctx.user_id if run_ctx else None,
                         )
                         yield {
                             "type": "approval_required",
@@ -965,11 +1000,13 @@ async def run_agent_tool_loop(
                             )
                             ok, latency_ms = False, 0
                         else:
-                            seen_calls.add(call_sig)
                             result_str, ok, latency_ms = await _execute_single_tool(tool_map, tc)
+                            state_version += 1
+                            seen_calls[call_sig] = state_version
                 else:
-                    seen_calls.add(call_sig)
                     result_str, ok, latency_ms = await _execute_single_tool(tool_map, tc)
+                    state_version += 1
+                    seen_calls[call_sig] = state_version
 
             if streamed is None:
                 yield {

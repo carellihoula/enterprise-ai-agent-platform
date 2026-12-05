@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.tools import StructuredTool
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -131,3 +132,47 @@ async def test_run_agent_tool_loop_executes_tool_calls_and_streams_final_answer(
         assert tool_msg_payload["result"]["result"] == 42
     finally:
         db.close()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_guard_allows_repeats_after_state_changes() -> None:
+    """An identical call runs again once another tool ran in between, not right after itself."""
+    runs: list[str] = []
+
+    async def snapshot() -> str:
+        runs.append("snapshot")
+        return f"page {len(runs)}"
+
+    async def click() -> str:
+        runs.append("click")
+        return "clicked"
+
+    tools = [
+        StructuredTool.from_function(coroutine=snapshot, name="snapshot", description="Read page"),
+        StructuredTool.from_function(coroutine=click, name="click", description="Click"),
+    ]
+
+    def call(name: str, index: int) -> AIMessage:
+        return AIMessage(
+            content="",
+            tool_calls=[{"name": name, "args": {}, "id": f"c{index}", "type": "tool_call"}],
+        )
+
+    bound = MagicMock()
+    bound.ainvoke = AsyncMock(
+        side_effect=[
+            call("snapshot", 1),
+            call("click", 2),
+            call("snapshot", 3),
+            call("snapshot", 4),
+            AIMessage(content="Done"),
+        ]
+    )
+    model = MagicMock()
+    model.bind_tools = MagicMock(return_value=bound)
+
+    events = [e async for e in run_agent_tool_loop(model, [HumanMessage(content="go")], tools)]
+
+    assert runs == ["snapshot", "click", "snapshot"]
+    skipped = [e for e in events if e["type"] == "tool_end" and e["ok"] is False]
+    assert len(skipped) == 1 and "Duplicate call" in skipped[0]["output"]

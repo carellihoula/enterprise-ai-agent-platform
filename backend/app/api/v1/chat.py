@@ -30,6 +30,7 @@ from app.engine.langchain_tools import (
     run_agent_tool_loop,
 )
 from app.engine.long_term_memory import consolidate_turn_memories, format_long_term_memory_block
+from app.engine.mcp_sessions import McpRunSessions, use_mcp_sessions
 from app.engine.policies import (
     AgentPolicyConfig,
     approval_manager,
@@ -242,6 +243,8 @@ def _prepare_messages_context(
         tools (list[Any] | None, optional): Bound tools whose schemas consume prompt tokens.
         max_output_tokens (int | None, optional): Requested max completion tokens.
         agent_id (str | None, optional): Active Agent UUID for long-term memory scoping.
+        workspace_id (str | None, optional): Active workspace; scopes memories and sessions.
+        user_id (str | None, optional): Active user; scopes memories and sessions.
 
     Returns:
         tuple[list[ChatMessage], str | None, int]: Context messages array, validated session ID,
@@ -254,7 +257,11 @@ def _prepare_messages_context(
     lt_block: str | None = None
     try:
         lt_memories = MemoryService(db).retrieve_relevant_memories(
-            query=latest_user_query, agent_id=agent_id, limit=6
+            query=latest_user_query,
+            agent_id=agent_id,
+            limit=6,
+            workspace_id=workspace_id,
+            user_id=user_id,
         )
         lt_block = format_long_term_memory_block(lt_memories)
     except Exception as exc:
@@ -839,7 +846,9 @@ async def resolve_tool_approval(
     db: Annotated[Session, Depends(get_db)],
 ) -> dict[str, str]:
     """Resolves a pending Human-in-the-Loop tool approval request."""
-    resolved = approval_manager.resolve(approval_id, payload.decision)
+    resolved = approval_manager.resolve(
+        approval_id, payload.decision, workspace_id=ctx.workspace_id, user_id=ctx.user_id
+    )
     if not resolved:
         raise DomainError(
             message=f"Approval request '{approval_id}' not found or already expired.",
@@ -903,7 +912,10 @@ async def generate_chat(
         default_headers=resolved_headers,
     )
     agent_policy = parse_agent_policies(target_agent.policies if target_agent else None)
-    agent_tools = await build_langchain_tools_for_agent(target_agent, db)
+    # [MCP Sessions] One connection per server for the whole turn, opened on first use
+    run_sessions = McpRunSessions()
+    with use_mcp_sessions(run_sessions):
+        agent_tools = await build_langchain_tools_for_agent(target_agent, db)
     # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
     agent_tools.extend(build_knowledge_tools(db, target_agent))
     agent_tools.extend(build_skill_tools(agent_skills))
@@ -946,21 +958,22 @@ async def generate_chat(
             lc_messages = provider._format_messages(full_messages, resolved_system_prompt)
             collected_parts: list[str] = []
             recorded_steps: list[dict[str, Any]] = []
-            async for evt in run_agent_tool_loop(
-                provider.chat_model,
-                lc_messages,
-                agent_tools,
-                policy=agent_policy,
-                allow_hitl=False,
-            ):
-                evt_type = evt.get("type")
-                if evt_type == "token":
-                    collected_parts.append(str(evt.get("delta_content", "")))
-                elif evt_type in ("think", "think_delta"):
-                    if resolved_enable_reasoning:
+            with use_mcp_sessions(run_sessions):
+                async for evt in run_agent_tool_loop(
+                    provider.chat_model,
+                    lc_messages,
+                    agent_tools,
+                    policy=agent_policy,
+                    allow_hitl=False,
+                ):
+                    evt_type = evt.get("type")
+                    if evt_type == "token":
+                        collected_parts.append(str(evt.get("delta_content", "")))
+                    elif evt_type in ("think", "think_delta"):
+                        if resolved_enable_reasoning:
+                            _record_trace_event(recorded_steps, evt)
+                    else:
                         _record_trace_event(recorded_steps, evt)
-                else:
-                    _record_trace_event(recorded_steps, evt)
             final_text = "".join(collected_parts)
             if target_session_id:
                 await _persist_chat_turn(
@@ -1022,6 +1035,7 @@ async def generate_chat(
         turn_error = exc
         raise
     finally:
+        await run_sessions.aclose()
         end_span(turn_span, turn_error)
 
 
@@ -1069,7 +1083,10 @@ async def stream_chat(
         default_headers=resolved_headers,
     )
     agent_policy = parse_agent_policies(target_agent.policies if target_agent else None)
-    agent_tools = await build_langchain_tools_for_agent(target_agent, db)
+    # [MCP Sessions] One connection per server for the whole turn, opened on first use
+    run_sessions = McpRunSessions()
+    with use_mcp_sessions(run_sessions):
+        agent_tools = await build_langchain_tools_for_agent(target_agent, db)
     # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
     agent_tools.extend(build_knowledge_tools(db, target_agent))
     agent_tools.extend(build_skill_tools(agent_skills))
@@ -1119,36 +1136,37 @@ async def stream_chat(
         try:
             if agent_tools and isinstance(provider, LangChainModelProvider):
                 lc_messages = provider._format_messages(full_messages, resolved_system_prompt)
-                async for evt in run_agent_tool_loop(
-                    provider.chat_model,
-                    lc_messages,
-                    agent_tools,
-                    policy=agent_policy,
-                    allow_hitl=True,
-                ):
-                    evt_type = evt.get("type")
-                    if evt_type in (
-                        "tool_start",
-                        "tool_end",
-                        "approval_required",
-                        "subagent_event",
+                with use_mcp_sessions(run_sessions):
+                    async for evt in run_agent_tool_loop(
+                        provider.chat_model,
+                        lc_messages,
+                        agent_tools,
+                        policy=agent_policy,
+                        allow_hitl=True,
                     ):
-                        if evt_type != "approval_required":
-                            _record_trace_event(recorded_steps, evt)
-                        yield f"data: {json.dumps({'tool_event': evt})}\n\n"
-                    elif evt_type in ("think", "think_delta"):
-                        # [Config Gate] Only capture and stream reasoning when enabled in assistant config
-                        if resolved_enable_reasoning:
-                            _record_trace_event(recorded_steps, evt)
+                        evt_type = evt.get("type")
+                        if evt_type in (
+                            "tool_start",
+                            "tool_end",
+                            "approval_required",
+                            "subagent_event",
+                        ):
+                            if evt_type != "approval_required":
+                                _record_trace_event(recorded_steps, evt)
                             yield f"data: {json.dumps({'tool_event': evt})}\n\n"
-                    elif evt_type == "token":
-                        delta = str(evt.get("delta_content", ""))
-                        accumulated_content += delta
-                        stream_payload: dict[str, Any] = {
-                            "delta_content": delta,
-                            "finish_reason": "stop",
-                        }
-                        yield f"data: {json.dumps(stream_payload)}\n\n"
+                        elif evt_type in ("think", "think_delta"):
+                            # [Config Gate] Only capture and stream reasoning when enabled in assistant config
+                            if resolved_enable_reasoning:
+                                _record_trace_event(recorded_steps, evt)
+                                yield f"data: {json.dumps({'tool_event': evt})}\n\n"
+                        elif evt_type == "token":
+                            delta = str(evt.get("delta_content", ""))
+                            accumulated_content += delta
+                            stream_payload: dict[str, Any] = {
+                                "delta_content": delta,
+                                "finish_reason": "stop",
+                            }
+                            yield f"data: {json.dumps(stream_payload)}\n\n"
             else:
                 async for chunk in provider.stream(
                     messages=full_messages,
@@ -1201,6 +1219,8 @@ async def stream_chat(
             yield f"data: {json.dumps(error_payload)}\n\n"
         finally:
             # [Disconnect Safety] Runs on GeneratorExit too, so aborted streams still close the span
+            # and stop the sandboxes of the turn
+            await run_sessions.aclose()
             end_span(turn_span, turn_error)
 
     # [Streaming] Return HTTP StreamingResponse with SSE headers

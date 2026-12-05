@@ -117,18 +117,24 @@ async def test_approval_manager_approve_reject_and_timeout() -> None:
     """Verifies async HITL approval resolution, rejection, and timeout fallback."""
     manager = ApprovalManager()
 
-    req_ok = manager.create_request("write_file", {"path": "x.txt"}, "High impact")
+    owner = {"workspace_id": "ws-1", "user_id": "user-1"}
+    req_ok = manager.create_request("write_file", {"path": "x.txt"}, "High impact", **owner)
     waiter_ok = asyncio.create_task(manager.wait_for_decision(req_ok.approval_id, 2.0))
     await asyncio.sleep(0)
-    assert manager.resolve(req_ok.approval_id, "approve") is True
+    # [Authorization] Another user, another workspace, or an ownerless request cannot be decided
+    assert manager.resolve(req_ok.approval_id, "approve", "ws-1", "user-2") is False
+    assert manager.resolve(req_ok.approval_id, "approve", "ws-2", "user-1") is False
+    assert manager.resolve(req_ok.approval_id, "approve", **owner) is True
     assert await waiter_ok == "approve"
     # [State] Once resolved and popped, duplicate resolutions must return False
-    assert manager.resolve(req_ok.approval_id, "reject") is False
+    assert manager.resolve(req_ok.approval_id, "reject", **owner) is False
+    ownerless = manager.create_request("write_file", {}, "High impact")
+    assert manager.resolve(ownerless.approval_id, "approve", **owner) is False
 
-    req_no = manager.create_request("delete_item", {"id": 1}, "High impact")
+    req_no = manager.create_request("delete_item", {"id": 1}, "High impact", **owner)
     waiter_no = asyncio.create_task(manager.wait_for_decision(req_no.approval_id, 2.0))
     await asyncio.sleep(0)
-    assert manager.resolve(req_no.approval_id, "reject") is True
+    assert manager.resolve(req_no.approval_id, "reject", **owner) is True
     assert await waiter_no == "reject"
 
     req_timeout = manager.create_request("exec_cmd", {"cmd": "ls"}, "High impact")

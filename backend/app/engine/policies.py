@@ -288,12 +288,19 @@ def redact_sensitive_data(text: str) -> str:
 
 @dataclass(slots=True)
 class PendingApproval:
-    """In-memory synchronization handle for a paused HITL tool approval request."""
+    """In-memory synchronization handle for a paused HITL tool approval request.
+
+    Attributes:
+        workspace_id (str | None): Workspace of the run that asked for approval.
+        user_id (str | None): User whose run asked for approval; only they can decide.
+    """
 
     approval_id: str
     tool_name: str
     arguments: dict[str, Any]
     reason: str
+    workspace_id: str | None = None
+    user_id: str | None = None
     event: asyncio.Event = field(default_factory=asyncio.Event)
     decision: Literal["approve", "reject"] | None = None
 
@@ -309,6 +316,8 @@ class ApprovalManager:
         tool_name: str,
         arguments: dict[str, Any],
         reason: str,
+        workspace_id: str | None = None,
+        user_id: str | None = None,
     ) -> PendingApproval:
         """Registers a new pending approval handle for a tool call.
 
@@ -316,6 +325,8 @@ class ApprovalManager:
             tool_name (str): Tool awaiting operator decision.
             arguments (dict[str, Any]): Arguments proposed by the LLM.
             reason (str): Policy justification shown to the operator.
+            workspace_id (str | None): Workspace of the run.
+            user_id (str | None): User of the run, the only one allowed to decide.
 
         Returns:
             PendingApproval: Registered approval handle with unique ID.
@@ -326,6 +337,8 @@ class ApprovalManager:
             tool_name=tool_name,
             arguments=arguments,
             reason=reason,
+            workspace_id=workspace_id,
+            user_id=user_id,
         )
         self._pending[approval_id] = req
         return req
@@ -354,18 +367,33 @@ class ApprovalManager:
         finally:
             self._pending.pop(approval_id, None)
 
-    def resolve(self, approval_id: str, decision: Literal["approve", "reject"]) -> bool:
+    def resolve(
+        self,
+        approval_id: str,
+        decision: Literal["approve", "reject"],
+        workspace_id: str,
+        user_id: str,
+    ) -> bool:
         """Resolves a waiting approval request with an operator decision.
 
         Args:
             approval_id (str): Target pending approval identifier.
             decision (Literal["approve", "reject"]): Operator decision.
+            workspace_id (str): Workspace of the caller.
+            user_id (str): Caller deciding.
 
         Returns:
-            bool: True if a pending request was found and unblocked, else False.
+            bool: True if a pending request of this caller was found and unblocked, else
+            False (unknown, already decided, or owned by someone else).
         """
         req = self._pending.get(approval_id)
-        if not req:
+        # [Authorization] Only the user whose run paused may decide; unknown owners fail closed
+        if (
+            not req
+            or req.workspace_id is None
+            or req.user_id is None
+            or (req.workspace_id, req.user_id) != (workspace_id, user_id)
+        ):
             return False
         req.decision = decision
         req.event.set()

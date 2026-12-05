@@ -6,6 +6,7 @@ a disposable, ephemeral Docker sandbox container with zero access to backend sec
 """
 
 import asyncio
+import contextlib
 import ipaddress
 import os
 import shutil
@@ -509,6 +510,95 @@ async def probe_mcp_server(
         )
 
 
+def connect_timeout(payload: McpServerPayload) -> float:
+    """Returns how long opening a server connection may take.
+
+    Args:
+        payload (McpServerPayload): Server configuration.
+
+    Returns:
+        float: Seconds; stdio sandboxes get longer to start their container.
+    """
+    return 60.0 if payload.type == "stdio" else 15.0
+
+
+async def discover_tool_schemas(session: ClientSession) -> list[dict[str, Any]]:
+    """Lists full tool schemas (name, description, inputSchema) on an open session.
+
+    Args:
+        session (ClientSession): Initialized MCP session.
+
+    Returns:
+        list[dict[str, Any]]: Tool schema dicts.
+    """
+    tools_result = await session.list_tools()
+    return [
+        {
+            "name": t.name,
+            "description": (getattr(t, "description", None) or "").strip(),
+            # [SDK Compatibility] mcp.types.Tool exposes `input_schema` (snake_case)
+            "inputSchema": (
+                getattr(t, "inputSchema", None)
+                or getattr(t, "input_schema", None)
+                or {"type": "object", "properties": {}}
+            ),
+        }
+        for t in getattr(tools_result, "tools", [])
+    ]
+
+
+def format_tool_result(result: Any, tool_name: str) -> str:
+    """Turns an MCP tool result into text for the model.
+
+    Args:
+        result (Any): ``CallToolResult`` returned by the server.
+        tool_name (str): Called tool, for the error message.
+
+    Returns:
+        str: Text content of the result.
+
+    Raises:
+        RuntimeError: If the server flagged the result as an error.
+    """
+    parts: list[str] = []
+    for item in getattr(result, "content", []) or []:
+        text = getattr(item, "text", None)
+        parts.append(str(text) if text is not None else str(item))
+    output_text = "\n".join(parts) if parts else str(result)
+    if getattr(result, "isError", False):
+        raise RuntimeError(output_text or f"MCP tool '{tool_name}' returned an error.")
+    return output_text
+
+
+async def hold_mcp_session(
+    payload: McpServerPayload,
+    on_ready: Callable[[ClientSession], None],
+    stop: asyncio.Event,
+    workspace_id: str | None = None,
+    max_seconds: float = 900.0,
+) -> None:
+    """Opens a server connection and keeps it open until ``stop`` is set.
+
+    The MCP SDK transports must be opened and closed by the same task, so a long-lived
+    connection is held by a dedicated task while other tasks use the session.
+
+    Args:
+        payload (McpServerPayload): Server configuration.
+        on_ready (Callable[[ClientSession], None]): Receives the initialized session.
+        stop (asyncio.Event): Set to close the connection.
+        workspace_id (str | None): Owning workspace, which selects the sandbox cache.
+        max_seconds (float): Closes the connection after this time even without ``stop``.
+    """
+
+    async def _hold(session: ClientSession) -> None:
+        on_ready(session)
+        # [Leak Guard] A run that never closes its sessions cannot keep a sandbox running forever
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=max_seconds)
+
+    await _probe_transport(payload, {}, _hold, workspace_id)
+
+
 async def list_mcp_tool_schemas(
     payload: McpServerPayload,
     timeout_seconds: float | None = None,
@@ -524,33 +614,12 @@ async def list_mcp_tool_schemas(
     Returns:
         list[dict[str, Any]]: List of tool schema dicts.
     """
-    effective_timeout = (
-        timeout_seconds
-        if timeout_seconds is not None
-        else (60.0 if payload.type == "stdio" else 15.0)
-    )
-
-    async def _discover(session: ClientSession) -> list[dict[str, Any]]:
-        tools_result = await session.list_tools()
-        return [
-            {
-                "name": t.name,
-                "description": (getattr(t, "description", None) or "").strip(),
-                # [SDK Compatibility] mcp.types.Tool exposes `input_schema` (snake_case)
-                "inputSchema": (
-                    getattr(t, "inputSchema", None)
-                    or getattr(t, "input_schema", None)
-                    or {"type": "object", "properties": {}}
-                ),
-            }
-            for t in getattr(tools_result, "tools", [])
-        ]
-
+    effective_timeout = timeout_seconds if timeout_seconds is not None else connect_timeout(payload)
     diagnostics: dict[str, Any] = {}
     return cast(
         list[dict[str, Any]],
         await asyncio.wait_for(
-            _probe_transport(payload, diagnostics, _discover, workspace_id),
+            _probe_transport(payload, diagnostics, discover_tool_schemas, workspace_id),
             timeout=effective_timeout,
         ),
     )
@@ -577,18 +646,9 @@ async def call_mcp_tool(
     """
 
     async def _invoke(session: ClientSession) -> str:
-        result = await session.call_tool(tool_name, arguments=arguments)
-        parts: list[str] = []
-        for item in getattr(result, "content", []) or []:
-            text = getattr(item, "text", None)
-            if text is not None:
-                parts.append(str(text))
-            else:
-                parts.append(str(item))
-        output_text = "\n".join(parts) if parts else str(result)
-        if getattr(result, "isError", False):
-            raise RuntimeError(output_text or f"MCP tool '{tool_name}' returned an error.")
-        return output_text
+        return format_tool_result(
+            await session.call_tool(tool_name, arguments=arguments), tool_name
+        )
 
     diagnostics: dict[str, Any] = {}
     return cast(

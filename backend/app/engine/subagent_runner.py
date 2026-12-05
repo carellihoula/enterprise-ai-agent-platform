@@ -21,6 +21,7 @@ from app.engine.langchain_tools import (
     build_langchain_tools_for_agent,
     run_agent_tool_loop,
 )
+from app.engine.mcp_sessions import mcp_run_sessions
 from app.engine.policies import parse_agent_policies
 from app.models.agent import SubagentSettings
 from app.models.entities import Agent
@@ -199,32 +200,39 @@ async def stream_subagent_task(
         dict[str, Any]: Forwarded tool events, then a ``result`` event with ``output`` and
         ``ok``.
     """
-    try:
-        run = await prepare_subagent_run(subagent_id, workspace_id)
-    except Exception as exc:
-        logger.warning(f"[Sub-agent] Could not start '{subagent_id}': {exc}")
-        yield {"type": "result", "output": f"Sub-agent could not start: {exc}", "ok": False}
-        return
-    with telemetry_scope(**run.telemetry):
+    # [Own Sessions] A sub-agent never shares MCP connections (e.g. a browser) with the agent
+    # or with sub-agents running in parallel; they close when its task ends
+    async with mcp_run_sessions():
         try:
-            async with asyncio.timeout(run.settings.timeout_seconds):
-                async for evt in _run_events(run, task):
-                    if evt["type"] == "result":
-                        yield {**evt, "ok": True}
-                        return
-                    yield evt
-        except TimeoutError:
-            yield {
-                "type": "result",
-                "output": (
-                    f"Sub-agent '{run.name}' stopped after {run.settings.timeout_seconds} s "
-                    "without finishing the task."
-                ),
-                "ok": False,
-            }
+            run = await prepare_subagent_run(subagent_id, workspace_id)
         except Exception as exc:
-            logger.warning(f"[Sub-agent] '{run.name}' failed: {exc}")
-            yield {"type": "result", "output": f"Sub-agent '{run.name}' failed: {exc}", "ok": False}
+            logger.warning(f"[Sub-agent] Could not start '{subagent_id}': {exc}")
+            yield {"type": "result", "output": f"Sub-agent could not start: {exc}", "ok": False}
+            return
+        with telemetry_scope(**run.telemetry):
+            try:
+                async with asyncio.timeout(run.settings.timeout_seconds):
+                    async for evt in _run_events(run, task):
+                        if evt["type"] == "result":
+                            yield {**evt, "ok": True}
+                            return
+                        yield evt
+            except TimeoutError:
+                yield {
+                    "type": "result",
+                    "output": (
+                        f"Sub-agent '{run.name}' stopped after {run.settings.timeout_seconds} s "
+                        "without finishing the task."
+                    ),
+                    "ok": False,
+                }
+            except Exception as exc:
+                logger.warning(f"[Sub-agent] '{run.name}' failed: {exc}")
+                yield {
+                    "type": "result",
+                    "output": f"Sub-agent '{run.name}' failed: {exc}",
+                    "ok": False,
+                }
 
 
 class _DelegateArgs(BaseModel):

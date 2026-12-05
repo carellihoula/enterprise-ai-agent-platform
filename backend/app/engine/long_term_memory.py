@@ -10,7 +10,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy.orm import Session
 
-from app.models.entities import AgentMemory
+from app.models.entities import AgentMemory, ConversationSession
 from app.providers.llm.base import ChatMessage, MessageRole
 from app.services.memory_service import MemoryService
 
@@ -156,6 +156,7 @@ def _promote_deterministic_procedural_memories(
     session_id: str,
     tool_events: list[dict[str, Any]],
     existing: list[AgentMemory],
+    scope: dict[str, str | None],
 ) -> int:
     """Promotes verified tool recovery lessons deterministically with zero LLM cost.
 
@@ -165,6 +166,7 @@ def _promote_deterministic_procedural_memories(
         session_id (str): Current conversation session UUID.
         tool_events (list[dict[str, Any]]): `tool_end` trace events from the turn.
         existing (list[AgentMemory]): Candidate existing memories for deduplication.
+        scope (dict[str, str | None]): ``workspace_id`` and ``user_id`` of the session.
 
     Returns:
         int: Number of deterministic procedural memories created.
@@ -196,6 +198,7 @@ def _promote_deterministic_procedural_memories(
                 source_session_id=session_id,
                 tags=[t_name.lower(), "tool", "recovery"],
                 importance=0.65,
+                **scope,
             )
             created += 1
     return created
@@ -230,12 +233,20 @@ async def consolidate_turn_memories(
     if not should_run_llm_consolidation(user_text, tool_events, message_count=message_count):
         return 0
 
+    session = db.get(ConversationSession, session_id)
+    if session is None or not session.workspace_id:
+        return 0
+    # [Tenant Isolation] Memories belong to the workspace and user of the conversation
+    scope: dict[str, str | None] = {
+        "workspace_id": session.workspace_id,
+        "user_id": session.user_id,
+    }
     service = MemoryService(db)
     query_context = (
         f"{user_text.strip()[:400]} {' '.join(str(s.get('tool_name') or '') for s in tool_events)}"
     )
     existing = service.find_candidate_memories_for_update(
-        agent_id=agent_id, query_text=query_context, limit=10
+        agent_id=agent_id, query_text=query_context, limit=10, **scope
     )
     applied = _promote_deterministic_procedural_memories(
         service=service,
@@ -243,6 +254,7 @@ async def consolidate_turn_memories(
         session_id=session_id,
         tool_events=tool_events,
         existing=existing,
+        scope=scope,
     )
     existing_json = json.dumps(
         [{"id": m.id, "type": m.memory_type, "content": m.content} for m in existing],
@@ -308,6 +320,7 @@ async def consolidate_turn_memories(
                 source_session_id=session_id,
                 tags=tags,
                 importance=importance,
+                **scope,
             )
             applied += 1
         elif op == "UPDATE" and content:
