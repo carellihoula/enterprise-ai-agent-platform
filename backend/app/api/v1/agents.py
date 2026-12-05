@@ -32,6 +32,7 @@ from app.models.auth import (
 )
 from app.models.entities import Agent
 from app.models.knowledge import KnowledgeBase
+from app.models.skills import AgentSkill, Skill
 from app.services.knowledge.ingestion import purge_knowledge_base
 
 router = APIRouter(prefix="/agents", tags=["Agents"])
@@ -81,6 +82,60 @@ def _agent_user_ids_map(db: Session, agent_ids: list[str]) -> dict[str, list[str
     for agent_id, user_id in rows:
         mapping.setdefault(agent_id, []).append(user_id)
     return mapping
+
+
+def _agent_skill_ids_map(db: Session, agent_ids: list[str]) -> dict[str, list[str]]:
+    """Loads attached skill UUIDs keyed by agent ID for a batch of agents.
+
+    Args:
+        db (Session): Database session.
+        agent_ids (list[str]): Agent UUIDs.
+
+    Returns:
+        dict[str, list[str]]: Skill UUIDs by agent id.
+    """
+    if not agent_ids:
+        return {}
+    rows = (
+        db.query(AgentSkill.agent_id, AgentSkill.skill_id)
+        .filter(AgentSkill.agent_id.in_(agent_ids))
+        .all()
+    )
+    mapping: dict[str, list[str]] = {}
+    for agent_id, skill_id in rows:
+        mapping.setdefault(agent_id, []).append(skill_id)
+    return mapping
+
+
+def _sync_agent_skills(
+    db: Session, agent_id: str, workspace_id: str, skill_ids: list[str]
+) -> list[str]:
+    """Replaces the skills of an agent, keeping only skills of its workspace.
+
+    Args:
+        db (Session): Database session.
+        agent_id (str): Agent UUID.
+        workspace_id (str): Workspace UUID; skills of other workspaces are ignored.
+        skill_ids (list[str]): Wanted skill UUIDs.
+
+    Returns:
+        list[str]: Skill UUIDs actually attached.
+    """
+    unique_ids = list(dict.fromkeys(sid.strip() for sid in skill_ids if sid.strip()))
+    valid_ids: list[str] = []
+    if unique_ids:
+        # [Tenant Isolation] A forged id from another workspace is silently dropped
+        rows = (
+            db.query(Skill.id)
+            .filter(Skill.workspace_id == workspace_id, Skill.id.in_(unique_ids))
+            .all()
+        )
+        found = {row[0] for row in rows}
+        valid_ids = [sid for sid in unique_ids if sid in found]
+    db.query(AgentSkill).filter(AgentSkill.agent_id == agent_id).delete(synchronize_session=False)
+    for sid in valid_ids:
+        db.add(AgentSkill(agent_id=agent_id, skill_id=sid))
+    return valid_ids
 
 
 def _can_access_agent(
@@ -177,11 +232,16 @@ def _to_response(
     shared_group_ids: list[str] | None = None,
     shared_user_ids: list[str] | None = None,
     creator_info: tuple[str | None, str] | None = None,
+    skill_ids: list[str] | None = None,
 ) -> AgentResponse:
     """Converts an Agent ORM entity into a public AgentResponse schema with masked credentials.
 
     Args:
         agent (Agent): Database ORM entity.
+        shared_group_ids (list[str] | None): Groups the agent is shared with.
+        shared_user_ids (list[str] | None): Users the agent is shared with.
+        creator_info (tuple[str | None, str] | None): Creator name and email.
+        skill_ids (list[str] | None): Skills attached to the agent.
 
     Returns:
         AgentResponse: Public response schema with masked API key credentials.
@@ -234,6 +294,7 @@ def _to_response(
         visibility=visibility,
         shared_group_ids=shared_group_ids or [],
         shared_user_ids=shared_user_ids or [],
+        skill_ids=skill_ids or [],
         has_api_key=bool(agent.api_key_encrypted),
         created_at=agent.created_at,
         updated_at=agent.updated_at,
@@ -268,12 +329,14 @@ def list_agents(
         )
     ]
     creators_map = _creator_info_map(db, [r.created_by for r in visible])
+    skills_map = _agent_skill_ids_map(db, [r.id for r in visible])
     return [
         _to_response(
             r,
             groups_map.get(r.id, []),
             users_map.get(r.id, []),
             creators_map.get(r.created_by) if r.created_by else None,
+            skills_map.get(r.id, []),
         )
         for r in visible
     ]
@@ -340,6 +403,7 @@ def create_agent(
         if is_shared
         else []
     )
+    skill_ids = _sync_agent_skills(db, record.id, ctx.workspace_id, payload.skill_ids)
     record_audit_event(
         db=db,
         action="agent.create",
@@ -358,6 +422,7 @@ def create_agent(
         shared_ids,
         shared_uids,
         creators_map.get(record.created_by) if record.created_by else None,
+        skill_ids,
     )
 
 
@@ -390,6 +455,7 @@ def get_agent(
         shared_ids,
         shared_uids,
         creators_map.get(record.created_by) if record.created_by else None,
+        _agent_skill_ids_map(db, [record.id]).get(record.id, []),
     )
 
 
@@ -488,6 +554,9 @@ def update_agent(
     else:
         shared_uids = _agent_user_ids_map(db, [record.id]).get(record.id, [])
 
+    if payload.skill_ids is not None:
+        _sync_agent_skills(db, record.id, ctx.workspace_id, payload.skill_ids)
+
     db.commit()
     db.refresh(record)
 
@@ -497,6 +566,7 @@ def update_agent(
         shared_ids,
         shared_uids,
         creators_map.get(record.created_by) if record.created_by else None,
+        _agent_skill_ids_map(db, [record.id]).get(record.id, []),
     )
 
 

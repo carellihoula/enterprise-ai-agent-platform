@@ -11,12 +11,14 @@ import {
   Activity,
   BarChart3,
   Settings,
+  Sparkles,
 } from "lucide-react";
 
 export type NavTabId =
   | "home"
   | "agents"
   | "workflows"
+  | "skills"
   | "tools"
   | "mcp"
   | "models"
@@ -54,6 +56,7 @@ export const WORKSPACE_ITEMS: NavItem[] = [
   { id: "home", label: "Home", icon: Home },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "workflows", label: "Workflows", icon: Workflow },
+  { id: "skills", label: "Skills", icon: Sparkles },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "mcp", label: "MCP", icon: Network },
   { id: "models", label: "Models", icon: Cpu },

@@ -69,6 +69,7 @@ from app.services.observability import (
     telemetry_scope,
 )
 from app.services.session_service import SessionService
+from app.services.skills import build_skill_tools, load_agent_skills, with_skills_catalog
 
 logger = logging.getLogger(__name__)
 _BACKGROUND_MEMORY_TASKS: set[asyncio.Task[Any]] = set()
@@ -897,6 +898,9 @@ async def generate_chat(
         _resolve_provider_credentials(payload, db, workspace_id=ctx.workspace_id)
     )
     target_agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
+    # [Skills] Only names and descriptions enter the prompt; full instructions load on demand
+    agent_skills = load_agent_skills(db, target_agent)
+    resolved_system_prompt = with_skills_catalog(resolved_system_prompt, agent_skills)
     resolved_enable_reasoning = (
         payload.enable_reasoning
         if payload.enable_reasoning is not None
@@ -925,6 +929,7 @@ async def generate_chat(
     agent_tools = await build_langchain_tools_for_agent(target_agent, db)
     # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
     agent_tools.extend(build_knowledge_tools(db, target_agent))
+    agent_tools.extend(build_skill_tools(agent_skills))
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,
@@ -1053,6 +1058,9 @@ async def stream_chat(
         _resolve_provider_credentials(payload, db, workspace_id=ctx.workspace_id)
     )
     target_agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
+    # [Skills] Only names and descriptions enter the prompt; full instructions load on demand
+    agent_skills = load_agent_skills(db, target_agent)
+    resolved_system_prompt = with_skills_catalog(resolved_system_prompt, agent_skills)
     resolved_enable_reasoning = (
         payload.enable_reasoning
         if payload.enable_reasoning is not None
@@ -1081,6 +1089,7 @@ async def stream_chat(
     agent_tools = await build_langchain_tools_for_agent(target_agent, db)
     # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
     agent_tools.extend(build_knowledge_tools(db, target_agent))
+    agent_tools.extend(build_skill_tools(agent_skills))
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,

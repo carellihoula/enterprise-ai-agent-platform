@@ -13,3 +13,4 @@ export * from "./ToolsEditor";
 export * from "./PoliciesEditor";
 export * from "./AgentVisibilitySelector";
 export * from "./knowledge";
+export * from "./skills";

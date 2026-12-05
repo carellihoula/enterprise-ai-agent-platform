@@ -24,6 +24,7 @@ import {
   PoliciesEditor,
   AgentVisibilitySelector,
   KnowledgeSection,
+  SkillsSection,
 } from "./assistant-config";
 import { useAssistantConfig } from "./assistant-config/useAssistantConfig";
 
@@ -38,6 +39,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
   onCreateAssistant,
   onUpdateAssistant,
   onOpenModelsConfig,
+  onOpenSkills,
 }) => {
   const {
     name,
@@ -66,6 +68,8 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     setKnowledge,
     tools,
     setTools,
+    skillIds,
+    setSkillIds,
     policies,
     setPolicies,
     currentApiKey,
@@ -183,6 +187,9 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           tools={tools}
           onChange={setTools}
         />
+
+        {/* 7a. Skills the agent loads on demand */}
+        <SkillsSection skillIds={skillIds} onChange={setSkillIds} onOpenSkills={onOpenSkills} />
 
         {/* 7b. Knowledge base files searched by the agent (RAG) */}
         <KnowledgeSection

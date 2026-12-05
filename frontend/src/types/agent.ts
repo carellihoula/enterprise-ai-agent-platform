@@ -58,6 +58,8 @@ export interface Agent {
   visibility?: AgentVisibility;
   shared_group_ids?: string[];
   shared_user_ids?: string[];
+  /** Workspace skills the agent may load on demand. */
+  skill_ids?: string[];
   has_api_key?: boolean;
   created_at: string;
   updated_at: string;
@@ -77,6 +79,7 @@ export interface AgentCreatePayload {
   visibility?: AgentVisibility;
   shared_group_ids?: string[];
   shared_user_ids?: string[];
+  skill_ids?: string[];
 }
 
 export interface AgentUpdatePayload {
@@ -93,6 +96,7 @@ export interface AgentUpdatePayload {
   visibility?: AgentVisibility;
   shared_group_ids?: string[];
   shared_user_ids?: string[];
+  skill_ids?: string[];
 }
 
 // [Compatibility Aliases]

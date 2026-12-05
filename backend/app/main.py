@@ -22,6 +22,7 @@ from app.api.v1.models import router as models_router
 from app.api.v1.observability import router as observability_router
 from app.api.v1.observability_pricing import router as observability_pricing_router
 from app.api.v1.sessions import router as sessions_router
+from app.api.v1.skills import router as skills_router
 from app.api.v1.tools import router as tools_router
 from app.api.v1.workspace import router as workspace_router
 from app.core.config import get_settings
@@ -93,6 +94,7 @@ app.include_router(models_router, prefix=settings.api_v1_prefix)
 app.include_router(tools_router, prefix=settings.api_v1_prefix)
 app.include_router(attachments_router, prefix=settings.api_v1_prefix)
 app.include_router(knowledge_router, prefix=settings.api_v1_prefix)
+app.include_router(skills_router, prefix=settings.api_v1_prefix)
 app.include_router(observability_router, prefix=settings.api_v1_prefix)
 app.include_router(observability_pricing_router, prefix=settings.api_v1_prefix)
 

@@ -116,6 +116,7 @@ class AgentCreate(BaseModel):
         policies (dict[str, Any] | list[dict[str, Any]]): Governance and safety guardrail policies.
         avatar (str | None): UI avatar identifier.
         is_default (bool): Whether this agent serves as the default for new sessions.
+        skill_ids (list[str]): Workspace skills the agent may load on demand.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -159,6 +160,10 @@ class AgentCreate(BaseModel):
         default_factory=list,
         description="Individual workspace member user UUIDs granted access when visibility is 'shared'",
     )
+    skill_ids: list[str] = Field(
+        default_factory=list,
+        description="Workspace skill UUIDs the agent may load on demand",
+    )
 
 
 class AgentUpdate(BaseModel):
@@ -174,6 +179,7 @@ class AgentUpdate(BaseModel):
         policies (dict[str, Any] | list[dict[str, Any]] | None): Updated safety policies.
         avatar (str | None): Updated avatar key.
         is_default (bool | None): Updated default status flag.
+        skill_ids (list[str] | None): Updated skills; omitted keeps the current ones.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -191,6 +197,7 @@ class AgentUpdate(BaseModel):
     visibility: AgentVisibility | None = None
     shared_group_ids: list[str] | None = None
     shared_user_ids: list[str] | None = None
+    skill_ids: list[str] | None = None
 
 
 class AgentResponse(BaseModel):
@@ -207,6 +214,7 @@ class AgentResponse(BaseModel):
         policies (dict[str, Any] | list[dict[str, Any]]): Governance guardrails.
         avatar (str | None): UI avatar icon.
         is_default (bool): Default agent indicator.
+        skill_ids (list[str]): Skills the agent may load.
         has_api_key (bool): Boolean indicator denoting if an encrypted API key is stored.
         created_at (datetime): Entity creation timestamp.
         updated_at (datetime): Entity last modification timestamp.
@@ -231,6 +239,7 @@ class AgentResponse(BaseModel):
     visibility: AgentVisibility = "private"
     shared_group_ids: list[str] = Field(default_factory=list)
     shared_user_ids: list[str] = Field(default_factory=list)
+    skill_ids: list[str] = Field(default_factory=list)
     has_api_key: bool
     created_at: datetime
     updated_at: datetime
