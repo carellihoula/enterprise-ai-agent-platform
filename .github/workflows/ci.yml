@@ -11,6 +11,37 @@ jobs:
     name: Lint, Type Check & Test
     runs-on: ubuntu-latest
 
+    # [Integration] Same database and cache as production, so RAG, SQL table and rate limit
+    # tests run instead of being skipped
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://ci:ci@localhost:5432/ci_test
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4

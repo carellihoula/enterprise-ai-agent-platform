@@ -12,7 +12,7 @@ from app.core.database import SessionLocal
 from app.core.security import encrypt_api_key
 from app.models.entities import Agent, WorkspaceProviderConfig
 from app.models.knowledge import KnowledgeBase
-from tests.conftest import TEST_WORKSPACE_ID
+from tests.conftest import TEST_WORKSPACE_ID, ensure_test_tenant_in_db
 from tests.integration.test_knowledge_pgvector import _postgres_with_pgvector
 
 pytestmark = pytest.mark.integration
@@ -33,6 +33,8 @@ def provider_configs(monkeypatch: pytest.MonkeyPatch) -> Generator[dict[str, Any
     if not _postgres_with_pgvector():
         pytest.skip("Postgres with pgvector is not available")
     monkeypatch.setattr(models_api, "measure_dimension", lambda target: 1024)
+    # [Fresh Database] This fixture runs before api_client, so it creates the test workspace
+    ensure_test_tenant_in_db()
     suffix = uuid.uuid4().hex[:8]
     with SessionLocal() as db:
         openai = WorkspaceProviderConfig(
@@ -69,10 +71,12 @@ def provider_configs(monkeypatch: pytest.MonkeyPatch) -> Generator[dict[str, Any
 
 
 def test_embedding_models_are_typed_and_protected(
-    api_client: TestClient, provider_configs: dict[str, Any]
+    provider_configs: dict[str, Any], api_client: TestClient
 ) -> None:
     """Embedding models are saved with the provider, kept apart from chat models, and cannot
     vanish while agents use them."""
+    # [Fixture Order] provider_configs comes first so the test is skipped without Postgres
+    # before api_client queries tables that SQLite runs do not create
     config_id = provider_configs["embedding"]
     form = {
         "custom_name": f"gateway-{config_id[:6]}",

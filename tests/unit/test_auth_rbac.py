@@ -2,6 +2,7 @@
 
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.api.v1 import auth as auth_api
 from app.core.auth import REFRESH_COOKIE_NAME
 from app.core.cache import auth_cache
 from app.core.database import Base, get_db
@@ -40,6 +42,37 @@ def _create_auth_test_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     return TestClient(app)
 
 
+def _register_and_verify(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, payload: dict[str, str]
+) -> dict[str, Any]:
+    """Signs up through the email verification flow and returns the session it opens.
+
+    The verification email is captured instead of sent, then its link is confirmed.
+
+    Args:
+        client (TestClient): Test client.
+        monkeypatch (pytest.MonkeyPatch): Patching helper.
+        payload (dict[str, str]): Registration fields (email, password, optional invitation).
+
+    Returns:
+        dict[str, Any]: Token response of /auth/verify-email (access token, user, workspaces).
+    """
+    sent: dict[str, str] = {}
+    monkeypatch.setattr(
+        auth_api,
+        "send_verification_email",
+        lambda to_email, verification_token: sent.update({to_email: verification_token}),
+    )
+    reg = client.post("/api/v1/auth/register", json=payload)
+    assert reg.status_code == 201, reg.text
+    assert reg.json()["verification_required"] is True
+    assert "access_token" not in reg.json()
+    verified = client.post("/api/v1/auth/verify-email", json={"token": sent[payload["email"]]})
+    assert verified.status_code == 200, verified.text
+    data: dict[str, Any] = verified.json()
+    return data
+
+
 def test_unauthenticated_requests_are_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -53,35 +86,43 @@ def test_unauthenticated_requests_are_rejected(
         app.dependency_overrides.clear()
 
 
-def test_bootstrap_register_login_and_refresh_theft_detection(
+def test_register_verify_login_and_refresh_theft_detection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verifies self-hosted first-admin bootstrap, login, and refresh token reuse revocation."""
+    """Verifies sign-up with email verification, login, and refresh token reuse revocation."""
     client = _create_auth_test_client(tmp_path, monkeypatch)
     try:
-        status_before = client.get("/api/v1/auth/bootstrap-status").json()
-        assert status_before["needs_setup"] is True
+        # [SaaS] No first-admin bootstrap: every account signs up the same way
+        assert client.get("/api/v1/auth/bootstrap-status").json()["needs_setup"] is False
 
-        reg = client.post(
-            "/api/v1/auth/register",
-            json={
-                "email": "admin@acme.com",
-                "password": "StrongPassword123!",
-                "full_name": "Admin User",
-            },
+        credentials = {"email": "admin@acme.com", "password": "StrongPassword123!"}
+        sent: dict[str, str] = {}
+        monkeypatch.setattr(
+            auth_api,
+            "send_verification_email",
+            lambda to_email, verification_token: sent.update({to_email: verification_token}),
         )
+        reg = client.post("/api/v1/auth/register", json={**credentials, "full_name": "Admin User"})
         assert reg.status_code == 201
-        reg_data = reg.json()
-        assert reg_data["user"]["is_superadmin"] is True
-        assert reg_data["workspaces"][0]["role"] == "owner"
+        assert reg.json()["verification_required"] is True
 
-        status_after = client.get("/api/v1/auth/bootstrap-status").json()
-        assert status_after["needs_setup"] is False
+        # Signing in before the email is verified is refused
+        assert client.post("/api/v1/auth/login", json=credentials).status_code == 403
 
-        login = client.post(
-            "/api/v1/auth/login",
-            json={"email": "admin@acme.com", "password": "StrongPassword123!"},
+        verified = client.post(
+            "/api/v1/auth/verify-email", json={"token": sent[credentials["email"]]}
         )
+        assert verified.status_code == 200
+        assert verified.json()["user"]["is_superadmin"] is False
+        assert verified.json()["workspaces"][0]["role"] == "owner"
+
+        # The verification link is single-use
+        replay = client.post(
+            "/api/v1/auth/verify-email", json={"token": sent[credentials["email"]]}
+        )
+        assert replay.status_code != 200
+
+        login = client.post("/api/v1/auth/login", json=credentials)
         assert login.status_code == 200
         old_refresh = login.cookies.get(REFRESH_COOKIE_NAME)
         assert old_refresh
@@ -110,12 +151,10 @@ def test_rbac_team_isolation_api_keys_and_audit_logs(
     client = _create_auth_test_client(tmp_path, monkeypatch)
     try:
         # 1. Owner registers and creates a Team Workspace
-        owner_reg = client.post(
-            "/api/v1/auth/register",
-            json={"email": "owner@acme.com", "password": "Password123!"},
+        owner = _register_and_verify(
+            client, monkeypatch, {"email": "owner@acme.com", "password": "Password123!"}
         )
-        assert owner_reg.status_code == 201
-        owner_token = owner_reg.json()["access_token"]
+        owner_token = owner["access_token"]
         owner_headers = {"Authorization": f"Bearer {owner_token}"}
 
         team_ws = client.post(
@@ -139,17 +178,13 @@ def test_rbac_team_isolation_api_keys_and_audit_logs(
         assert inv.status_code == 201
         inv_token = inv.json()["invite_token"]
 
-        bob_reg = client.post(
-            "/api/v1/auth/register",
-            json={
-                "email": "bob@acme.com",
-                "password": "Password123!",
-                "invitation_token": inv_token,
-            },
+        bob = _register_and_verify(
+            client,
+            monkeypatch,
+            {"email": "bob@acme.com", "password": "Password123!", "invitation_token": inv_token},
         )
-        assert bob_reg.status_code == 201
-        bob_id = bob_reg.json()["user"]["id"]
-        bob_token = bob_reg.json()["access_token"]
+        bob_id = bob["user"]["id"]
+        bob_token = bob["access_token"]
         bob_team_headers = {
             "Authorization": f"Bearer {bob_token}",
             "X-Workspace-Id": team_ws_id,

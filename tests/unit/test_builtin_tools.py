@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.engine.builtin_tools import execute_builtin_tool, list_builtin_tools
 
@@ -182,19 +183,33 @@ async def test_fetch_webpage_blocks_private_ssrf_targets() -> None:
     assert env["error"] is not None
 
 
+def _tavily_settings(api_key: str | None) -> MagicMock:
+    """Builds settings exposing only the Tavily key used by web_search.
+
+    Args:
+        api_key (str | None): Tavily key, or None when it is not configured.
+
+    Returns:
+        MagicMock: Settings stand-in.
+    """
+    settings = MagicMock()
+    settings.tavily_api_key = SecretStr(api_key) if api_key else None
+    return settings
+
+
 @pytest.mark.asyncio
 async def test_web_search_returns_structured_results() -> None:
-    """Verifies web_search parses DuckDuckGo JSON payload into structured results."""
+    """Verifies web_search sends the query to Tavily and parses its JSON payload, offline."""
     mock_response = MagicMock()
     mock_response.raise_for_status = MagicMock()
     mock_response.json.return_value = {
-        "Heading": "FastAPI",
-        "AbstractText": "FastAPI is a modern Python web framework.",
-        "AbstractURL": "https://fastapi.tiangolo.com/",
-        "RelatedTopics": [
+        "answer": "FastAPI is a modern Python web framework.",
+        "results": [
             {
-                "Text": "FastAPI Docs - Official documentation",
-                "FirstURL": "https://fastapi.tiangolo.com/",
+                "title": "FastAPI",
+                "url": "https://fastapi.tiangolo.com/",
+                "content": "FastAPI framework, high performance, easy to learn.",
+                "score": 0.98,
             }
         ],
     }
@@ -202,17 +217,38 @@ async def test_web_search_returns_structured_results() -> None:
     mock_client = AsyncMock()
     mock_client.__aenter__.return_value = mock_client
     mock_client.__aexit__.return_value = None
-    mock_client.get.return_value = mock_response
+    mock_client.post.return_value = mock_response
 
-    with patch("app.engine.builtin_tools.httpx.AsyncClient", return_value=mock_client):
+    with (
+        patch("app.engine.builtin_tools.get_settings", return_value=_tavily_settings("tvly-test")),
+        patch("app.engine.builtin_tools.httpx.AsyncClient", return_value=mock_client),
+    ):
         env = await execute_builtin_tool("web_search", {"query": "FastAPI", "max_results": 3})
 
     assert env["ok"] is True
     res = env["result"]
     assert res is not None
-    assert res["query"] == "FastAPI"
-    assert res["results_count"] >= 1
+    assert res["provider"] == "tavily" and res["query"] == "FastAPI"
+    assert res["results_count"] == 1
     assert res["results"][0]["url"] == "https://fastapi.tiangolo.com/"
+    sent = mock_client.post.call_args.kwargs["json"]
+    assert (
+        sent["query"] == "FastAPI" and sent["max_results"] == 3 and sent["api_key"] == "tvly-test"
+    )
+
+
+@pytest.mark.asyncio
+async def test_web_search_without_api_key_returns_an_error() -> None:
+    """Verifies web_search reports a missing Tavily key instead of calling the network."""
+    with (
+        patch("app.engine.builtin_tools.get_settings", return_value=_tavily_settings(None)),
+        patch("app.engine.builtin_tools.httpx.AsyncClient") as client_cls,
+    ):
+        env = await execute_builtin_tool("web_search", {"query": "FastAPI"})
+
+    assert env["ok"] is False
+    assert "TAVILY_API_KEY" in str(env["error"])
+    client_cls.assert_not_called()
 
 
 def test_builtin_tools_api_endpoints(api_client: TestClient) -> None:
