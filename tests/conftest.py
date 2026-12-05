@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.auth import AuthContext, get_auth_context
 from app.core.config import EnvironmentType, Settings
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, init_db
 from app.core.permissions import ALL_PERMISSIONS
 from app.main import app
 from app.models.auth import User, Workspace, WorkspaceMember
@@ -84,6 +84,16 @@ def ensure_test_tenant_in_db(
         permissions=ALL_PERMISSIONS,
         auth_method="jwt",
     )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def database_schema() -> None:
+    """Creates the schema once before any test, on SQLite or Postgres with pgvector.
+
+    Without it, tests that open the database before a module calling ``init_db`` fail on a
+    fresh CI database.
+    """
+    init_db()
 
 
 @pytest.fixture
