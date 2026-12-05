@@ -31,11 +31,13 @@ from app.models.knowledge import (
     KnowledgeVisionCache,
 )
 from app.models.observability import LlmCall, ModelPrice, TraceSpan
+from app.models.skills import AgentSkill, Skill, SkillResource
 
 __all__ = [
     "Agent",
     "AgentCreate",
     "AgentResponse",
+    "AgentSkill",
     "AgentUpdate",
     "ApiKey",
     "AuditLog",
@@ -53,6 +55,8 @@ __all__ = [
     "ModelSpec",
     "RefreshToken",
     "SessionMessage",
+    "Skill",
+    "SkillResource",
     "ToolSpec",
     "TraceSpan",
     "User",

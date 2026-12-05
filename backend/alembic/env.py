@@ -14,6 +14,7 @@ import app.models.auth  # noqa: F401 - register auth/workspace models with metad
 import app.models.entities  # noqa: F401 - import models to register with metadata
 import app.models.knowledge  # noqa: F401 - register knowledge base and vector chunk models
 import app.models.observability  # noqa: F401 - register usage and trace span models
+import app.models.skills  # noqa: F401 - register agent skill models
 from app.core.config import get_settings
 from app.core.database import Base
 

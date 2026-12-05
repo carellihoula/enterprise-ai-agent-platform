@@ -23,6 +23,7 @@ import { ModelsConfigView } from "@/components/models";
 import { BuiltinToolsView } from "@/components/tools";
 import { PublicEntry } from "@/components/landing";
 import { WorkspaceSettingsView } from "@/components/workspace";
+import { SkillsView } from "@/components/skills";
 import { ProfileView } from "@/components/profile";
 import { ObservabilityAccessGuard, TracesView, UsageView } from "@/components/observability";
 import { useAuth } from "@/contexts/AuthContext";
@@ -295,6 +296,7 @@ function AuthenticatedAppShell({
                 setReturnToAgentConfig(true);
                 setActiveTab("models");
               }}
+              onOpenSkills={() => setActiveTab("skills")}
             />
           ) : (
             <AgentsListView
@@ -341,6 +343,13 @@ function AuthenticatedAppShell({
           </div>
         )}
 
+        {/* 5c. Skills library: reusable instructions agents load on demand */}
+        {activeTab === "skills" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <SkillsView />
+          </div>
+        )}
+
         {/* 6. Workspace Settings, Members, API Keys & Audit Logs */}
         {activeTab === "settings" && (
           <div className="flex-1 overflow-y-auto h-full">
@@ -381,6 +390,7 @@ function AuthenticatedAppShell({
           activeTab !== "tools" &&
           activeTab !== "models" &&
           activeTab !== "settings" &&
+          activeTab !== "skills" &&
           activeTab !== "profile" && (
             <ModulePlaceholderView
               activeTab={activeTab}

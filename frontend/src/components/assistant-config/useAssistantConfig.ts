@@ -77,6 +77,7 @@ export function useAssistantConfig({
   const [tools, setTools] = useState<Array<Record<string, unknown>>>(
     assistantToEdit?.tools || []
   );
+  const [skillIds, setSkillIds] = useState<string[]>(assistantToEdit?.skill_ids || []);
   const [policies, setPolicies] = useState<Record<string, unknown>>(
     (assistantToEdit?.policies as Record<string, unknown>) || {}
   );
@@ -141,6 +142,7 @@ export function useAssistantConfig({
           if (typeof d.systemPrompt === "string") setSystemPrompt(d.systemPrompt);
           if (Array.isArray(d.knowledge)) setKnowledge(d.knowledge);
           if (Array.isArray(d.tools)) setTools(d.tools);
+          if (Array.isArray(d.skillIds)) setSkillIds(d.skillIds);
           if (d.policies && typeof d.policies === "object") setPolicies(d.policies);
           hydratedKeyRef.current = draftKey;
           return;
@@ -177,6 +179,7 @@ export function useAssistantConfig({
       setSharedUserIds(assistantToEdit.shared_user_ids || []);
       setKnowledge(assistantToEdit.knowledge || []);
       setTools(assistantToEdit.tools || []);
+      setSkillIds(assistantToEdit.skill_ids || []);
       setPolicies((assistantToEdit.policies as Record<string, unknown>) || {});
       if (modelName) {
         setProviderModels((prev) => {
@@ -263,6 +266,7 @@ export function useAssistantConfig({
           systemPrompt,
           knowledge,
           tools,
+          skillIds,
           policies,
         }),
       );
@@ -287,6 +291,7 @@ export function useAssistantConfig({
     systemPrompt,
     knowledge,
     tools,
+    skillIds,
     policies,
   ]);
 
@@ -408,6 +413,7 @@ export function useAssistantConfig({
           provider_config_id: selectedProviderId === "custom" ? selectedProviderConfigId : null,
           knowledge,
           tools,
+          skill_ids: skillIds,
           policies,
           is_default: isDefault,
           visibility,
@@ -424,6 +430,7 @@ export function useAssistantConfig({
           provider_config_id: selectedProviderId === "custom" ? selectedProviderConfigId : null,
           knowledge,
           tools,
+          skill_ids: skillIds,
           policies,
           is_default: isDefault,
           visibility,
@@ -479,6 +486,8 @@ export function useAssistantConfig({
     setKnowledge,
     tools,
     setTools,
+    skillIds,
+    setSkillIds,
     policies,
     setPolicies,
     currentApiKey,

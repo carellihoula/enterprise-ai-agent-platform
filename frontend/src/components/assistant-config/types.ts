@@ -85,4 +85,6 @@ export interface AssistantConfigViewProps {
   onCreateAssistant?: (payload: AssistantCreatePayload) => Promise<void>;
   onUpdateAssistant?: (id: string, payload: AssistantUpdatePayload) => Promise<void>;
   onOpenModelsConfig?: () => void;
+  /** Opens the Skills page to create or edit skills. */
+  onOpenSkills?: () => void;
 }
