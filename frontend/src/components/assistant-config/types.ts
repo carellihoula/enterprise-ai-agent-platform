@@ -84,4 +84,5 @@ export interface AssistantConfigViewProps {
   onNavigateToPlayground: () => void;
   onCreateAssistant?: (payload: AssistantCreatePayload) => Promise<void>;
   onUpdateAssistant?: (id: string, payload: AssistantUpdatePayload) => Promise<void>;
+  onOpenModelsConfig?: () => void;
 }

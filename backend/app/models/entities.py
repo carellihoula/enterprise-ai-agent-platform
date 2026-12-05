@@ -8,7 +8,17 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -48,6 +58,7 @@ class Agent(Base):
         api_key_encrypted (str | None): Fernet-encrypted API key string.
         base_url (str | None): Optional custom endpoint base URL.
         is_default (bool): Whether this agent serves as the workspace default.
+        visibility (str): Sharing scope within the workspace (`private`, `groups`, `workspace_public`).
         tools (list[dict[str, Any]]): JSON array of tool specifications and MCP servers.
         knowledge (list[dict[str, Any]]): JSON array of connected knowledge bases queried by RAG agents.
         policies (dict[str, Any] | list[dict[str, Any]]): JSON governance and guardrail policies.
@@ -58,11 +69,29 @@ class Agent(Base):
     __tablename__ = "agents"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     instructions: Mapped[str] = mapped_column(Text, nullable=False)
     avatar: Mapped[str | None] = mapped_column(String(50), nullable=True, default="Bot")
     provider_id: Mapped[str] = mapped_column(String(50), nullable=False, default="groq")
+    provider_config_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("workspace_provider_configs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     model_name: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     temperature: Mapped[float] = mapped_column(Float, nullable=False, default=0.7)
     max_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -75,6 +104,9 @@ class Agent(Base):
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    visibility: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="private", server_default="private"
+    )
     tools: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     knowledge: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     policies: Mapped[dict[str, Any] | list[dict[str, Any]]] = mapped_column(
@@ -105,6 +137,18 @@ class ConversationSession(Base):
     __tablename__ = "conversation_sessions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     title: Mapped[str] = mapped_column(String(255), nullable=False, default="New Conversation")
     agent_id: Mapped[str | None] = mapped_column(
         String(36),
@@ -199,6 +243,18 @@ class McpServer(Base):
     __tablename__ = "mcp_servers"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     agent_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("agents.id", ondelete="CASCADE"),
@@ -250,6 +306,18 @@ class AgentMemory(Base):
     __tablename__ = "agent_memories"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     agent_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("agents.id", ondelete="CASCADE"),
@@ -306,6 +374,18 @@ class ChatAttachment(Base):
     __tablename__ = "chat_attachments"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     session_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("conversation_sessions.id", ondelete="CASCADE"),
@@ -332,6 +412,43 @@ class ChatAttachment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
 
     # [Relationship] Parent SessionMessage association
-    message: Mapped[SessionMessage | None] = relationship(
+    message: Mapped["SessionMessage | None"] = relationship(
         "SessionMessage", back_populates="attachments"
+    )
+
+
+class WorkspaceProviderConfig(Base):
+    """SQLAlchemy ORM model storing workspace-level LLM provider credentials and model catalogs.
+
+    API keys are encrypted at rest with Fernet AES-128-CBC + HMAC before persistence so raw
+    secrets are never stored or exposed in plaintext.
+    """
+
+    __tablename__ = "workspace_provider_configs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    provider_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    custom_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # [Typed Models] Chat models feed the agent model picker; embedding models are kept apart
+    models: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    embedding_models: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    custom_headers_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=current_utc_time, onupdate=current_utc_time
     )

@@ -1,0 +1,46 @@
+/**
+ * Central React Query keys.
+ *
+ * Every workspace-scoped key starts with ["ws", workspaceId] so that data from two
+ * workspaces can never be confused, and a whole workspace can be invalidated at once.
+ */
+
+import type { BreakdownDimension, ObservabilityWindow } from "@/types/observability";
+
+const ws = (workspaceId: string | null) => ["ws", workspaceId ?? "none"] as const;
+
+export const queryKeys = {
+  workspace: (workspaceId: string | null) => ws(workspaceId),
+  members: (workspaceId: string | null) => [...ws(workspaceId), "members"] as const,
+  groups: (workspaceId: string | null) => [...ws(workspaceId), "groups"] as const,
+  apiKeys: (workspaceId: string | null) => [...ws(workspaceId), "api-keys"] as const,
+  auditLogs: (workspaceId: string | null, limit: number) =>
+    [...ws(workspaceId), "audit-logs", limit] as const,
+  providerConfigs: (workspaceId: string | null) => [...ws(workspaceId), "provider-configs"] as const,
+  builtinTools: (workspaceId: string | null) => [...ws(workspaceId), "builtin-tools"] as const,
+  mcpConfig: (workspaceId: string | null, agentId: string | null) =>
+    [...ws(workspaceId), "mcp-config", agentId ?? "global"] as const,
+  observability: (workspaceId: string | null) => [...ws(workspaceId), "observability"] as const,
+  usageSummary: (workspaceId: string | null, w: ObservabilityWindow) =>
+    [...ws(workspaceId), "observability", "summary", w] as const,
+  usageTimeseries: (workspaceId: string | null, w: ObservabilityWindow) =>
+    [...ws(workspaceId), "observability", "timeseries", w] as const,
+  usageBreakdown: (workspaceId: string | null, w: ObservabilityWindow, d: BreakdownDimension) =>
+    [...ws(workspaceId), "observability", "breakdown", w, d] as const,
+  llmCalls: (workspaceId: string | null, w: ObservabilityWindow, status: string, page: number) =>
+    [...ws(workspaceId), "observability", "calls", w, status, page] as const,
+  trace: (workspaceId: string | null, traceId: string) =>
+    [...ws(workspaceId), "observability", "trace", traceId] as const,
+  pricing: (workspaceId: string | null) => [...ws(workspaceId), "observability", "pricing"] as const,
+  sessions: (workspaceId: string | null) => [...ws(workspaceId), "sessions"] as const,
+  sessionDetail: (workspaceId: string | null, sessionId: string) =>
+    [...ws(workspaceId), "sessions", "detail", sessionId] as const,
+  knowledgeBases: (workspaceId: string | null, agentId: string) =>
+    [...ws(workspaceId), "knowledge", "bases", agentId] as const,
+  knowledge: (workspaceId: string | null) => [...ws(workspaceId), "knowledge"] as const,
+  visionCheck: (workspaceId: string | null, agentId: string, choice: string) =>
+    [...ws(workspaceId), "knowledge", "visionCheck", agentId, choice] as const,
+  knowledgeDocuments: (workspaceId: string | null, kbId: string) =>
+    [...ws(workspaceId), "knowledge", "documents", kbId] as const,
+  currentUser: () => ["me"] as const,
+};

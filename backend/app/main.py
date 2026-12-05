@@ -4,6 +4,7 @@ This module initializes the core FastAPI web application, registers route router
 configures exception handlers, and defines baseline system health endpoints.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -12,14 +13,26 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.agents import router as agents_router
 from app.api.v1.attachments import router as attachments_router
+from app.api.v1.auth import router as auth_router
 from app.api.v1.chat import router as chat_router
+from app.api.v1.knowledge import router as knowledge_router
 from app.api.v1.mcp import router as mcp_router
 from app.api.v1.memories import router as memories_router
+from app.api.v1.models import router as models_router
+from app.api.v1.observability import router as observability_router
+from app.api.v1.observability_pricing import router as observability_pricing_router
 from app.api.v1.sessions import router as sessions_router
 from app.api.v1.tools import router as tools_router
+from app.api.v1.workspace import router as workspace_router
 from app.core.config import get_settings
 from app.core.database import init_db
 from app.core.errors import register_exception_handlers
+from app.core.observability import setup_telemetry, shutdown_telemetry
+from app.core.rate_limit import limiter
+from app.services.knowledge.ingestion import (
+    purge_vision_cache_periodically,
+    resume_pending_ingestions,
+)
 
 # [Initialization] Load global settings singleton
 settings = get_settings()
@@ -34,7 +47,16 @@ async def lifespan(app: FastAPI) -> Any:
     """
     # [Database] Initialize database schema and tables on startup
     init_db()
+    # [Telemetry] Configure span processors before the first request creates spans
+    setup_telemetry()
+    # [Knowledge] Re-queue document ingestions interrupted by the previous shutdown
+    await resume_pending_ingestions()
+    # [Knowledge] Cached page descriptions expire after a period without use
+    cache_purge = asyncio.create_task(purge_vision_cache_periodically())
     yield
+    cache_purge.cancel()
+    # [Telemetry] Flush batched spans so the last turns are not lost on shutdown
+    shutdown_telemetry()
 
 
 # [Application] Instantiate primary FastAPI app instance
@@ -55,17 +77,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# [Security] Register domain exception handlers for uniform error formatting
+# [Security] Register rate limiter state and domain exception handlers
+app.state.limiter = limiter
 register_exception_handlers(app)
 
 # [Routing] Include API v1 routers
+app.include_router(auth_router, prefix=settings.api_v1_prefix)
+app.include_router(workspace_router, prefix=settings.api_v1_prefix)
 app.include_router(chat_router, prefix=settings.api_v1_prefix)
 app.include_router(sessions_router, prefix=settings.api_v1_prefix)
 app.include_router(agents_router, prefix=settings.api_v1_prefix)
 app.include_router(mcp_router, prefix=settings.api_v1_prefix)
 app.include_router(memories_router, prefix=settings.api_v1_prefix)
+app.include_router(models_router, prefix=settings.api_v1_prefix)
 app.include_router(tools_router, prefix=settings.api_v1_prefix)
 app.include_router(attachments_router, prefix=settings.api_v1_prefix)
+app.include_router(knowledge_router, prefix=settings.api_v1_prefix)
+app.include_router(observability_router, prefix=settings.api_v1_prefix)
+app.include_router(observability_pricing_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/health", status_code=status.HTTP_200_OK)

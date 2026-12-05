@@ -4,20 +4,19 @@ import {
   Home,
   Bot,
   Workflow,
-  Database,
   Wrench,
   Network,
   Cpu,
   Code2,
   Activity,
   BarChart3,
+  Settings,
 } from "lucide-react";
 
 export type NavTabId =
   | "home"
   | "agents"
   | "workflows"
-  | "knowledge"
   | "tools"
   | "mcp"
   | "models"
@@ -25,13 +24,16 @@ export type NavTabId =
   | "api"
   | "logs"
   | "usage"
-  | "settings";
+  | "settings"
+  | "profile";
 
 export interface NavItem {
   id: NavTabId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
+  /** RBAC permission required to see the entry; omitted entries are always visible. */
+  requiredPermission?: string;
 }
 
 export interface SidebarProps {
@@ -52,15 +54,15 @@ export const WORKSPACE_ITEMS: NavItem[] = [
   { id: "home", label: "Home", icon: Home },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "workflows", label: "Workflows", icon: Workflow },
-  { id: "knowledge", label: "Knowledge", icon: Database },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "mcp", label: "MCP", icon: Network },
   { id: "models", label: "Models", icon: Cpu },
   { id: "chat", label: "Playground", icon: Bot },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 export const DEVELOPER_ITEMS: NavItem[] = [
   { id: "api", label: "API Keys", icon: Code2 },
-  { id: "logs", label: "Logs & Traces", icon: Activity },
-  { id: "usage", label: "Usage", icon: BarChart3 },
+  { id: "logs", label: "Logs & Traces", icon: Activity, requiredPermission: "observability:read" },
+  { id: "usage", label: "Usage", icon: BarChart3, requiredPermission: "observability:read" },
 ];

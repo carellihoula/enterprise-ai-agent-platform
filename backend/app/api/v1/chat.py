@@ -8,16 +8,21 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncGenerator
+from dataclasses import replace
 from typing import Annotated, Any, Literal, cast
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.audit import record_audit_event
+from app.core.auth import AuthContext, get_auth_context, require_permission
 from app.core.config import get_settings
 from app.core.database import SessionLocal, get_db
 from app.core.errors import DomainError
+from app.core.permissions import Permission
+from app.core.rate_limit import get_rate_limit_key, limiter
 from app.core.security import decrypt_api_key
 from app.engine.langchain_tools import (
     build_builtin_structured_tool,
@@ -37,7 +42,7 @@ from app.engine.short_term_memory import (
     maybe_update_rolling_summary,
     resolve_history_token_budget,
 )
-from app.models.entities import Agent, ChatAttachment
+from app.models.entities import Agent, ChatAttachment, WorkspaceProviderConfig
 from app.providers.llm.base import (
     ChatMessage,
     MessageRole,
@@ -51,7 +56,18 @@ from app.services.attachment_service import (
     format_attached_file_prompt,
     get_attachment_base64_data_uri,
 )
+from app.services.knowledge.search import build_knowledge_tools
 from app.services.memory_service import MemoryService
+from app.services.observability import (
+    TelemetryContext,
+    end_span,
+    get_telemetry_context,
+    provider_display_name,
+    record_tool_span,
+    set_telemetry_context,
+    start_turn_span,
+    telemetry_scope,
+)
 from app.services.session_service import SessionService
 
 logger = logging.getLogger(__name__)
@@ -134,6 +150,7 @@ def _get_provider(
     system_instruction: str | None = None,
     enable_reasoning: bool = False,
     reasoning_effort: Literal["low", "medium", "high"] = "medium",
+    default_headers: dict[str, str] | None = None,
 ) -> ModelProvider:
     """Factory helper to instantiate a concrete ModelProvider instance via ProviderAdapterRegistry.
 
@@ -161,6 +178,7 @@ def _get_provider(
         system_prompt=system_instruction,
         base_url=base_url,
         api_key=api_key,
+        provider_params={"default_headers": default_headers} if default_headers else {},
     )
     return ProviderAdapterRegistry.get_provider(config)
 
@@ -173,7 +191,9 @@ class ProviderModelsResponse(BaseModel):
 
 
 @router.get("/models", response_model=list[ProviderModelsResponse], status_code=status.HTTP_200_OK)
-async def list_available_models() -> list[ProviderModelsResponse]:
+async def list_available_models(
+    _ctx: Annotated[AuthContext, Depends(get_auth_context)],
+) -> list[ProviderModelsResponse]:
     """Endpoint listing all supported providers with empty model catalogs.
 
     Returns:
@@ -204,6 +224,8 @@ def _prepare_messages_context(
     tools: list[Any] | None = None,
     max_output_tokens: int | None = None,
     agent_id: str | None = None,
+    workspace_id: str | None = None,
+    user_id: str | None = None,
 ) -> tuple[list[ChatMessage], str | None, int]:
     """Prepares conversation history using the sentinel, long-term memory, working state, and summary.
 
@@ -253,8 +275,12 @@ def _prepare_messages_context(
         return base_msgs, None, history_budget
 
     service = SessionService(db)
-    # [Validation] Fetch session to confirm existence and obtain historical messages
+    # [Validation] Fetch session and enforce workspace + user ownership
     session = service.get_session(session_id)
+    if (workspace_id and session.workspace_id != workspace_id) or (
+        user_id and session.user_id != user_id
+    ):
+        raise DomainError(f"Session with id '{session_id}' not found.", status_code=404)
 
     historical_messages = [
         ChatMessage(role=MessageRole(m.role), content=m.content) for m in session.messages
@@ -306,6 +332,46 @@ async def _run_background_memory_maintenance(
         message_count (int): Total persisted message count for periodic batch cadence.
     """
     lock = _SESSION_MEMORY_LOCKS.setdefault(session_id, asyncio.Lock())
+    # [Usage Attribution] Summaries and memory extraction are billed LLM calls too; tag them
+    # so dashboards separate them from user-facing chat calls
+    with telemetry_scope(kind="memory_maintenance"):
+        await _run_memory_maintenance_steps(
+            lock=lock,
+            session_id=session_id,
+            agent_id=agent_id,
+            user_text=user_text,
+            assistant_content=assistant_content,
+            trace_steps=trace_steps,
+            provider=provider,
+            history_budget=history_budget,
+            message_count=message_count,
+        )
+
+
+async def _run_memory_maintenance_steps(
+    lock: asyncio.Lock,
+    session_id: str,
+    agent_id: str | None,
+    user_text: str,
+    assistant_content: str,
+    trace_steps: list[dict[str, Any]] | None,
+    provider: ModelProvider,
+    history_budget: int | None,
+    message_count: int,
+) -> None:
+    """Executes rolling-summary and long-term memory steps under the session lock.
+
+    Args:
+        lock (asyncio.Lock): Per-session lock serializing maintenance runs.
+        session_id (str): Target conversation session UUID string.
+        agent_id (str | None): Active Agent UUID scoping long-term memories.
+        user_text (str): Latest user message text.
+        assistant_content (str): Final generated assistant response text.
+        trace_steps (list[dict[str, Any]] | None): Recorded reasoning/tool steps.
+        provider (ModelProvider): Active LLM provider used for summarization/consolidation.
+        history_budget (int | None): Sentinel-computed history token budget.
+        message_count (int): Total persisted message count for periodic batch cadence.
+    """
     async with lock:
         bg_db = SessionLocal()
         try:
@@ -380,6 +446,8 @@ def _attach_files_to_last_user_message(
     attachment_ids: list[str],
     full_messages: list[ChatMessage],
     dlp_active: bool = False,
+    workspace_id: str | None = None,
+    user_id: str | None = None,
 ) -> None:
     """Enriches the latest user ChatMessage with text files, images, and PDFs.
 
@@ -398,7 +466,12 @@ def _attach_files_to_last_user_message(
             status_code=400,
         )
 
-    rows = db.query(ChatAttachment).filter(ChatAttachment.id.in_(attachment_ids)).all()
+    att_query = db.query(ChatAttachment).filter(ChatAttachment.id.in_(attachment_ids))
+    if workspace_id:
+        att_query = att_query.filter(ChatAttachment.workspace_id == workspace_id)
+    if user_id:
+        att_query = att_query.filter(ChatAttachment.user_id == user_id)
+    rows = att_query.all()
     by_id = {row.id: row for row in rows}
     ordered = [by_id[aid] for aid in attachment_ids if aid in by_id]
     if not ordered:
@@ -544,27 +617,68 @@ async def _persist_chat_turn(
     task.add_done_callback(_BACKGROUND_MEMORY_TASKS.discard)
 
 
+def _find_provider_config(
+    db: Session,
+    workspace_id: str,
+    provider_name: str,
+    agent: Agent | None,
+) -> WorkspaceProviderConfig | None:
+    """Finds the workspace provider configuration a turn runs on.
+
+    Single source of truth shared by credential resolution and usage attribution, so the
+    configuration billed is always the one whose credentials were used.
+
+    Args:
+        db (Session): Database session.
+        workspace_id (str): Active workspace UUID.
+        provider_name (str): Requested provider adapter identifier.
+        agent (Agent | None): Executing agent, whose bound configuration wins when set.
+
+    Returns:
+        WorkspaceProviderConfig | None: Matching configuration, or None when the provider is
+        used with environment credentials only.
+    """
+    # [Workspace Models Fallback] Prefer the exact provider_config_id when bound (multi-custom), else match provider_id
+    if agent and agent.provider_config_id:
+        bound = (
+            db.query(WorkspaceProviderConfig)
+            .filter(
+                WorkspaceProviderConfig.id == agent.provider_config_id,
+                WorkspaceProviderConfig.workspace_id == workspace_id,
+            )
+            .first()
+        )
+        if bound:
+            return bound
+    return (
+        db.query(WorkspaceProviderConfig)
+        .filter(
+            WorkspaceProviderConfig.workspace_id == workspace_id,
+            WorkspaceProviderConfig.provider_id == provider_name.lower().strip(),
+        )
+        .first()
+    )
+
+
 def _resolve_provider_credentials(
     request: ChatRequest,
     db: Session,
-) -> tuple[str | None, str | None, str | None]:
-    """Resolves API key, base URL, and system instruction from request or persisted database config.
-
-    Args:
-        request (ChatRequest): Incoming chat request payload.
-        db (Session): Active database session.
-
-    Returns:
-        tuple[str | None, str | None, str | None]: Tuple of (api_key, base_url, system_instruction).
-    """
+    workspace_id: str | None = None,
+) -> tuple[str | None, str | None, str | None, dict[str, str]]:
+    """Resolves API key, base URL, system instruction, and custom gateway headers."""
     api_key = request.api_key
     base_url = request.base_url
     system_instruction = request.system_instruction
+    custom_headers: dict[str, str] = {}
 
     # [Agent Override] If agent_id (or legacy assistant_id) provided, adopt agent's persona and model configuration
     target_agent_id = request.agent_id or request.assistant_id
+    agent: Agent | None = None
     if target_agent_id:
-        agent = db.query(Agent).filter(Agent.id == target_agent_id).first()
+        agent_q = db.query(Agent).filter(Agent.id == target_agent_id)
+        if workspace_id:
+            agent_q = agent_q.filter(Agent.workspace_id == workspace_id)
+        agent = agent_q.first()
         if agent:
             if not system_instruction and agent.instructions:
                 system_instruction = agent.instructions
@@ -577,12 +691,11 @@ def _resolve_provider_credentials(
             if not base_url and agent.base_url:
                 base_url = agent.base_url
     elif request.provider_name:
-        # [Fallback to Provider Match] Check if an agent matches the requested provider
-        matched_agent = (
-            db.query(Agent)
-            .filter(Agent.provider_id == request.provider_name.lower().strip())
-            .first()
-        )
+        # [Fallback to Provider Match] Check if an agent in this workspace matches the requested provider
+        match_q = db.query(Agent).filter(Agent.provider_id == request.provider_name.lower().strip())
+        if workspace_id:
+            match_q = match_q.filter(Agent.workspace_id == workspace_id)
+        matched_agent = match_q.first()
         if matched_agent:
             if not api_key and matched_agent.api_key_encrypted:
                 api_key = decrypt_api_key(matched_agent.api_key_encrypted)
@@ -591,28 +704,49 @@ def _resolve_provider_credentials(
             if not system_instruction and matched_agent.instructions:
                 system_instruction = matched_agent.instructions
 
-    return api_key, base_url, system_instruction
+    if (
+        workspace_id
+        and request.provider_name
+        and (not api_key or not base_url or not custom_headers)
+    ):
+        prov_cfg = _find_provider_config(db, workspace_id, request.provider_name, agent)
+        if prov_cfg:
+            if not api_key and prov_cfg.api_key_encrypted:
+                api_key = decrypt_api_key(prov_cfg.api_key_encrypted)
+            if not base_url and prov_cfg.base_url:
+                base_url = prov_cfg.base_url
+            if prov_cfg.custom_headers_encrypted:
+                raw_hdrs = decrypt_api_key(prov_cfg.custom_headers_encrypted)
+                if raw_hdrs:
+                    try:
+                        parsed_hdrs = json.loads(raw_hdrs)
+                        if isinstance(parsed_hdrs, dict):
+                            custom_headers = {
+                                str(k): str(v) for k, v in parsed_hdrs.items() if str(k).strip()
+                            }
+                    except ValueError:
+                        pass
+
+    return api_key, base_url, system_instruction, custom_headers
 
 
-def _resolve_target_agent(request: ChatRequest, db: Session) -> Agent | None:
-    """Resolves the target Agent ORM entity for a chat request if specified.
-
-    Args:
-        request (ChatRequest): Incoming chat request payload.
-        db (Session): Active database session.
-
-    Returns:
-        Agent | None: Matched Agent ORM record, or None.
-    """
+def _resolve_target_agent(
+    request: ChatRequest,
+    db: Session,
+    workspace_id: str | None = None,
+) -> Agent | None:
+    """Resolves the target Agent ORM entity for a chat request within the active workspace."""
     target_agent_id = request.agent_id or request.assistant_id
     if target_agent_id:
-        return db.query(Agent).filter(Agent.id == target_agent_id).first()
+        q = db.query(Agent).filter(Agent.id == target_agent_id)
+        if workspace_id:
+            q = q.filter(Agent.workspace_id == workspace_id)
+        return q.first()
     if request.provider_name:
-        return (
-            db.query(Agent)
-            .filter(Agent.provider_id == request.provider_name.lower().strip())
-            .first()
-        )
+        q = db.query(Agent).filter(Agent.provider_id == request.provider_name.lower().strip())
+        if workspace_id:
+            q = q.filter(Agent.workspace_id == workspace_id)
+        return q.first()
     return None
 
 
@@ -660,6 +794,13 @@ def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any
         )
     elif evt_type == "tool_end" and evt.get("tool_name"):
         tool_name = str(evt["tool_name"])
+        # [Tracing] Single hook shared by sync and streaming turns for tool latency spans
+        record_tool_span(
+            get_telemetry_context(),
+            tool_name,
+            evt.get("latency_ms"),
+            ok=evt.get("ok") is not False,
+        )
         for step in reversed(recorded_steps):
             if step.get("name") == tool_name and step.get("status") == "running":
                 step["status"] = "error" if evt.get("ok") is False else "done"
@@ -678,6 +819,37 @@ def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any
         )
 
 
+def _build_turn_telemetry_context(
+    ctx: AuthContext,
+    target_agent: Agent | None,
+    session_id: str | None,
+    db: Session,
+    provider_name: str,
+) -> TelemetryContext:
+    """Builds the tenant and provider telemetry context for a chat turn.
+
+    Args:
+        ctx (AuthContext): Authenticated request context providing workspace and user.
+        target_agent (Agent | None): Resolved agent executing the turn, if any.
+        session_id (str | None): Persisted conversation session UUID, if any.
+        db (Session): Database session used to resolve the provider configuration.
+        provider_name (str): Provider adapter identifier the turn runs on.
+
+    Returns:
+        TelemetryContext: Context without OpenTelemetry parent; set by the turn span.
+    """
+    provider_cfg = _find_provider_config(db, ctx.workspace_id, provider_name, target_agent)
+    return TelemetryContext(
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user_id,
+        agent_id=target_agent.id if target_agent else None,
+        session_id=session_id,
+        kind="chat",
+        provider_config_id=provider_cfg.id if provider_cfg else None,
+        provider_name=provider_display_name(provider_cfg) if provider_cfg else provider_name,
+    )
+
+
 class ApprovalDecisionRequest(BaseModel):
     """Operator decision payload for resolving a paused Human-in-the-Loop tool call."""
 
@@ -688,19 +860,10 @@ class ApprovalDecisionRequest(BaseModel):
 async def resolve_tool_approval(
     approval_id: str,
     payload: ApprovalDecisionRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.CHAT_RUN.value))],
+    db: Annotated[Session, Depends(get_db)],
 ) -> dict[str, str]:
-    """Resolves a pending Human-in-the-Loop tool approval request.
-
-    Args:
-        approval_id (str): Unique approval identifier emitted via SSE `approval_required`.
-        payload (ApprovalDecisionRequest): Operator decision (`approve` or `reject`).
-
-    Returns:
-        dict[str, str]: Confirmation dictionary with resolved `approval_id` and `decision`.
-
-    Raises:
-        DomainError: If the approval request does not exist or has already expired.
-    """
+    """Resolves a pending Human-in-the-Loop tool approval request."""
     resolved = approval_manager.resolve(approval_id, payload.decision)
     if not resolved:
         raise DomainError(
@@ -708,37 +871,38 @@ async def resolve_tool_approval(
             error_code="APPROVAL_NOT_FOUND",
             status_code=404,
         )
+    record_audit_event(
+        db=db,
+        action=f"hitl.{payload.decision}",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="tool_approval",
+        resource_id=approval_id,
+        commit=True,
+    )
     return {"approval_id": approval_id, "decision": payload.decision}
 
 
 @router.post("", response_model=ChatResponse, status_code=status.HTTP_200_OK)
+@limiter.limit("30/minute", key_func=get_rate_limit_key)
 async def generate_chat(
-    request: ChatRequest,
+    request: Request,
+    response: Response,
+    payload: ChatRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.CHAT_RUN.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> ChatResponse:
-    """Synchronous chat endpoint generating a complete response.
-
-    Args:
-        request (ChatRequest): Incoming chat request payload.
-        db (Session): Database session dependency.
-
-    Returns:
-        ChatResponse: Structured chat completion response.
-
-    Raises:
-        ProviderError: If the model provider endpoint fails.
-        DomainError: If the specified session_id is not found.
-    """
-    resolved_api_key, resolved_base_url, resolved_system_prompt = _resolve_provider_credentials(
-        request, db
+    """Synchronous chat endpoint generating a complete response."""
+    resolved_api_key, resolved_base_url, resolved_system_prompt, resolved_headers = (
+        _resolve_provider_credentials(payload, db, workspace_id=ctx.workspace_id)
     )
-    target_agent = _resolve_target_agent(request, db)
+    target_agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
     resolved_enable_reasoning = (
-        request.enable_reasoning
-        if request.enable_reasoning is not None
+        payload.enable_reasoning
+        if payload.enable_reasoning is not None
         else (target_agent.enable_reasoning if target_agent else False)
     )
-    raw_effort = request.reasoning_effort or (
+    raw_effort = payload.reasoning_effort or (
         target_agent.reasoning_effort if target_agent else "medium"
     )
     resolved_reasoning_effort = cast(
@@ -746,137 +910,155 @@ async def generate_chat(
         raw_effort if raw_effort in ("low", "medium", "high") else "medium",
     )
     provider = _get_provider(
-        request.provider_name,
-        request.model_name,
+        payload.provider_name,
+        payload.model_name,
         api_key=resolved_api_key,
         base_url=resolved_base_url,
-        temperature=request.temperature,
-        max_tokens=request.max_tokens,
+        temperature=payload.temperature,
+        max_tokens=payload.max_tokens,
         system_instruction=resolved_system_prompt,
         enable_reasoning=resolved_enable_reasoning,
         reasoning_effort=resolved_reasoning_effort,
+        default_headers=resolved_headers,
     )
     agent_policy = parse_agent_policies(target_agent.policies if target_agent else None)
     agent_tools = await build_langchain_tools_for_agent(target_agent, db)
-    _inject_spreadsheet_tool_if_needed(db, request.session_id, request.attachment_ids, agent_tools)
+    # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
+    agent_tools.extend(build_knowledge_tools(db, target_agent))
+    _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
-        request.messages,
-        request.session_id,
+        payload.messages,
+        payload.session_id,
         db,
-        model_name=request.model_name,
+        model_name=payload.model_name,
         system_prompt=resolved_system_prompt,
         tools=agent_tools,
-        max_output_tokens=request.max_tokens,
+        max_output_tokens=payload.max_tokens,
         agent_id=target_agent.id if target_agent else None,
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user_id,
     )
     _attach_files_to_last_user_message(
         db,
-        request.attachment_ids,
+        payload.attachment_ids,
         full_messages,
         dlp_active=agent_policy.dlp_filter_active,
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user_id,
     )
 
-    if agent_tools and isinstance(provider, LangChainModelProvider):
-        lc_messages = provider._format_messages(full_messages, resolved_system_prompt)
-        collected_parts: list[str] = []
-        recorded_steps: list[dict[str, Any]] = []
-        async for evt in run_agent_tool_loop(
-            provider.chat_model,
-            lc_messages,
-            agent_tools,
-            policy=agent_policy,
-            allow_hitl=False,
-        ):
-            evt_type = evt.get("type")
-            if evt_type == "token":
-                collected_parts.append(str(evt.get("delta_content", "")))
-            elif evt_type in ("think", "think_delta"):
-                if resolved_enable_reasoning:
+    # [Tracing] Root span of the turn; LLM and tool spans attach to it via the telemetry context
+    base_telemetry = _build_turn_telemetry_context(
+        ctx, target_agent, target_session_id, db, payload.provider_name
+    )
+    turn_span, turn_parent = start_turn_span(
+        base_telemetry, target_agent.name if target_agent else None
+    )
+    set_telemetry_context(replace(base_telemetry, otel_parent=turn_parent))
+    turn_error: BaseException | None = None
+    try:
+        if agent_tools and isinstance(provider, LangChainModelProvider):
+            lc_messages = provider._format_messages(full_messages, resolved_system_prompt)
+            collected_parts: list[str] = []
+            recorded_steps: list[dict[str, Any]] = []
+            async for evt in run_agent_tool_loop(
+                provider.chat_model,
+                lc_messages,
+                agent_tools,
+                policy=agent_policy,
+                allow_hitl=False,
+            ):
+                evt_type = evt.get("type")
+                if evt_type == "token":
+                    collected_parts.append(str(evt.get("delta_content", "")))
+                elif evt_type in ("think", "think_delta"):
+                    if resolved_enable_reasoning:
+                        _record_trace_event(recorded_steps, evt)
+                else:
                     _record_trace_event(recorded_steps, evt)
-            else:
-                _record_trace_event(recorded_steps, evt)
-        final_text = "".join(collected_parts)
+            final_text = "".join(collected_parts)
+            if target_session_id:
+                await _persist_chat_turn(
+                    db=db,
+                    session_id=target_session_id,
+                    request_messages=payload.messages,
+                    assistant_content=final_text,
+                    provider=provider,
+                    trace_steps=recorded_steps or None,
+                    history_budget=history_budget,
+                    agent_id=target_agent.id if target_agent else None,
+                    policy=agent_policy,
+                    attachment_ids=payload.attachment_ids,
+                )
+            return ChatResponse(
+                content=final_text,
+                provider_name=payload.provider_name,
+                model_name=payload.model_name,
+                usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                finish_reason="stop",
+                session_id=target_session_id,
+            )
+
+        model_response: ModelResponse = await provider.generate(
+            messages=full_messages,
+            temperature=payload.temperature,
+            max_tokens=payload.max_tokens,
+            system_instruction=resolved_system_prompt,
+        )
+
+        # [Persistence] If session_id provided, store user prompt and assistant response
         if target_session_id:
             await _persist_chat_turn(
                 db=db,
                 session_id=target_session_id,
-                request_messages=request.messages,
-                assistant_content=final_text,
+                request_messages=payload.messages,
+                assistant_content=model_response.content,
                 provider=provider,
-                trace_steps=recorded_steps or None,
                 history_budget=history_budget,
                 agent_id=target_agent.id if target_agent else None,
                 policy=agent_policy,
-                attachment_ids=request.attachment_ids,
+                attachment_ids=payload.attachment_ids,
             )
+
         return ChatResponse(
-            content=final_text,
-            provider_name=request.provider_name,
-            model_name=request.model_name,
-            usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-            finish_reason="stop",
+            content=model_response.content,
+            provider_name=payload.provider_name,
+            model_name=model_response.model_name,
+            usage={
+                "prompt_tokens": model_response.usage.prompt_tokens,
+                "completion_tokens": model_response.usage.completion_tokens,
+                "total_tokens": model_response.usage.total_tokens,
+            },
+            finish_reason=model_response.finish_reason,
             session_id=target_session_id,
         )
 
-    model_response: ModelResponse = await provider.generate(
-        messages=full_messages,
-        temperature=request.temperature,
-        max_tokens=request.max_tokens,
-        system_instruction=resolved_system_prompt,
-    )
-
-    # [Persistence] If session_id provided, store user prompt and assistant response
-    if target_session_id:
-        await _persist_chat_turn(
-            db=db,
-            session_id=target_session_id,
-            request_messages=request.messages,
-            assistant_content=model_response.content,
-            provider=provider,
-            history_budget=history_budget,
-            agent_id=target_agent.id if target_agent else None,
-            policy=agent_policy,
-            attachment_ids=request.attachment_ids,
-        )
-
-    return ChatResponse(
-        content=model_response.content,
-        provider_name=request.provider_name,
-        model_name=model_response.model_name,
-        usage={
-            "prompt_tokens": model_response.usage.prompt_tokens,
-            "completion_tokens": model_response.usage.completion_tokens,
-            "total_tokens": model_response.usage.total_tokens,
-        },
-        finish_reason=model_response.finish_reason,
-        session_id=target_session_id,
-    )
+    except BaseException as exc:
+        turn_error = exc
+        raise
+    finally:
+        end_span(turn_span, turn_error)
 
 
 @router.post("/stream", status_code=status.HTTP_200_OK)
+@limiter.limit("30/minute", key_func=get_rate_limit_key)
 async def stream_chat(
-    request: ChatRequest,
+    request: Request,
+    payload: ChatRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.CHAT_RUN.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> StreamingResponse:
-    """Streaming chat endpoint serving real-time Server-Sent Events (SSE).
-
-    Args:
-        request (ChatRequest): Incoming chat request payload.
-        db (Session): Database session dependency.
-
-    Returns:
-        StreamingResponse: SSE stream formatted with text/event-stream MIME type.
-    """
-    resolved_api_key, resolved_base_url, resolved_system_prompt = _resolve_provider_credentials(
-        request, db
+    """Streaming chat endpoint serving real-time Server-Sent Events (SSE)."""
+    resolved_api_key, resolved_base_url, resolved_system_prompt, resolved_headers = (
+        _resolve_provider_credentials(payload, db, workspace_id=ctx.workspace_id)
     )
-    target_agent = _resolve_target_agent(request, db)
+    target_agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
     resolved_enable_reasoning = (
-        request.enable_reasoning
-        if request.enable_reasoning is not None
+        payload.enable_reasoning
+        if payload.enable_reasoning is not None
         else (target_agent.enable_reasoning if target_agent else False)
     )
-    raw_effort = request.reasoning_effort or (
+    raw_effort = payload.reasoning_effort or (
         target_agent.reasoning_effort if target_agent else "medium"
     )
     resolved_reasoning_effort = cast(
@@ -884,34 +1066,46 @@ async def stream_chat(
         raw_effort if raw_effort in ("low", "medium", "high") else "medium",
     )
     provider = _get_provider(
-        request.provider_name,
-        request.model_name,
+        payload.provider_name,
+        payload.model_name,
         api_key=resolved_api_key,
         base_url=resolved_base_url,
-        temperature=request.temperature,
-        max_tokens=request.max_tokens,
+        temperature=payload.temperature,
+        max_tokens=payload.max_tokens,
         system_instruction=resolved_system_prompt,
         enable_reasoning=resolved_enable_reasoning,
         reasoning_effort=resolved_reasoning_effort,
+        default_headers=resolved_headers,
     )
     agent_policy = parse_agent_policies(target_agent.policies if target_agent else None)
     agent_tools = await build_langchain_tools_for_agent(target_agent, db)
-    _inject_spreadsheet_tool_if_needed(db, request.session_id, request.attachment_ids, agent_tools)
+    # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
+    agent_tools.extend(build_knowledge_tools(db, target_agent))
+    _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
-        request.messages,
-        request.session_id,
+        payload.messages,
+        payload.session_id,
         db,
-        model_name=request.model_name,
+        model_name=payload.model_name,
         system_prompt=resolved_system_prompt,
         tools=agent_tools,
-        max_output_tokens=request.max_tokens,
+        max_output_tokens=payload.max_tokens,
         agent_id=target_agent.id if target_agent else None,
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user_id,
     )
     _attach_files_to_last_user_message(
         db,
-        request.attachment_ids,
+        payload.attachment_ids,
         full_messages,
         dlp_active=agent_policy.dlp_filter_active,
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user_id,
+    )
+
+    # [Session Scope] Resolved before streaming: the request DB session may be closed by then
+    base_telemetry = _build_turn_telemetry_context(
+        ctx, target_agent, target_session_id, db, payload.provider_name
     )
 
     async def event_generator() -> AsyncGenerator[str, None]:
@@ -919,8 +1113,14 @@ async def stream_chat(
         accumulated_content = ""
         recorded_steps: list[dict[str, Any]] = []
         logger.info(
-            f"[Stream] Starting stream for provider='{request.provider_name}', model='{request.model_name}'"
+            f"[Stream] Starting stream for provider='{payload.provider_name}', model='{payload.model_name}'"
         )
+        # [Tracing] Set inside the generator: it runs in the response task, not the endpoint's
+        turn_span, turn_parent = start_turn_span(
+            base_telemetry, target_agent.name if target_agent else None
+        )
+        set_telemetry_context(replace(base_telemetry, otel_parent=turn_parent))
+        turn_error: BaseException | None = None
         try:
             if agent_tools and isinstance(provider, LangChainModelProvider):
                 lc_messages = provider._format_messages(full_messages, resolved_system_prompt)
@@ -952,8 +1152,8 @@ async def stream_chat(
             else:
                 async for chunk in provider.stream(
                     messages=full_messages,
-                    temperature=request.temperature,
-                    max_tokens=request.max_tokens,
+                    temperature=payload.temperature,
+                    max_tokens=payload.max_tokens,
                     system_instruction=resolved_system_prompt,
                 ):
                     if chunk.delta_reasoning and resolved_enable_reasoning:
@@ -980,14 +1180,14 @@ async def stream_chat(
                     await _persist_chat_turn(
                         db=db_session,
                         session_id=target_session_id,
-                        request_messages=request.messages,
+                        request_messages=payload.messages,
                         assistant_content=accumulated_content,
                         provider=provider,
                         trace_steps=recorded_steps or None,
                         history_budget=history_budget,
                         agent_id=target_agent.id if target_agent else None,
                         policy=agent_policy,
-                        attachment_ids=request.attachment_ids,
+                        attachment_ids=payload.attachment_ids,
                     )
                     logger.info(f"[Stream] Saved messages to session_id='{target_session_id}'")
                 finally:
@@ -995,9 +1195,13 @@ async def stream_chat(
 
             yield "data: [DONE]\n\n"
         except Exception as exc:
+            turn_error = exc
             logger.error(f"[Stream ERROR] {exc}", exc_info=True)
             error_payload = {"error": str(exc)}
             yield f"data: {json.dumps(error_payload)}\n\n"
+        finally:
+            # [Disconnect Safety] Runs on GeneratorExit too, so aborted streams still close the span
+            end_span(turn_span, turn_error)
 
     # [Streaming] Return HTTP StreamingResponse with SSE headers
     return StreamingResponse(

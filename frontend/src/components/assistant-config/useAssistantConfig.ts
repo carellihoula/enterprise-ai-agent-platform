@@ -1,6 +1,14 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { ModelConfigState } from "@/types/chat";
-import { Agent, AgentCreatePayload, AgentUpdatePayload, KnowledgeSource, ReasoningEffort } from "@/types/agent";
+import {
+  Agent,
+  AgentCreatePayload,
+  AgentUpdatePayload,
+  AgentVisibility,
+  KnowledgeSource,
+  ReasoningEffort,
+} from "@/types/agent";
 import { SUPPORTED_PROVIDERS, ProviderDefinition } from "./types";
 
 interface UseAssistantConfigProps {
@@ -24,16 +32,32 @@ export function useAssistantConfig({
   onCreateAssistant,
   onUpdateAssistant,
 }: UseAssistantConfigProps) {
+  const { activeWorkspaceId } = useAuth();
+  const draftKey = `agent_config_draft:${activeWorkspaceId || "default"}:${assistantToEdit?.id || "new"}`;
+  const hydratedKeyRef = useRef<string | null>(null);
+
   const [name, setName] = useState<string>(assistantToEdit?.name || "");
   const [description, setDescription] = useState<string>(assistantToEdit?.description || "");
   const [avatar, setAvatar] = useState<string>(assistantToEdit?.avatar || "bot");
   const [isDefault, setIsDefault] = useState<boolean>(assistantToEdit?.is_default || false);
+  const [visibility, setVisibility] = useState<AgentVisibility>(
+    assistantToEdit?.visibility || "private",
+  );
+  const [sharedGroupIds, setSharedGroupIds] = useState<string[]>(
+    assistantToEdit?.shared_group_ids || [],
+  );
+  const [sharedUserIds, setSharedUserIds] = useState<string[]>(
+    assistantToEdit?.shared_user_ids || [],
+  );
 
   const initProvId = assistantToEdit?.model?.provider_id || assistantToEdit?.provider_id || config.providerId || "groq";
   const initModelName = assistantToEdit?.model?.model_name || assistantToEdit?.model_name || config.modelName || "";
   const initApiKey = assistantToEdit?.model?.api_key || assistantToEdit?.masked_api_key;
 
   const [selectedProviderId, setSelectedProviderId] = useState<string>(initProvId);
+  const [selectedProviderConfigId, setSelectedProviderConfigId] = useState<string | null>(
+    assistantToEdit?.provider_config_id ?? null,
+  );
   const [activeModel, setActiveModel] = useState<string>(initModelName);
   const [temperature, setTemperature] = useState<number>(
     Math.min(assistantToEdit?.model?.temperature ?? assistantToEdit?.temperature ?? config.temperature ?? 0.7, 1.0),
@@ -45,7 +69,7 @@ export function useAssistantConfig({
     assistantToEdit?.model?.reasoning_effort ?? assistantToEdit?.reasoning_effort ?? config.reasoningEffort ?? "medium",
   );
   const [systemPrompt, setSystemPrompt] = useState<string>(
-    assistantToEdit?.instructions || (assistantToEdit as any)?.system_prompt || config.systemPrompt || "",
+    assistantToEdit?.instructions || (assistantToEdit as any)?.system_prompt || "",
   );
   const [knowledge, setKnowledge] = useState<KnowledgeSource[]>(
     assistantToEdit?.knowledge || []
@@ -93,8 +117,39 @@ export function useAssistantConfig({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // [Sync] Update state when assistantToEdit changes
+  // [Sync] Restore unsaved localStorage draft if present, otherwise hydrate from assistantToEdit
   useEffect(() => {
+    hydratedKeyRef.current = null;
+    if (typeof window !== "undefined") {
+      try {
+        const rawDraft = window.localStorage.getItem(draftKey);
+        if (rawDraft) {
+          const d = JSON.parse(rawDraft);
+          if (typeof d.name === "string") setName(d.name);
+          if (typeof d.description === "string") setDescription(d.description);
+          if (typeof d.avatar === "string") setAvatar(d.avatar);
+          if (typeof d.isDefault === "boolean") setIsDefault(d.isDefault);
+          if (typeof d.visibility === "string") setVisibility(d.visibility);
+          if (Array.isArray(d.sharedGroupIds)) setSharedGroupIds(d.sharedGroupIds);
+          if (Array.isArray(d.sharedUserIds)) setSharedUserIds(d.sharedUserIds);
+          if (typeof d.selectedProviderId === "string") setSelectedProviderId(d.selectedProviderId);
+          if ("selectedProviderConfigId" in d) setSelectedProviderConfigId(d.selectedProviderConfigId ?? null);
+          if (typeof d.activeModel === "string") setActiveModel(d.activeModel);
+          if (typeof d.temperature === "number") setTemperature(d.temperature);
+          if (typeof d.enableReasoning === "boolean") setEnableReasoning(d.enableReasoning);
+          if (typeof d.reasoningEffort === "string") setReasoningEffort(d.reasoningEffort);
+          if (typeof d.systemPrompt === "string") setSystemPrompt(d.systemPrompt);
+          if (Array.isArray(d.knowledge)) setKnowledge(d.knowledge);
+          if (Array.isArray(d.tools)) setTools(d.tools);
+          if (d.policies && typeof d.policies === "object") setPolicies(d.policies);
+          hydratedKeyRef.current = draftKey;
+          return;
+        }
+      } catch {
+        // Ignore malformed localStorage draft
+      }
+    }
+
     if (assistantToEdit) {
       const provId = assistantToEdit.model?.provider_id || assistantToEdit.provider_id || "groq";
       const modelName = assistantToEdit.model?.model_name || assistantToEdit.model_name || "";
@@ -106,6 +161,7 @@ export function useAssistantConfig({
       setDescription(assistantToEdit.description || "");
       setAvatar(assistantToEdit.avatar || "bot");
       setSelectedProviderId(provId);
+      setSelectedProviderConfigId(assistantToEdit.provider_config_id ?? null);
       setActiveModel(modelName);
       setTemperature(temp);
       setEnableReasoning(
@@ -116,6 +172,9 @@ export function useAssistantConfig({
       );
       setSystemPrompt(assistantToEdit.instructions || (assistantToEdit as any).system_prompt || "");
       setIsDefault(assistantToEdit.is_default || false);
+      setVisibility(assistantToEdit.visibility || "private");
+      setSharedGroupIds(assistantToEdit.shared_group_ids || []);
+      setSharedUserIds(assistantToEdit.shared_user_ids || []);
       setKnowledge(assistantToEdit.knowledge || []);
       setTools(assistantToEdit.tools || []);
       setPolicies((assistantToEdit.policies as Record<string, unknown>) || {});
@@ -165,12 +224,82 @@ export function useAssistantConfig({
       setDescription("");
       setAvatar("bot");
       setIsDefault(false);
+      setSelectedProviderConfigId(null);
+      setVisibility("private");
+      setSharedGroupIds([]);
+      setSharedUserIds([]);
       setActiveModel("");
       setApiKeys({});
       setEnableReasoning(false);
       setReasoningEffort("medium");
+      setSystemPrompt("");
+      setKnowledge([]);
+      setTools([]);
+      setPolicies({});
     }
-  }, [assistantToEdit]);
+    hydratedKeyRef.current = draftKey;
+  }, [assistantToEdit, draftKey]);
+
+  // [Draft Persistence] Auto-save in-progress edits silently to localStorage
+  useEffect(() => {
+    if (typeof window === "undefined" || hydratedKeyRef.current !== draftKey) return;
+    try {
+      window.localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          name,
+          description,
+          avatar,
+          isDefault,
+          visibility,
+          sharedGroupIds,
+          sharedUserIds,
+          selectedProviderId,
+          selectedProviderConfigId,
+          activeModel,
+          temperature,
+          enableReasoning,
+          reasoningEffort,
+          systemPrompt,
+          knowledge,
+          tools,
+          policies,
+        }),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    draftKey,
+    name,
+    description,
+    avatar,
+    isDefault,
+    visibility,
+    sharedGroupIds,
+    sharedUserIds,
+    selectedProviderId,
+    selectedProviderConfigId,
+    activeModel,
+    temperature,
+    enableReasoning,
+    reasoningEffort,
+    systemPrompt,
+    knowledge,
+    tools,
+    policies,
+  ]);
+
+  const clearDraft = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(draftKey);
+    }
+  }, [draftKey]);
+
+  const handleCancelAssistant = useCallback(() => {
+    clearDraft();
+    onNavigateToPlayground();
+  }, [clearDraft, onNavigateToPlayground]);
 
   const currentProviderDef: ProviderDefinition =
     SUPPORTED_PROVIDERS.find((p) => p.id === selectedProviderId) || SUPPORTED_PROVIDERS[0];
@@ -276,10 +405,14 @@ export function useAssistantConfig({
           avatar,
           instructions: systemPrompt.trim(),
           model: modelPayload,
+          provider_config_id: selectedProviderId === "custom" ? selectedProviderConfigId : null,
           knowledge,
           tools,
           policies,
           is_default: isDefault,
+          visibility,
+          shared_group_ids: visibility === "shared" || visibility === "groups" ? sharedGroupIds : [],
+          shared_user_ids: visibility === "shared" || visibility === "groups" ? sharedUserIds : [],
         });
       } else if (onCreateAssistant) {
         await onCreateAssistant({
@@ -288,10 +421,14 @@ export function useAssistantConfig({
           avatar,
           instructions: systemPrompt.trim(),
           model: modelPayload,
+          provider_config_id: selectedProviderId === "custom" ? selectedProviderConfigId : null,
           knowledge,
           tools,
           policies,
           is_default: isDefault,
+          visibility,
+          shared_group_ids: visibility === "shared" || visibility === "groups" ? sharedGroupIds : [],
+          shared_user_ids: visibility === "shared" || visibility === "groups" ? sharedUserIds : [],
         });
       }
 
@@ -306,6 +443,7 @@ export function useAssistantConfig({
         availableModels: currentModelList,
       });
 
+      clearDraft();
       onNavigateToPlayground();
     } catch (err: any) {
       setValidationError(err.message || "Failed to save agent");
@@ -323,7 +461,15 @@ export function useAssistantConfig({
     setAvatar,
     isDefault,
     setIsDefault,
+    visibility,
+    setVisibility,
+    sharedGroupIds,
+    setSharedGroupIds,
+    sharedUserIds,
+    setSharedUserIds,
     selectedProviderId,
+    selectedProviderConfigId,
+    setSelectedProviderConfigId,
     activeModel,
     temperature,
     enableReasoning,
@@ -357,5 +503,6 @@ export function useAssistantConfig({
     handleRemoveModel,
     handleResetProviderModels,
     handleSubmitAssistant,
+    handleCancelAssistant,
   };
 }

@@ -5,7 +5,10 @@
  * bidirectional Form/JSON synchronization, and backend API persistence.
  */
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
+import { queryKeys } from "@/lib/queryKeys";
 import {
   McpEditMode,
   McpJsonError,
@@ -46,7 +49,6 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
   const [jsonError, setJsonError] = useState<McpJsonError | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusShake, setStatusShake] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [testStates, setTestStates] = useState<Record<string, McpTestState>>({});
   const [savedTestStates, setSavedTestStates] = useState<Record<string, McpTestState>>({});
@@ -77,43 +79,45 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     }
   }, []);
 
-  // [Backend Hydration] Load persisted MCP servers from API
+  // [Backend Hydration] Persisted MCP servers come from the React Query cache, so revisiting
+  // the page shows them instantly while a background refresh runs
+  const { activeWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
+  const configKey = useMemo(
+    () => queryKeys.mcpConfig(activeWorkspaceId, agentId ?? null),
+    [activeWorkspaceId, agentId],
+  );
+  const configQuery = useQuery({
+    queryKey: configKey,
+    queryFn: () => fetchMcpConfig(agentId),
+    enabled: activeWorkspaceId !== null,
+  });
+  // [Offline Fallback] On a failed load the editor keeps its empty local state
+  const isLoading = configQuery.isLoading;
+
+  // [Hydration] Copy server data into the editable state once per visit (and per agent);
+  // later background refreshes must not overwrite unsaved edits
+  const hydratedForRef = useRef<string | null>(null);
   useEffect(() => {
-    let cancelled = false;
+    const data = configQuery.data;
+    const target = agentId ?? "global";
+    if (!data || hydratedForRef.current === target) return;
+    hydratedForRef.current = target;
 
-    async function loadFromBackend() {
-      setIsLoading(true);
-      try {
-        const data = await fetchMcpConfig(agentId);
-        if (cancelled || !isMountedRef.current) return;
+    const mapped = data.servers.map((dto) => dtoToFormServer(dto, true));
+    const hydratedTestStates: Record<string, McpTestState> = {};
+    data.servers.forEach((dto, idx) => {
+      const id = mapped[idx].id;
+      hydratedTestStates[id] = dtoToTestState(dto);
+    });
 
-        const mapped = data.servers.map((dto) => dtoToFormServer(dto, true));
-        const hydratedTestStates: Record<string, McpTestState> = {};
-        data.servers.forEach((dto, idx) => {
-          const id = mapped[idx].id;
-          hydratedTestStates[id] = dtoToTestState(dto);
-        });
-
-        setServers(mapped);
-        setSavedServers(mapped);
-        setTestStates(hydratedTestStates);
-        setSavedTestStates(hydratedTestStates);
-        setJsonText(serializeMcpServers(mapped));
-        setJsonError(null);
-      } catch {
-        // [Offline Fallback] Keep empty local state if backend is unreachable
-      } finally {
-        if (!cancelled && isMountedRef.current) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    loadFromBackend();
-    return () => {
-      cancelled = true;
-    };
-  }, [agentId]);
+    setServers(mapped);
+    setSavedServers(mapped);
+    setTestStates(hydratedTestStates);
+    setSavedTestStates(hydratedTestStates);
+    setJsonText(serializeMcpServers(mapped));
+    setJsonError(null);
+  }, [configQuery.data, agentId]);
 
   const isDirty = computeConfigSignature(servers) !== computeConfigSignature(savedServers);
   const issueCount = countTotalValidationIssues(servers);
@@ -321,6 +325,8 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     try {
       const payload = servers.map((s) => formServerToDto(s, testStates[s.id]));
       const response = await syncMcpConfig(payload, agentId);
+      // [Cache] Store the saved configuration so the next visit starts from it
+      queryClient.setQueryData(configKey, response);
       const openMap = new Map(servers.map((s) => [s.name.trim(), s.open]));
       const persisted = response.servers.map((dto) =>
         dtoToFormServer(dto, openMap.get(dto.name) ?? true)
@@ -344,7 +350,17 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     } finally {
       setIsSaving(false);
     }
-  }, [isDirty, jsonError, issueCount, isSaving, servers, testStates, agentId]);
+  }, [
+    isDirty,
+    jsonError,
+    issueCount,
+    isSaving,
+    servers,
+    testStates,
+    agentId,
+    queryClient,
+    configKey,
+  ]);
 
   const handleRevert = useCallback(() => {
     if (!isDirty) return;

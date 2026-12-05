@@ -11,16 +11,52 @@ from app.models.agent import (
     ModelSpec,
     ToolSpec,
 )
+from app.models.auth import (
+    ApiKey,
+    AuditLog,
+    RefreshToken,
+    User,
+    Workspace,
+    WorkspaceInvitation,
+    WorkspaceMember,
+)
 from app.models.entities import Agent, ConversationSession, SessionMessage
+from app.models.knowledge import (
+    KnowledgeBase,
+    KnowledgeChunk768,
+    KnowledgeChunk1024,
+    KnowledgeDocument,
+    KnowledgeIndexRecord,
+    KnowledgeTable,
+    KnowledgeVisionCache,
+)
+from app.models.observability import LlmCall, ModelPrice, TraceSpan
 
 __all__ = [
     "Agent",
     "AgentCreate",
     "AgentResponse",
     "AgentUpdate",
+    "ApiKey",
+    "AuditLog",
     "ConversationSession",
+    "KnowledgeBase",
+    "KnowledgeChunk1024",
+    "KnowledgeChunk768",
+    "KnowledgeDocument",
+    "KnowledgeIndexRecord",
     "KnowledgeSource",
+    "KnowledgeTable",
+    "KnowledgeVisionCache",
+    "LlmCall",
+    "ModelPrice",
     "ModelSpec",
+    "RefreshToken",
     "SessionMessage",
     "ToolSpec",
+    "TraceSpan",
+    "User",
+    "Workspace",
+    "WorkspaceInvitation",
+    "WorkspaceMember",
 ]

@@ -1,20 +1,26 @@
 "use client";
 
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   Bot,
   Workflow,
   Database,
   Cpu,
-  Plus,
-  Key,
   ShieldCheck,
   ChevronRight,
 } from "lucide-react";
 import { NavTabId } from "@/components/Sidebar";
+import { useAuth } from "@/contexts/AuthContext";
+import { listProviderConfigs } from "@/lib/api";
+import { queryKeys } from "@/lib/queryKeys";
+import type { Agent, WorkspaceProviderConfigDto } from "@/types/agent";
+
+const NO_CONFIGS: WorkspaceProviderConfigDto[] = [];
 
 interface DashboardViewProps {
+  agents?: Agent[];
   onNavigate: (tab: NavTabId) => void;
   onOpenAgentBuilder: () => void;
   onOpenSettings: () => void;
@@ -22,13 +28,40 @@ interface DashboardViewProps {
 }
 
 /**
- * Clean, minimalistic GitHub-styled dashboard overview.
+ * Clean, minimalistic GitHub-styled dashboard overview with live workspace metrics.
  */
 export const DashboardView: React.FC<DashboardViewProps> = ({
+  agents = [],
   onNavigate,
-  onOpenAgentBuilder,
-  onOpenSettings,
 }) => {
+  const { user, activeWorkspaceId } = useAuth();
+  // [Cache] Shares the provider configs cached by the Models page, which keeps this
+  // dashboard in sync after every save without a custom browser event
+  const { data: providerConfigs = NO_CONFIGS } = useQuery({
+    queryKey: queryKeys.providerConfigs(activeWorkspaceId),
+    queryFn: listProviderConfigs,
+    enabled: activeWorkspaceId !== null,
+  });
+
+  const displayName =
+    user?.full_name?.trim().split(/\s+/)[0] || user?.email?.split("@")[0] || "there";
+
+  const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const recentAgentsCount = agents.filter((a) => {
+    const ts = Date.parse(a.created_at);
+    return !Number.isNaN(ts) && ts >= oneWeekAgo;
+  }).length;
+
+  const knowledgeCount = agents.reduce(
+    (total, agent) => total + (agent.knowledge?.length ?? 0),
+    0,
+  );
+  const connectedProvidersCount = providerConfigs.length;
+  const totalModelsCount = providerConfigs.reduce(
+    (total, cfg) => total + (cfg.models?.length ?? 0),
+    0,
+  );
+
   return (
     <div className="flex-1 overflow-y-auto bg-white p-4 sm:p-6 md:p-8">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -36,29 +69,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex items-start sm:items-center justify-between gap-4 flex-col sm:flex-row pb-5 border-b border-zinc-200">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-              Good morning, Carel
+              Good morning, {displayName}
             </h1>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onOpenSettings}
-              className="rounded-md border-zinc-200 text-xs font-medium h-8 gap-1.5 shadow-none hover:bg-zinc-50 cursor-pointer"
-            >
-              <Key className="w-3.5 h-3.5 text-zinc-500" />
-              <span>Connect Provider</span>
-            </Button>
-
-            <Button
-              size="sm"
-              onClick={onOpenAgentBuilder}
-              className="bg-zinc-900 hover:bg-zinc-800 text-white rounded-md text-xs font-medium h-8 gap-1.5 shadow-none transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-white" />
-              <span>Create Agent</span>
-            </Button>
           </div>
         </div>
 
@@ -74,8 +86,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Bot className="w-3.5 h-3.5 text-zinc-400" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-xl font-bold text-zinc-900">12</span>
-              <span className="text-[11px] font-mono text-zinc-400">+2 active this week</span>
+              <span className="text-xl font-bold text-zinc-900">{agents.length}</span>
+              <span className="text-[11px] font-mono text-zinc-400">
+                +{recentAgentsCount} active this week
+              </span>
             </div>
           </div>
 
@@ -89,14 +103,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Workflow className="w-3.5 h-3.5 text-zinc-400" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-xl font-bold text-zinc-900">5</span>
+              <span className="text-xl font-bold text-zinc-900">0</span>
               <span className="text-[11px] font-mono text-zinc-400">Pipelines</span>
             </div>
           </div>
 
           {/* Metric 3: Knowledge Bases */}
           <div
-            onClick={() => onNavigate("knowledge")}
+            onClick={() => onNavigate("agents")}
             className="p-3.5 rounded-md border border-zinc-200 bg-white hover:border-zinc-300 transition-colors cursor-pointer group"
           >
             <div className="flex items-center justify-between">
@@ -104,7 +118,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Database className="w-3.5 h-3.5 text-zinc-400" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-xl font-bold text-zinc-900">8</span>
+              <span className="text-xl font-bold text-zinc-900">{knowledgeCount}</span>
               <span className="text-[11px] font-mono text-zinc-400">RAG Sources</span>
             </div>
           </div>
@@ -119,8 +133,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Cpu className="w-3.5 h-3.5 text-zinc-400" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-xl font-bold text-zinc-900">4</span>
-              <span className="text-[11px] font-mono text-zinc-400">Gateways online</span>
+              <span className="text-xl font-bold text-zinc-900">{connectedProvidersCount}</span>
+              <span className="text-[11px] font-mono text-zinc-400">
+                {totalModelsCount} models configured
+              </span>
             </div>
           </div>
         </div>

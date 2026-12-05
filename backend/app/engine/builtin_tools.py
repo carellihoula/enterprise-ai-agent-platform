@@ -22,11 +22,11 @@ from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.core.config import get_settings
 from app.engine.mcp_client import _validate_remote_url_ssrf
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -474,46 +474,56 @@ async def _tool_json_query(args: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _tool_web_search(args: dict[str, Any]) -> dict[str, Any]:
-    """Performs a live web search via DuckDuckGo Instant Answer API."""
+    """Performs a live web search via the Tavily Search REST API."""
     query = str(args.get("query") or "").strip()
-    max_results = min(int(args.get("max_results") or 5), 10)
     if not query:
         raise ValueError("Parameter 'query' is required.")
 
-    api_url = (
-        f"https://api.duckduckgo.com/?q={quote_plus(query)}&format=json&no_html=1&skip_disambig=1"
-    )
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.get(api_url)
+    max_results = max(1, min(int(args.get("max_results") or 5), 10))
+    search_depth = str(args.get("search_depth") or "basic").strip().lower()
+    if search_depth not in ("basic", "advanced"):
+        search_depth = "basic"
+    topic = str(args.get("topic") or "general").strip().lower()
+    if topic not in ("general", "news"):
+        topic = "general"
+
+    settings = get_settings()
+    api_key = settings.tavily_api_key.get_secret_value().strip() if settings.tavily_api_key else ""
+    if not api_key:
+        raise ValueError("TAVILY_API_KEY is not configured in the backend environment.")
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.post(
+            "https://api.tavily.com/search",
+            json={
+                "api_key": api_key,
+                "query": query,
+                "max_results": max_results,
+                "search_depth": search_depth,
+                "topic": topic,
+                "include_answer": "advanced" if search_depth == "advanced" else "basic",
+            },
+        )
         response.raise_for_status()
         payload = response.json()
 
-    results: list[dict[str, str]] = []
-    if payload.get("AbstractText"):
-        results.append(
-            {
-                "title": payload.get("Heading") or query,
-                "url": payload.get("AbstractURL") or "",
-                "snippet": payload["AbstractText"],
-            }
-        )
-
-    for topic in payload.get("RelatedTopics", []):
-        if len(results) >= max_results:
-            break
-        if isinstance(topic, dict) and topic.get("Text"):
-            results.append(
-                {
-                    "title": topic.get("Text", "").split(" - ")[0][:80],
-                    "url": topic.get("FirstURL") or "",
-                    "snippet": topic.get("Text", ""),
-                }
-            )
+    results = [
+        {
+            "title": str(item.get("title") or ""),
+            "url": str(item.get("url") or ""),
+            "content": str(item.get("content") or ""),
+            "score": item.get("score"),
+        }
+        for item in (payload.get("results") or [])[:max_results]
+        if isinstance(item, dict)
+    ]
 
     return {
+        "provider": "tavily",
         "query": query,
+        "answer": payload.get("answer"),
         "results_count": len(results),
-        "results": results[:max_results],
+        "results": results,
     }
 
 
@@ -660,14 +670,38 @@ BUILTIN_TOOLS_REGISTRY: dict[str, BuiltinToolDefinition] = {
     ),
     "web_search": BuiltinToolDefinition(
         name="web_search",
-        description="Searches public web knowledge for up-to-date summaries and reference links.",
+        description=(
+            "Searches the live web via Tavily for up-to-date answers, summaries, and source URLs. "
+            "Choose search_depth='advanced' and max_results=8..10 when the user asks for an "
+            "exhaustive, detailed, or multi-aspect answer; use 'basic' for quick factual lookups. "
+            "For full article text, follow up with web_fetch on the best URLs."
+        ),
         category="Web & Network",
         parameters_schema={
             "type": "object",
             "required": ["query"],
             "properties": {
                 "query": {"type": "string", "description": "Search query keywords."},
-                "max_results": {"type": "integer", "default": 5},
+                "max_results": {
+                    "type": "integer",
+                    "default": 5,
+                    "description": "Number of results (1-10). Use 8-10 for exhaustive research, 3-5 for quick lookups.",
+                },
+                "search_depth": {
+                    "type": "string",
+                    "enum": ["basic", "advanced"],
+                    "default": "basic",
+                    "description": (
+                        "Use 'basic' for simple/quick factual questions; use 'advanced' for "
+                        "complex, technical, comparative, or exhaustive/detailed requests."
+                    ),
+                },
+                "topic": {
+                    "type": "string",
+                    "enum": ["general", "news"],
+                    "default": "general",
+                    "description": "Search domain ('general' or 'news').",
+                },
             },
         },
         sample_args={"query": "Model Context Protocol", "max_results": 3},

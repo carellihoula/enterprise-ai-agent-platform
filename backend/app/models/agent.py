@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+AgentVisibility = Literal["private", "groups", "shared", "workspace_public"]
+
 
 class ModelSpec(BaseModel):
     """Specification configuration for an agent's underlying foundational model.
@@ -126,6 +128,10 @@ class AgentCreate(BaseModel):
         default="", description="Primary prompt instructions and behavioral persona"
     )
     model: ModelSpec = Field(..., description="Foundational model configuration and credentials")
+    provider_config_id: str | None = Field(
+        default=None,
+        description="Optional WorkspaceProviderConfig UUID (used to disambiguate multiple custom providers)",
+    )
     tools: list[dict[str, Any]] = Field(
         default_factory=list, description="Array of executable tools or MCP server configurations"
     )
@@ -140,6 +146,18 @@ class AgentCreate(BaseModel):
     )
     is_default: bool = Field(
         default=False, description="Flag indicating if this agent is the workspace default"
+    )
+    visibility: AgentVisibility = Field(
+        default="private",
+        description="Sharing scope within the workspace ('private', 'shared', 'groups', or 'workspace_public')",
+    )
+    shared_group_ids: list[str] = Field(
+        default_factory=list,
+        description="Workspace group UUIDs granted access when visibility is 'shared' or 'groups'",
+    )
+    shared_user_ids: list[str] = Field(
+        default_factory=list,
+        description="Individual workspace member user UUIDs granted access when visibility is 'shared'",
     )
 
 
@@ -164,11 +182,15 @@ class AgentUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=255)
     instructions: str | None = Field(default=None)
     model: ModelSpec | None = None
+    provider_config_id: str | None = None
     tools: list[dict[str, Any]] | None = None
     knowledge: list[KnowledgeSource] | None = None
     policies: dict[str, Any] | list[dict[str, Any]] | None = None
     avatar: str | None = Field(default=None, max_length=50)
     is_default: bool | None = None
+    visibility: AgentVisibility | None = None
+    shared_group_ids: list[str] | None = None
+    shared_user_ids: list[str] | None = None
 
 
 class AgentResponse(BaseModel):
@@ -193,15 +215,22 @@ class AgentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    created_by: str | None = None
+    created_by_name: str | None = None
+    created_by_email: str | None = None
     name: str
     description: str | None
     instructions: str
     model: ModelSpec
+    provider_config_id: str | None = None
     tools: list[dict[str, Any]] = Field(default_factory=list)
     knowledge: list[KnowledgeSource] = Field(default_factory=list)
     policies: dict[str, Any] | list[dict[str, Any]] = Field(default_factory=dict)
     avatar: str | None
     is_default: bool
+    visibility: AgentVisibility = "private"
+    shared_group_ids: list[str] = Field(default_factory=list)
+    shared_user_ids: list[str] = Field(default_factory=list)
     has_api_key: bool
     created_at: datetime
     updated_at: datetime

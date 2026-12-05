@@ -26,6 +26,7 @@ from app.providers.llm.base import (
     ProviderHealth,
     TokenUsage,
 )
+from app.services.observability.usage_recorder import UsageRecorderCallback
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -42,6 +43,34 @@ class LangChainModelProvider(ModelProvider):
     def __init__(self, config: ModelConfig) -> None:
         self.config = config
         self.chat_model = self._init_langchain_model(config)
+        self._attach_usage_instrumentation(self.chat_model, config)
+
+    @staticmethod
+    def _attach_usage_instrumentation(chat_model: BaseChatModel, config: ModelConfig) -> None:
+        """Attaches the usage recorder callback and enables streamed usage reporting.
+
+        Args:
+            chat_model (BaseChatModel): Initialized LangChain chat model.
+            config (ModelConfig): Model configuration providing provider and model ids.
+        """
+        # [Coverage] Callbacks set on the model instance survive bind_tools(), so the tool
+        # loop, direct calls, and background memory maintenance are all recorded
+        existing = (
+            list(chat_model.callbacks or []) if isinstance(chat_model.callbacks, list) else []
+        )
+        chat_model.callbacks = [
+            *existing,
+            UsageRecorderCallback(config.provider_id, config.model_name),
+        ]
+        # [Streaming Usage] OpenAI only reports usage in streams when explicitly requested.
+        # Restricted to official endpoints: some OpenAI-compatible servers reject stream_options.
+        if config.provider_id.lower() in ("openai", "openrouter") and hasattr(
+            chat_model, "stream_usage"
+        ):
+            try:
+                chat_model.stream_usage = True
+            except Exception as exc:
+                logger.debug(f"[LangChain] Could not enable stream_usage: {exc}")
 
     def _init_langchain_model(self, config: ModelConfig) -> BaseChatModel:
         """Initializes a unified LangChain BaseChatModel instance based on config.

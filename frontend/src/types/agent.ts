@@ -3,6 +3,7 @@
  */
 
 export type ReasoningEffort = "low" | "medium" | "high";
+export type AgentVisibility = "private" | "groups" | "shared" | "workspace_public";
 
 export interface ModelSpec {
   provider_id: string;
@@ -32,11 +33,15 @@ export interface ToolSpec {
 
 export interface Agent {
   id: string;
+  created_by?: string | null;
+  created_by_name?: string | null;
+  created_by_email?: string | null;
   name: string;
   description?: string | null;
   avatar?: string | null;
   instructions: string;
   model: ModelSpec;
+  provider_config_id?: string | null;
   // Optional convenience aliases for UI components
   provider_id?: string;
   model_name?: string;
@@ -50,6 +55,9 @@ export interface Agent {
   knowledge: Array<KnowledgeSource>;
   policies: Record<string, unknown> | Array<Record<string, unknown>>;
   is_default: boolean;
+  visibility?: AgentVisibility;
+  shared_group_ids?: string[];
+  shared_user_ids?: string[];
   has_api_key?: boolean;
   created_at: string;
   updated_at: string;
@@ -61,10 +69,14 @@ export interface AgentCreatePayload {
   avatar?: string | null;
   instructions: string;
   model: ModelSpec;
+  provider_config_id?: string | null;
   tools?: Array<Record<string, unknown>>;
   knowledge?: Array<KnowledgeSource>;
   policies?: Record<string, unknown> | Array<Record<string, unknown>>;
   is_default?: boolean;
+  visibility?: AgentVisibility;
+  shared_group_ids?: string[];
+  shared_user_ids?: string[];
 }
 
 export interface AgentUpdatePayload {
@@ -73,13 +85,62 @@ export interface AgentUpdatePayload {
   avatar?: string | null;
   instructions?: string;
   model?: Partial<ModelSpec>;
+  provider_config_id?: string | null;
   tools?: Array<Record<string, unknown>>;
   knowledge?: Array<KnowledgeSource>;
   policies?: Record<string, unknown> | Array<Record<string, unknown>>;
   is_default?: boolean;
+  visibility?: AgentVisibility;
+  shared_group_ids?: string[];
+  shared_user_ids?: string[];
 }
 
 // [Compatibility Aliases]
 export type Assistant = Agent;
 export type AssistantCreatePayload = AgentCreatePayload;
 export type AssistantUpdatePayload = AgentUpdatePayload;
+
+export interface EmbeddingModelEntry {
+  name: string;
+  dimension: number;
+}
+
+export interface WorkspaceProviderConfigDto {
+  id: string;
+  provider_id: string;
+  custom_name?: string | null;
+  /** Chat models, offered in the agent model picker. */
+  models: string[];
+  /** Embedding models, offered for agent knowledge bases only. */
+  embedding_models: EmbeddingModelEntry[];
+  base_url?: string | null;
+  has_api_key: boolean;
+  masked_api_key?: string | null;
+  custom_header_keys?: string[];
+  updated_at: string;
+}
+
+export interface ProviderConfigUpsertPayload {
+  custom_name?: string | null;
+  models: string[];
+  /** Embedding model names; new ones are tested on save. */
+  embedding_models?: string[];
+  base_url?: string | null;
+  api_key?: string;
+  custom_headers?: Record<string, string>;
+}
+
+export interface ProviderTestPayload {
+  provider_id: string;
+  config_id?: string | null;
+  model_name: string;
+  base_url?: string | null;
+  api_key?: string;
+  custom_headers?: Record<string, string>;
+}
+
+export interface ProviderTestResponse {
+  ok: boolean;
+  latency_ms: number;
+  message: string;
+}

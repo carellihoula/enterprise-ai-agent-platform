@@ -12,7 +12,6 @@ import {
   Bot,
   Brain,
   Cpu,
-  Database,
   FileCode,
   FolderGit2,
   Home,
@@ -119,17 +118,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               >
                 <Workflow className="w-3.5 h-3.5 text-zinc-700" />
                 <span>Workflows & Multi-Agent</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onClose();
-                  onNavigate('knowledge');
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer hover:bg-zinc-100 aria-selected:bg-zinc-100 aria-selected:text-zinc-900 transition-colors"
-              >
-                <Database className="w-3.5 h-3.5 text-zinc-700" />
-                <span>Knowledge Bases & RAG</span>
               </Command.Item>
 
               <Command.Item

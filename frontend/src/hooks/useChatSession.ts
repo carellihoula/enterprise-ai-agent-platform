@@ -1,4 +1,7 @@
 import { useState, useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
+import { queryKeys } from "@/lib/queryKeys";
 import { Message, Session, ModelConfigState, PendingApproval, ChatAttachment } from "@/types/chat";
 import {
   fetchSessions,
@@ -23,16 +26,45 @@ interface UseChatSessionOptions {
  * Custom hook encapsulating conversation session lifecycle, message streaming,
  * abort handling, and API integration.
  */
+const NO_SESSIONS: Session[] = [];
+
+/**
+ * Converts persisted session messages into UI messages (trace steps become tool calls).
+ */
+function hydrateMessages(detail: Session): Message[] {
+  return (detail.messages || []).map((m) => ({
+    ...m,
+    toolCalls: m.toolCalls ?? m.trace_steps,
+  }));
+}
+
 export function useChatSession({
   modelConfig,
   activeAssistantId,
   onSessionSelected,
   onAssistantMatched,
 }: UseChatSessionOptions) {
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const { activeWorkspaceId } = useAuth();
+  const queryClient = useQueryClient();
+  // [Cache] The conversation list is cached per workspace and refreshed in the background
+  const sessionsQuery = useQuery({
+    queryKey: queryKeys.sessions(activeWorkspaceId),
+    queryFn: fetchSessions,
+    enabled: activeWorkspaceId !== null,
+  });
+  const sessions = sessionsQuery.data ?? NO_SESSIONS;
+  const isLoadingSessions = sessionsQuery.isLoading;
+  const setSessions = (update: (prev: Session[]) => Session[]) =>
+    queryClient.setQueryData<Session[]>(queryKeys.sessions(activeWorkspaceId), (prev) =>
+      update(prev ?? []),
+    );
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+  // [Race Guard] Ignore a slow response for a conversation the user already left
+  const currentSessionIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    currentSessionIdRef.current = currentSessionId;
+  }, [currentSessionId]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [isLoadingSessions, setIsLoadingSessions] = useState(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
@@ -46,65 +78,87 @@ export function useChatSession({
 
   useEffect(() => {
     isMountedRef.current = true;
-    loadSessions();
     return () => {
       isMountedRef.current = false;
     };
   }, []);
 
-  const loadSessions = async () => {
-    setIsLoadingSessions(true);
-    setErrorMessage(null);
-    try {
-      const data = await fetchSessions();
-      if (!isMountedRef.current) return;
-      setSessions(data);
-      if (data.length > 0 && !currentSessionId) {
-        handleSelectSession(data[0].id);
-      }
-    } catch (err: any) {
-      if (!isMountedRef.current) return;
-      toast.error(
-        "Could not connect to the backend server. Please verify the service is running.",
-        "Connection Error",
-      );
-    } finally {
-      if (isMountedRef.current) {
-        setIsLoadingSessions(false);
-      }
-    }
-  };
+  useEffect(() => {
+    if (!sessionsQuery.error) return;
+    toast.error(
+      "Could not connect to the backend server. Please verify the service is running.",
+      "Connection Error",
+    );
+  }, [sessionsQuery.error]);
 
   const handleSelectSession = async (sessionId: string) => {
     if (!isMountedRef.current) return;
     setCurrentSessionId(sessionId);
+    currentSessionIdRef.current = sessionId;
     onSessionSelected?.();
-    setIsLoadingMessages(true);
     setErrorMessage(null);
+    const detailKey = queryKeys.sessionDetail(activeWorkspaceId, sessionId);
+
+    // [Instant Switch] A conversation opened before renders from the cache right away
+    const cached = queryClient.getQueryData<Session>(detailKey);
+    if (cached) {
+      setMessages(hydrateMessages(cached));
+      setIsLoadingMessages(false);
+    } else {
+      setIsLoadingMessages(true);
+    }
+
     try {
-      const detail = await fetchSessionDetails(sessionId);
-      if (!isMountedRef.current) return;
-      const hydrated = (detail.messages || []).map((m) => ({
-        ...m,
-        toolCalls: m.toolCalls ?? m.trace_steps,
-      }));
-      setMessages(hydrated);
+      // [Freshness] Served from the cache when fresh, otherwise refetched in the background
+      const detail = await queryClient.fetchQuery({
+        queryKey: detailKey,
+        queryFn: () => fetchSessionDetails(sessionId),
+      });
+      if (!isMountedRef.current || currentSessionIdRef.current !== sessionId) return;
+      // [Streaming Safety] Never replace messages that are being streamed into
+      if (!abortControllerRef.current) setMessages(hydrateMessages(detail));
       // [Sync] Update selected assistant if session was bound to an assistant
       if (detail.assistant_id && onAssistantMatched) {
         onAssistantMatched(detail.assistant_id);
       }
-    } catch (err: any) {
-      if (!isMountedRef.current) return;
-      toast.error(
-        "Failed to load conversation messages.",
-        "Session Error",
-      );
+    } catch {
+      if (!isMountedRef.current || currentSessionIdRef.current !== sessionId) return;
+      toast.error("Failed to load conversation messages.", "Session Error");
     } finally {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && currentSessionIdRef.current === sessionId) {
         setIsLoadingMessages(false);
       }
     }
   };
+
+  // [Initial Selection] Open the most recent conversation once the list first loads
+  const autoSelectedRef = useRef(false);
+  useEffect(() => {
+    if (autoSelectedRef.current || !sessionsQuery.data) return;
+    autoSelectedRef.current = true;
+    if (sessionsQuery.data.length > 0 && !currentSessionIdRef.current) {
+      void handleSelectSession(sessionsQuery.data[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionsQuery.data]);
+
+  // [Cache Sync] After each finished turn, store the local messages as the conversation's
+  // cached state and mark it stale, so a later visit is instant and then reconciled with
+  // the server copy (persisted ids, attachments, trace steps). Merely opening a
+  // conversation must not mark it stale, or every switch would refetch.
+  const turnPendingSyncRef = useRef(false);
+  useEffect(() => {
+    if (isStreaming || !currentSessionId || !turnPendingSyncRef.current) return;
+    turnPendingSyncRef.current = false;
+    const detailKey = queryKeys.sessionDetail(activeWorkspaceId, currentSessionId);
+    const base =
+      queryClient.getQueryData<Session>(detailKey) ??
+      sessions.find((s) => s.id === currentSessionId);
+    if (!base) return;
+    queryClient.setQueryData<Session>(detailKey, { ...base, messages });
+    void queryClient.invalidateQueries({ queryKey: detailKey, refetchType: "none" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStreaming, messages, currentSessionId]);
 
   const handleNewSession = async (_customTitle?: string, _assistantIdOverride?: string) => {
     setErrorMessage(null);
@@ -122,6 +176,9 @@ export function useChatSession({
     try {
       await deleteSession(sessionId);
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      queryClient.removeQueries({
+        queryKey: queryKeys.sessionDetail(activeWorkspaceId, sessionId),
+      });
       if (currentSessionId === sessionId) {
         setCurrentSessionId(null);
         setMessages([]);
@@ -325,8 +382,16 @@ export function useChatSession({
           return updated;
         });
         setPendingApproval(null);
+        // [Cache Sync] Raised with the same render that ends streaming, so the sync effect
+        // sees the final messages of this turn
+        turnPendingSyncRef.current = true;
         setIsStreaming(false);
         abortControllerRef.current = null;
+        // [Titles] The server may rename a conversation after its first turn
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.sessions(activeWorkspaceId),
+          exact: true,
+        });
       },
       onError: (err) => {
         setPendingApproval(null);

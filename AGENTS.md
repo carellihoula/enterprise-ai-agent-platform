@@ -6,6 +6,7 @@ All code modifications, new files, docstrings, and inline comments in this repos
 
 ## 1. Primary Language Requirement
 - **English Only**: All source code, docstrings, inline comments, variable names, function names, commit messages, and documentation files must be written **EXCLUSIVELY in English**.
+- **English-Only UI, API & Emails**: All user-facing UI text (labels, buttons, placeholders, tooltips, modals, validation errors, and toast notifications), backend API response/error messages, and transactional email templates must be written **EXCLUSIVELY in English**. Never introduce French or other non-English copy into the frontend or backend, even when the user communicates in another language.
 
 ---
 
@@ -99,3 +100,14 @@ if request_hash in self._response_cache:
 ## 9. Toast Notification Guidelines (High-Signal Only)
 - **Important Information & Errors Only**: Use toast notifications strictly for high-impact events (e.g., unexpected backend failures, generation errors with retry actions, or explicit destructive operations).
 - **No Toast Spam**: Never display toasts for routine, trivial, or self-evident interactions (e.g., simple navigation, selecting an item, or automatic background syncs). Keep notifications subtle, purposeful, and unobtrusive.
+
+---
+
+## 10. Frontend Server State: React Query (Mandatory)
+- **TanStack React Query Only**: All server data fetching in the frontend MUST go through `@tanstack/react-query` (`useQuery`, `useMutation`, `queryClient`). NEVER load server data with `useEffect` + `useState` + `fetch`, or with hand-rolled loading/caching hooks.
+- **Centralized Query Keys**: Define every key in `frontend/src/lib/queryKeys.ts`. Workspace-scoped keys MUST start with `["ws", workspaceId]` so data from different workspaces is never mixed and a whole workspace can be invalidated at once. Never inline ad-hoc key arrays in components.
+- **Mutations Update the Cache**: After a mutation, update the cache with `queryClient.setQueryData` (when the server returns the new state) or `queryClient.invalidateQueries` (when other views are affected, e.g. prices change cost figures). Never re-fetch manually or keep a parallel copy of server data in local state.
+- **Instant Navigation**: Revisiting a page must render from the cache. Use `placeholderData: keepPreviousData` when query inputs change (filters, ranges, pagination) so screens never flash empty.
+- **Stable Query Inputs**: Page filters that feed query keys (time ranges, scopes, pagination) live in `useViewState` (`frontend/src/lib/viewStateStore.ts`) so they survive navigation and keep the same query keys. Never derive keys from `Date.now()` at mount.
+- **Editable Forms**: Forms seeded from server data hydrate local state once per visit from the query result; background refreshes must never overwrite unsaved edits.
+- **Security**: The cache and view state are cleared on logout (`queryClient.clear()` and `clearViewState()` in `AuthContext`). Keep it that way when adding new caches.

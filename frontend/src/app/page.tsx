@@ -19,7 +19,15 @@ import { useChatSession } from "@/hooks/useChatSession";
 import { useAgents } from "@/hooks/useAgents";
 import { AssistantsListView as AgentsListView, AssistantPickerModal as AgentPickerModal } from "@/components/assistants";
 import { McpConfigView } from "@/components/mcp";
+import { ModelsConfigView } from "@/components/models";
 import { BuiltinToolsView } from "@/components/tools";
+import { PublicEntry } from "@/components/landing";
+import { WorkspaceSettingsView } from "@/components/workspace";
+import { ProfileView } from "@/components/profile";
+import { ObservabilityAccessGuard, TracesView, UsageView } from "@/components/observability";
+import { useAuth } from "@/contexts/AuthContext";
+import { acceptWorkspaceInvitation } from "@/lib/api";
+import { toast } from "@/components/ui/toast";
 import {
   EngineSubBar,
   ChatPlaygroundView,
@@ -27,11 +35,69 @@ import {
 } from "@/components/playground";
 
 export default function EnterpriseAppPage() {
+  const { user, activeWorkspaceId, isLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTabId>("home");
+
+  if (isLoading) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-zinc-50 text-xs text-zinc-500">
+        Loading workspace...
+      </div>
+    );
+  }
+
+  if (!user) {
+    // [Public] Signed-out visitors get the landing page; auth forms open from it or from links
+    return <PublicEntry />;
+  }
+
+  return (
+    <AuthenticatedAppShell
+      key={activeWorkspaceId ?? "default"}
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+    />
+  );
+}
+
+function AuthenticatedAppShell({
+  activeTab,
+  setActiveTab,
+}: {
+  activeTab: NavTabId;
+  setActiveTab: React.Dispatch<React.SetStateAction<NavTabId>>;
+}) {
+  const { refreshProfile, switchWorkspace } = useAuth();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const inviteToken = params.get("invite_token");
+    if (!inviteToken) return;
+
+    window.history.replaceState({}, "", window.location.pathname);
+    acceptWorkspaceInvitation(inviteToken)
+      .then(async (joined) => {
+        await refreshProfile();
+        await switchWorkspace(joined.id);
+        toast.add({
+          title: "Workspace rejoint",
+          description: `Vous avez rejoint '${joined.name}' (${joined.role}).`,
+          variant: "success",
+        });
+      })
+      .catch((err) => {
+        toast.add({
+          title: "Invitation invalide",
+          description: err instanceof Error ? err.message : "Impossible d'accepter l'invitation.",
+          variant: "destructive",
+        });
+      });
+  }, [refreshProfile, switchWorkspace]);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false);
-  const [chatViewMode, setChatViewMode] = useState<"playground" | "config">("playground");
+  const [agentsViewMode, setAgentsViewMode] = useState<"list" | "config">("list");
+  const [returnToAgentConfig, setReturnToAgentConfig] = useState(false);
 
   const [modelConfig, setModelConfig] = useState<ModelConfigState>({
     providerId: PRESET_PROVIDERS[0].id,
@@ -66,14 +132,14 @@ export default function EnterpriseAppPage() {
 
   const handleOpenConfigForNew = () => {
     setAgentToEdit(null);
-    setActiveTab("chat");
-    setChatViewMode("config");
+    setActiveTab("agents");
+    setAgentsViewMode("config");
   };
 
   const handleOpenConfigForEdit = (agent: Agent) => {
     setAgentToEdit(agent);
-    setActiveTab("chat");
-    setChatViewMode("config");
+    setActiveTab("agents");
+    setAgentsViewMode("config");
   };
 
   const handleUpdateModelConfig = (updatedConfig: ModelConfigState) => {
@@ -113,7 +179,6 @@ export default function EnterpriseAppPage() {
     activeAssistantId: activeAgent?.id,
     onSessionSelected: () => {
       setActiveTab("chat");
-      setChatViewMode("playground");
     },
     onAssistantMatched: (matchedAgentId) => {
       selectAgentById(matchedAgentId);
@@ -123,7 +188,6 @@ export default function EnterpriseAppPage() {
   const handleChatWithAgent = (agent: Agent) => {
     selectAgent(agent);
     setActiveTab("chat");
-    setChatViewMode("playground");
     handleNewSession(`Chat with ${agent.name}`, agent.id);
   };
 
@@ -151,7 +215,7 @@ export default function EnterpriseAppPage() {
           onNewSession={() => handleNewSession("New Conversation", activeAgent?.id)}
           onDeleteSession={handleDeleteSession}
           isLoadingSessions={isLoadingSessions}
-          onOpenSettings={handleOpenConfigForNew}
+          onOpenSettings={() => setActiveTab("settings")}
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         />
@@ -162,7 +226,7 @@ export default function EnterpriseAppPage() {
           isSidebarOpen={isSidebarOpen}
           onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
-          onOpenSettings={handleOpenConfigForNew}
+          onOpenSettings={() => setActiveTab("settings")}
           onOpenAgentBuilder={() => setActiveTab("agents")}
           modelConfig={modelConfig}
         />
@@ -170,72 +234,80 @@ export default function EnterpriseAppPage() {
         {/* 1. Dashboard View */}
         <div className={activeTab === "home" ? "flex-1 flex flex-col h-full overflow-hidden" : "hidden"}>
           <DashboardView
+            agents={agents}
             onNavigate={(tab) => setActiveTab(tab)}
             onOpenAgentBuilder={() => setActiveTab("agents")}
             onOpenSettings={handleOpenConfigForNew}
             onLaunchAgentChat={() => {
               setActiveTab("chat");
-              setChatViewMode("playground");
               handleNewSession("New Conversation", activeAgent?.id);
             }}
           />
         </div>
 
-        {/* 2. Interactive Chat Playground / Agent Config View */}
+        {/* 2. Interactive Chat Playground */}
         <div className={activeTab === "chat" ? "flex-1 flex flex-col h-full overflow-hidden bg-white" : "hidden"}>
-          {chatViewMode === "config" ? (
+          <EngineSubBar
+            modelConfig={modelConfig}
+            onToggleViewMode={() => {
+              if (activeAgent) {
+                handleOpenConfigForEdit(activeAgent);
+              } else {
+                handleOpenConfigForNew();
+              }
+            }}
+          />
+          <ChatPlaygroundView
+            messages={messages}
+            isLoadingMessages={isLoadingMessages}
+            isStreaming={isStreaming}
+            pendingApproval={pendingApproval}
+            isResolvingApproval={isResolvingApproval}
+            onApprovalDecision={handleApprovalDecision}
+            pendingAttachments={pendingAttachments}
+            isUploadingAttachment={isUploadingAttachment}
+            onAttachFiles={handleAttachFiles}
+            onRemoveAttachment={handleRemoveAttachment}
+            onSendMessage={handleSendMessage}
+            onStopStreaming={handleStopStreaming}
+            onRetryLastMessage={handleRetryLastMessage}
+            onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
+            activeAssistantName={activeAgent?.name}
+            enableReasoning={Boolean(modelConfig.enableReasoning)}
+            reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
+            onReasoningEffortChange={(effort) =>
+              handleUpdateModelConfig({ ...modelConfig, reasoningEffort: effort })
+            }
+          />
+        </div>
+
+        {/* 3. Agents Catalog & Agent Config View */}
+        <div className={activeTab === "agents" ? "flex-1 flex flex-col h-full overflow-hidden" : "hidden"}>
+          {agentsViewMode === "config" ? (
             <AgentConfigView
               config={modelConfig}
               assistantToEdit={agentToEdit}
               onSaveConfig={handleUpdateModelConfig}
-              onNavigateToPlayground={() => setChatViewMode("playground")}
+              onNavigateToPlayground={() => setAgentsViewMode("list")}
               onCreateAssistant={createAgent}
               onUpdateAssistant={updateAgent}
+              onOpenModelsConfig={() => {
+                setReturnToAgentConfig(true);
+                setActiveTab("models");
+              }}
             />
           ) : (
-            <>
-              <EngineSubBar
-                modelConfig={modelConfig}
-                onToggleViewMode={() => setChatViewMode("config")}
-              />
-              <ChatPlaygroundView
-                messages={messages}
-                isLoadingMessages={isLoadingMessages}
-                isStreaming={isStreaming}
-                pendingApproval={pendingApproval}
-                isResolvingApproval={isResolvingApproval}
-                onApprovalDecision={handleApprovalDecision}
-                pendingAttachments={pendingAttachments}
-                isUploadingAttachment={isUploadingAttachment}
-                onAttachFiles={handleAttachFiles}
-                onRemoveAttachment={handleRemoveAttachment}
-                onSendMessage={handleSendMessage}
-                onStopStreaming={handleStopStreaming}
-                onRetryLastMessage={handleRetryLastMessage}
-                onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
-                activeAssistantName={activeAgent?.name}
-                enableReasoning={Boolean(modelConfig.enableReasoning)}
-                reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
-                onReasoningEffortChange={(effort) =>
-                  handleUpdateModelConfig({ ...modelConfig, reasoningEffort: effort })
-                }
-              />
-            </>
+            <AgentsListView
+              assistants={agents}
+              activeAssistantId={activeAgent?.id}
+              onSelectAssistant={selectAgent}
+              onCreateAssistant={handleOpenConfigForNew}
+              onEditAssistant={handleOpenConfigForEdit}
+              onDeleteAssistant={(agent) => deleteAgent(agent.id)}
+              onChatWithAssistant={handleChatWithAgent}
+              isLoading={isLoadingAgents}
+            />
           )}
-        </div>
-
-        {/* 3. Agents Catalog View */}
-        <div className={activeTab === "agents" ? "flex-1 flex flex-col h-full overflow-hidden" : "hidden"}>
-          <AgentsListView
-            assistants={agents}
-            activeAssistantId={activeAgent?.id}
-            onSelectAssistant={selectAgent}
-            onCreateAssistant={handleOpenConfigForNew}
-            onEditAssistant={handleOpenConfigForEdit}
-            onDeleteAssistant={(agent) => deleteAgent(agent.id)}
-            onChatWithAssistant={handleChatWithAgent}
-            isLoading={isLoadingAgents}
-          />
         </div>
 
         {/* 4. MCP Servers Configuration View */}
@@ -252,12 +324,64 @@ export default function EnterpriseAppPage() {
           </div>
         )}
 
-        {/* 6. Placeholder Views for Other Modules */}
+        {/* 5b. Models & Providers Configuration View */}
+        {activeTab === "models" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <ModelsConfigView
+              onBackToAgentConfig={
+                returnToAgentConfig
+                  ? () => {
+                      setReturnToAgentConfig(false);
+                      setActiveTab("agents");
+                      setAgentsViewMode("config");
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        )}
+
+        {/* 6. Workspace Settings, Members, API Keys & Audit Logs */}
+        {activeTab === "settings" && (
+          <div className="flex-1 overflow-y-auto h-full">
+            <WorkspaceSettingsView />
+          </div>
+        )}
+
+        {/* 6b. Authenticated User Profile */}
+        {activeTab === "profile" && (
+          <div className="flex-1 overflow-y-auto h-full">
+            <ProfileView onOpenSettings={() => setActiveTab("settings")} />
+          </div>
+        )}
+
+        {activeTab === "usage" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <ObservabilityAccessGuard>
+              <UsageView />
+            </ObservabilityAccessGuard>
+          </div>
+        )}
+
+        {activeTab === "logs" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <ObservabilityAccessGuard>
+              <TracesView />
+            </ObservabilityAccessGuard>
+          </div>
+        )}
+
+        {/* 7. Placeholder Views for Other Modules */}
         {activeTab !== "home" &&
+          activeTab !== "usage" &&
+          activeTab !== "logs" &&
           activeTab !== "chat" &&
           activeTab !== "agents" &&
           activeTab !== "mcp" &&
-          activeTab !== "tools" && (
+          activeTab !== "tools" &&
+          activeTab !== "models" &&
+          activeTab !== "settings" &&
+          activeTab !== "profile" && (
             <ModulePlaceholderView
               activeTab={activeTab}
               onNavigateHome={() => setActiveTab("home")}

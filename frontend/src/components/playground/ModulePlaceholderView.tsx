@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/button";
 import {
   Bot,
   Workflow,
-  Database,
   Wrench,
   Network,
   Cpu,
@@ -33,7 +32,6 @@ export const ModulePlaceholderView: React.FC<ModulePlaceholderViewProps> = ({
       <div className="w-12 h-12 rounded-md bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-900 shadow-xs">
         {activeTab === "agents" && <Bot className="w-6 h-6" />}
         {activeTab === "workflows" && <Workflow className="w-6 h-6" />}
-        {activeTab === "knowledge" && <Database className="w-6 h-6" />}
         {activeTab === "tools" && <Wrench className="w-6 h-6" />}
         {activeTab === "mcp" && <Network className="w-6 h-6" />}
         {activeTab === "models" && <Cpu className="w-6 h-6" />}

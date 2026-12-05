@@ -45,7 +45,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      <SidebarFooter onOpenSettings={onOpenSettings} />
+      <SidebarFooter
+        onOpenProfile={() => onSelectTab("profile")}
+        isProfileActive={activeTab === "profile"}
+      />
     </aside>
   );
 };

@@ -1,8 +1,8 @@
 import React from "react";
 import { Label } from "@/components/ui/label";
-import { Server, Sparkles, Cpu, Zap, Flame, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ProviderDefinition, SUPPORTED_PROVIDERS } from "./types";
+import { ProviderBrandIcon } from "./ProviderBrandIcon";
+import { SUPPORTED_PROVIDERS } from "./types";
 
 interface ProviderSelectorProps {
   selectedProviderId: string;
@@ -43,7 +43,7 @@ export const ProviderSelector: React.FC<ProviderSelectorProps> = ({
                   : "border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50/60 text-zinc-700",
               )}
             >
-              <div className="flex items-center justify-between w-full mb-1.5">
+              <div className="flex items-center justify-between w-full">
                 <div className="flex items-center gap-2">
                   <div
                     className={cn(
@@ -53,19 +53,7 @@ export const ProviderSelector: React.FC<ProviderSelectorProps> = ({
                         : "bg-zinc-100 text-zinc-700 border-zinc-200 group-hover:border-zinc-300",
                     )}
                   >
-                    {prov.id === "custom" ? (
-                      <Server className="w-3.5 h-3.5" />
-                    ) : prov.id === "gemini" ? (
-                      <Sparkles className="w-3.5 h-3.5" />
-                    ) : prov.id === "groq" ? (
-                      <Zap className="w-3.5 h-3.5" />
-                    ) : prov.id === "mistral" ? (
-                      <Flame className="w-3.5 h-3.5" />
-                    ) : prov.id === "openrouter" ? (
-                      <Globe className="w-3.5 h-3.5" />
-                    ) : (
-                      <Cpu className="w-3.5 h-3.5" />
-                    )}
+                    <ProviderBrandIcon providerId={prov.id} className="w-4 h-4" />
                   </div>
                   <span className="text-xs font-medium tracking-tight">
                     {prov.name.split(" ")[0]}
@@ -76,13 +64,6 @@ export const ProviderSelector: React.FC<ProviderSelectorProps> = ({
                   <span className="w-1.5 h-1.5 rounded-full bg-zinc-900" />
                 )}
               </div>
-
-              <span className={cn(
-                "text-[10px] font-mono line-clamp-1",
-                isSelected ? "text-zinc-600" : "text-zinc-400"
-              )}>
-                {prov.type === "builtin" ? "Direct SDK" : "Gateway"}
-              </span>
             </button>
           );
         })}

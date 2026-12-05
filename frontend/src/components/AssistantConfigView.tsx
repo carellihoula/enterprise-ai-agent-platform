@@ -16,13 +16,14 @@ import {
   ConfigHeader,
   AssistantIdentityEditor,
   ProviderSelector,
-  ProviderCredentials,
-  ModelListManager,
+  AgentModelSelector,
   TemperatureSlider,
   ReasoningToggle,
   SystemPromptEditor,
   ToolsEditor,
   PoliciesEditor,
+  AgentVisibilitySelector,
+  KnowledgeSection,
 } from "./assistant-config";
 import { useAssistantConfig } from "./assistant-config/useAssistantConfig";
 
@@ -36,6 +37,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
   onNavigateToPlayground,
   onCreateAssistant,
   onUpdateAssistant,
+  onOpenModelsConfig,
 }) => {
   const {
     name,
@@ -46,7 +48,15 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     setAvatar,
     isDefault,
     setIsDefault,
+    visibility,
+    setVisibility,
+    sharedGroupIds,
+    setSharedGroupIds,
+    sharedUserIds,
+    setSharedUserIds,
     selectedProviderId,
+    selectedProviderConfigId,
+    setSelectedProviderConfigId,
     activeModel,
     temperature,
     enableReasoning,
@@ -80,6 +90,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     handleRemoveModel,
     handleResetProviderModels,
     handleSubmitAssistant,
+    handleCancelAssistant,
   } = useAssistantConfig({
     config,
     assistantToEdit,
@@ -88,6 +99,11 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     onCreateAssistant,
     onUpdateAssistant,
   });
+
+  const canSaveAgent =
+    name.trim().length > 0 &&
+    activeModel.trim().length > 0 &&
+    (selectedProviderId !== "custom" || Boolean(selectedProviderConfigId));
 
   return (
     <div className="flex-1 overflow-y-auto bg-white p-4 sm:p-6 md:p-8">
@@ -116,34 +132,30 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           setIsDefault={setIsDefault}
         />
 
+        {/* 1b. Agent Access & Sharing (private / shared / workspace_public) */}
+        <AgentVisibilitySelector
+          visibility={visibility}
+          setVisibility={setVisibility}
+          sharedGroupIds={sharedGroupIds}
+          setSharedGroupIds={setSharedGroupIds}
+          sharedUserIds={sharedUserIds}
+          setSharedUserIds={setSharedUserIds}
+        />
+
         {/* 2. Provider Selection */}
         <ProviderSelector
           selectedProviderId={selectedProviderId}
           onSelectProvider={handleSelectProvider}
         />
 
-        {/* 3. Provider Credentials */}
-        <ProviderCredentials
-          currentProviderDef={currentProviderDef}
-          apiKey={currentApiKey}
-          setApiKey={setCurrentApiKey}
-          baseUrl={currentBaseUrl}
-          setBaseUrl={setCurrentBaseUrl}
-          maskedKey={maskedKeys[currentProviderDef.id]}
-          hasApiKey={hasApiKeys[currentProviderDef.id]}
-        />
-
-        {/* 4. Model Catalog */}
-        <ModelListManager
-          currentProviderDef={currentProviderDef}
-          currentModelList={currentModelList}
+        {/* 3. Model Selection (configured in Models menu) */}
+        <AgentModelSelector
+          selectedProviderId={selectedProviderId}
+          selectedProviderConfigId={selectedProviderConfigId}
+          onSelectProviderConfigId={setSelectedProviderConfigId}
           activeModel={activeModel}
-          newModelInput={newModelInput}
-          setNewModelInput={setNewModelInput}
-          onSetActiveModel={setActiveModel}
-          onAddModel={handleAddModel}
-          onRemoveModel={handleRemoveModel}
-          onResetProviderModels={handleResetProviderModels}
+          onSelectModel={setActiveModel}
+          onOpenModelsConfig={onOpenModelsConfig}
         />
 
         {/* 5. Temperature Hyperparameter */}
@@ -172,6 +184,12 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           onChange={setTools}
         />
 
+        {/* 7b. Knowledge base files searched by the agent (RAG) */}
+        <KnowledgeSection
+          agentId={assistantToEdit?.id ?? null}
+          onOpenModelsConfig={onOpenModelsConfig}
+        />
+
         {/* 8. Governance & Policies */}
         <PoliciesEditor
           policies={policies}
@@ -183,7 +201,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           <Button
             variant="outline"
             size="sm"
-            onClick={onNavigateToPlayground}
+            onClick={handleCancelAssistant}
             className="text-xs rounded-md border-zinc-200 text-zinc-700 hover:bg-zinc-50 shadow-none px-4 py-1.5"
           >
             Cancel
@@ -191,9 +209,9 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
 
           <Button
             size="sm"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !canSaveAgent}
             onClick={handleSubmitAssistant}
-            className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 shadow-none transition-colors"
+            className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 shadow-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {isSubmitting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
