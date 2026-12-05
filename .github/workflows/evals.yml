@@ -1,0 +1,52 @@
+name: Harness Evals
+
+# [Cost Control] Runs on pull requests to the main branch and on demand; skipped (green) until
+# the EVAL_API_KEY secret and the EVAL_PROVIDER / EVAL_MODEL variables are configured
+on:
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  harness-evals:
+    name: Agent Harness Evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      EVAL_PROVIDER: ${{ vars.EVAL_PROVIDER }}
+      EVAL_MODEL: ${{ vars.EVAL_MODEL }}
+      EVAL_API_KEY: ${{ secrets.EVAL_API_KEY }}
+      EVAL_JUDGE: "1"
+      EVAL_MIN_PASS_RATE: "0.8"
+      PYTHONPATH: backend
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies
+        run: |
+          uv sync --all-packages
+
+      - name: Run Harness Evals
+        run: |
+          uv run python -m tests.evals.run_evals
+
+      - name: Upload Eval Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harness-evals-report
+          path: tests/evals/reports/
+          if-no-files-found: ignore

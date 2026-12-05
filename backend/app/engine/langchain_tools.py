@@ -11,7 +11,7 @@ from collections.abc import AsyncGenerator, Callable
 from typing import Any, Literal, cast
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, ValidationError, create_model
 from sqlalchemy.orm import Session
@@ -33,7 +33,13 @@ from app.engine.policies import (
 )
 from app.engine.short_term_memory import compact_old_tool_observations
 from app.engine.task_list import TASK_LIST_GUIDANCE, TASK_LIST_TOOL
-from app.engine.tool_metadata import READ_ONLY, is_read_only
+from app.engine.tool_metadata import (
+    OPEN_WORLD_READ,
+    READ_ONLY,
+    is_open_world,
+    is_read_only,
+    mcp_tool_metadata,
+)
 from app.engine.tool_outputs import (
     READ_TOOL_OUTPUT,
     build_read_tool_output_tool,
@@ -157,6 +163,9 @@ def _schema_to_pydantic_model(model_name: str, schema: dict[str, Any]) -> type[B
     return create_model(f"{_sanitize_tool_name(model_name)}Args", **field_definitions)
 
 
+_OPEN_WORLD_BUILTINS = frozenset({"fetch_webpage", "web_search"})
+
+
 def build_builtin_structured_tool(tool_name: str) -> StructuredTool | None:
     """Wraps a registered builtin tool as a LangChain StructuredTool.
 
@@ -182,8 +191,9 @@ def build_builtin_structured_tool(tool_name: str) -> StructuredTool | None:
         description=tool_def.description,
         args_schema=args_model,
         coroutine=_run_builtin,
-        # [Parallelism] Built-in tools only read data (time, math, web pages, files)
-        metadata=dict(READ_ONLY),
+        # [Parallelism] Built-in tools only read data (time, math, web pages, files); web
+        # tools bring untrusted outside content
+        metadata=dict(OPEN_WORLD_READ if tool_def.name in _OPEN_WORLD_BUILTINS else READ_ONLY),
     )
 
 
@@ -271,7 +281,7 @@ async def build_mcp_structured_tools(server_row: McpServer) -> list[StructuredTo
                 description=description,
                 args_schema=args_model,
                 coroutine=_run_mcp,
-                metadata=dict(READ_ONLY) if item.get("readOnly") else {},
+                metadata=mcp_tool_metadata(item),
             )
         )
     return wrapped
@@ -557,7 +567,7 @@ def _streaming_call_error(
             schema.model_validate(args)
         except ValidationError as exc:
             return _build_tool_error_payload(tool, f"Invalid arguments: {exc}")
-    decision = evaluate_tool_call(tc_name, args, policy)
+    decision = evaluate_tool_call(tc_name, args, policy, tool=tool)
     if decision.decision == "allow":
         return None
     # [Governance] Approval pauses are not supported inside a parallel delegation round
@@ -610,7 +620,7 @@ async def _run_streaming_calls(
         if (
             factory is None
             and is_read_only(tool)
-            and evaluate_tool_call(tc_name, args, policy).decision == "allow"
+            and evaluate_tool_call(tc_name, args, policy, tool=tool).decision == "allow"
         ):
             factory = _single_call_stream(tool_map, tc)
         if tool is None or factory is None or sig in blocked_sigs:
@@ -870,6 +880,50 @@ def _bind_tools(chat_model: BaseChatModel, tools: list[StructuredTool]) -> Any:
     return bound
 
 
+REVIEW_TOOL = "review_answer"
+_REVIEW_MIN_TOOL_CALLS = 3
+_REVIEW_PROMPT = (
+    "[Answer review requested by the platform, not by the user] Check the draft answer above "
+    "against the user's request and the tool results in this conversation. Reply with JSON "
+    'only, no tool call: {"complete": true} when every part of the request is answered and '
+    'every fact comes from the tool results; otherwise {"complete": false, "issues": ["..."]} '
+    "listing what is missing or unsupported, at most 3 short items."
+)
+
+
+async def _review_draft(
+    model: Any, messages: list[BaseMessage], draft: str
+) -> tuple[bool, list[str], int]:
+    """Asks the model to check a draft final answer before it is shown.
+
+    Args:
+        model (Any): Model runnable (with its tools bound, for provider compatibility).
+        messages (list[BaseMessage]): Conversation that led to the draft.
+        draft (str): Draft final answer.
+
+    Returns:
+        tuple[bool, list[str], int]: Whether the draft is complete, the issues found, and the
+        tokens the review used. A review that fails or cannot be read accepts the draft.
+    """
+    review_messages = [*messages, AIMessage(content=draft), HumanMessage(content=_REVIEW_PROMPT)]
+    try:
+        response = await model.ainvoke(review_messages)
+    except Exception as exc:
+        logger.warning(f"[Tool Loop] Answer review failed, keeping the draft: {exc}")
+        return True, [], 0
+    tokens = int((getattr(response, "usage_metadata", None) or {}).get("total_tokens") or 0)
+    text = LangChainModelProvider._extract_text_content(getattr(response, "content", ""))
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    try:
+        verdict = json.loads(match.group(0)) if match else {}
+    except ValueError:
+        verdict = {}
+    if not isinstance(verdict, dict) or verdict.get("complete", True) is not False:
+        return True, [], tokens
+    issues = [str(item)[:300] for item in (verdict.get("issues") or [])][:3]
+    return (not issues), issues, tokens
+
+
 _REACT_SYSTEM_GUIDANCE = (
     "Execution Protocol (Plan-and-Solve / ReAct):\n"
     "1. Plan & Inspect First: Break down multi-step tasks and use available discovery or "
@@ -910,6 +964,7 @@ async def run_agent_tool_loop(
     policy: AgentPolicyConfig | None = None,
     allow_hitl: bool = True,
     token_budget: int | None = None,
+    review_answers: bool = True,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Runs the LangChain bind_tools loop, yielding token-by-token reasoning, tool events, and tokens.
 
@@ -924,6 +979,9 @@ async def run_agent_tool_loop(
         token_budget (int | None, optional): Tokens the run may use (prompt and completion,
             all rounds); once reached the agent stops calling tools and answers. Defaults to
             None (no token limit).
+        review_answers (bool, optional): Check the final answer of complex runs (several
+            tool calls or a plan) once before showing it, and let the agent fix the gaps
+            found. Defaults to True.
 
     Yields:
         dict[str, Any]: Event dictionaries of type `think_delta`, `tool_start`, `tool_end`,
@@ -942,12 +1000,18 @@ async def run_agent_tool_loop(
     # call bumps the state version, and a signature records the version its call produced
     seen_calls: dict[str, int] = {}
     state_version = 0
+    # [Exfiltration Guard] Becomes true once a tool brought outside (untrusted) content
+    untrusted_seen = False
     consecutive_failures: dict[str, int] = {}
     error_counts: dict[tuple[str, str], int] = {}
     disabled_tools: set[str] = set()
 
     used_tokens = 0
     limit_note = "Tool call limit reached."
+    tool_calls_made = 0
+    planned = False
+    reviewed = False
+    revision_note: str | None = None
     for _ in range(max_iterations):
         if token_budget is not None and used_tokens >= token_budget:
             # [Budget] Stop exploring: the final answer is written from what was gathered
@@ -955,16 +1019,26 @@ async def run_agent_tool_loop(
             break
         ai_message: Any = None
         buffered_tokens: list[str] = []
+        # [Answer Review] In a complex run, text is held back until it is known whether it is
+        # the final answer, which is checked once before being shown
+        hold_text = (
+            review_answers
+            and not reviewed
+            and (planned or tool_calls_made >= _REVIEW_MIN_TOOL_CALLS)
+        )
 
         # [Working Memory] Compact bulky ToolMessages from older rounds before each turn
         turn_messages = compact_old_tool_observations(working_messages)
+        if revision_note:
+            turn_messages = _with_system_note(turn_messages, revision_note)
         async for kind, payload in _stream_model_turn(bound_model, turn_messages):
             if kind == "think_delta":
                 yield {"type": "think_delta", "delta": str(payload)}
             elif kind == "token":
-                # [Stream UX] Emit tokens immediately; if tool_calls appear we keep text only if no tools
                 buffered_tokens.append(str(payload))
-                yield {"type": "token", "delta_content": str(payload)}
+                if not hold_text:
+                    # [Stream UX] Emit tokens immediately outside reviewed turns
+                    yield {"type": "token", "delta_content": str(payload)}
             elif kind == "message":
                 ai_message = payload
 
@@ -972,7 +1046,47 @@ async def run_agent_tool_loop(
         used_tokens += int(usage.get("total_tokens") or 0)
         tool_calls = getattr(ai_message, "tool_calls", None) or []
         if not tool_calls:
+            draft = "".join(buffered_tokens)
+            if hold_text and draft.strip():
+                reviewed = True
+                review_id = f"review-{tool_calls_made}"
+                yield {
+                    "type": "tool_start",
+                    "tool_name": REVIEW_TOOL,
+                    "arguments": {},
+                    "call_id": review_id,
+                }
+                complete, issues, review_tokens = await _review_draft(
+                    bound_model, turn_messages, draft
+                )
+                used_tokens += review_tokens
+                yield {
+                    "type": "tool_end",
+                    "tool_name": REVIEW_TOOL,
+                    "ok": complete,
+                    "latency_ms": 0,
+                    "output": "Complete" if complete else "Gaps found: " + "; ".join(issues),
+                    "call_id": review_id,
+                }
+                if not complete:
+                    # [Revision] One more pass to fix the gaps, tools allowed; shown live
+                    revision_note = (
+                        "Your previous draft final answer was:\n---\n"
+                        f"{draft[:6000]}\n---\nA review found these gaps: "
+                        + "; ".join(issues)
+                        + ". Fix them (use tools if needed), then write the complete final answer."
+                    )
+                    continue
+            if hold_text:
+                yield {"type": "token", "delta_content": draft}
             return
+
+        if hold_text and buffered_tokens:
+            # [Preamble] Text written before tool calls is shown as soon as it is known
+            yield {"type": "token", "delta_content": "".join(buffered_tokens)}
+        tool_calls_made += len(tool_calls)
+        planned = planned or any(tc.get("name") == TASK_LIST_TOOL for tc in tool_calls)
+        revision_note = None
 
         working_messages.append(ai_message)
         steering_notes: list[str] = []
@@ -1035,7 +1149,13 @@ async def run_agent_tool_loop(
                 )
                 ok, latency_ms = False, 0
             else:
-                policy_decision = evaluate_tool_call(tc_name, tc_args, policy)
+                policy_decision = evaluate_tool_call(
+                    tc_name,
+                    tc_args,
+                    policy,
+                    tool=tool_map.get(tc_name),
+                    untrusted_seen=untrusted_seen,
+                )
                 if policy_decision.decision == "deny":
                     result_str = json.dumps(
                         {
@@ -1113,6 +1233,8 @@ async def run_agent_tool_loop(
                 else compressed_out
             )
             working_messages.append(ToolMessage(content=tool_msg_content, tool_call_id=tc_id))
+            if ok and is_open_world(tool_map.get(tc_name)):
+                untrusted_seen = True
 
             if ok:
                 consecutive_failures[tc_name] = 0

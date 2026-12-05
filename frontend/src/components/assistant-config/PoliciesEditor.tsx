@@ -6,6 +6,7 @@ import {
   Database,
   ShieldAlert,
   ShieldCheck,
+  ShieldX,
   SlidersHorizontal,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -51,6 +52,8 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
   const requireHumanApproval = Boolean(policies?.require_human_approval);
   const readOnlySql = Boolean(policies?.read_only_sql);
   const dlpFilterActive = Boolean(policies?.dlp_filter_active);
+  // [Secure Default] The guard is on unless explicitly turned off
+  const untrustedContentGuard = policies?.untrusted_content_guard !== false;
 
   const handleToggle = (key: string, value: boolean) => {
     const updated = { ...(policies ?? {}), [key]: value };
@@ -195,6 +198,24 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
               </div>
               <p className="text-[11px] text-zinc-500 mt-0.5">
                 Automatically masks credentials, API keys, bearer tokens, and email addresses before persisting chat turns.
+              </p>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 p-3 border border-zinc-200 rounded-lg hover:bg-zinc-50/50 cursor-pointer transition-colors bg-white">
+            <input
+              type="checkbox"
+              checked={untrustedContentGuard}
+              onChange={(e) => handleToggle("untrusted_content_guard", e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900"
+            />
+            <div>
+              <div className="text-xs font-medium text-zinc-900 flex items-center gap-1.5">
+                <ShieldX className="w-3.5 h-3.5 text-red-600" />
+                <span>Untrusted Content Guard</span>
+              </div>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                After the agent reads web pages or other outside content, actions that can send data to outside systems wait for your approval. Blocks prompt injections that try to leak data.
               </p>
             </div>
           </label>

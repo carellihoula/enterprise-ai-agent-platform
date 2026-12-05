@@ -57,3 +57,6 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# Harness evaluation reports
+tests/evals/reports/

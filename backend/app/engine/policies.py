@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from app.core.database import SessionLocal
+from app.engine.tool_metadata import has_hints, is_destructive, is_open_world, is_read_only
 from app.models.entities import current_utc_time
 from app.models.runs import ToolApproval
 
@@ -76,6 +77,9 @@ class AgentPolicyConfig:
         blocked_tools (list[str]): Explicit denylist of tool names.
         allowed_tools (list[str]): Optional allowlist; when non-empty, only listed tools may run.
         require_approval_tools (list[str]): Tool names that always require HITL approval.
+        untrusted_content_guard (bool): Once the run read outside content (web pages,
+            open-world tools), actions that can reach outside systems need approval. On by
+            default: it blocks prompt injections that try to send data out.
     """
 
     require_human_approval: bool = False
@@ -84,6 +88,7 @@ class AgentPolicyConfig:
     blocked_tools: list[str] = field(default_factory=list)
     allowed_tools: list[str] = field(default_factory=list)
     require_approval_tools: list[str] = field(default_factory=list)
+    untrusted_content_guard: bool = True
 
 
 @dataclass(slots=True)
@@ -119,6 +124,7 @@ def parse_agent_policies(raw_policies: dict[str, Any] | list[Any] | None) -> Age
         require_approval_tools=[
             str(t) for t in (raw_policies.get("require_approval_tools") or []) if str(t)
         ],
+        untrusted_content_guard=raw_policies.get("untrusted_content_guard", True) is not False,
     )
 
 
@@ -177,6 +183,8 @@ def evaluate_tool_call(
     tool_name: str,
     args: dict[str, Any],
     policy: AgentPolicyConfig | None,
+    tool: Any = None,
+    untrusted_seen: bool = False,
 ) -> ToolPolicyDecision:
     """Evaluates whether a requested tool call is allowed, denied, or requires HITL approval.
 
@@ -184,6 +192,9 @@ def evaluate_tool_call(
         tool_name (str): Name of the tool requested by the LLM.
         args (dict[str, Any]): Arguments dictionary for the tool call.
         policy (AgentPolicyConfig | None): Active agent policy configuration.
+        tool (Any): The tool, whose declared hints (destructive, open-world) are trusted over
+            its name.
+        untrusted_seen (bool): Whether the run already read outside content.
 
     Returns:
         ToolPolicyDecision: Enforcement decision and explanatory reason.
@@ -217,9 +228,26 @@ def evaluate_tool_call(
             reason=f"Tool '{tool_name}' requires explicit human approval.",
         )
 
-    if policy.require_human_approval and (
-        is_mutating_sql or bool(_HIGH_IMPACT_TOOL_RE.search(tool_name))
+    if (
+        policy.untrusted_content_guard
+        and untrusted_seen
+        and is_open_world(tool)
+        and not is_read_only(tool)
     ):
+        # [Exfiltration Guard] Injected instructions in outside content cannot make the agent
+        # send data out on its own
+        return ToolPolicyDecision(
+            decision="require_approval",
+            reason=(
+                f"'{tool_name}' can reach outside systems and the agent has read untrusted "
+                "outside content in this run."
+            ),
+        )
+    # [Tool Hints] Declared behavior wins; the name heuristic only covers undeclared tools
+    high_impact = (
+        is_destructive(tool) if has_hints(tool) else bool(_HIGH_IMPACT_TOOL_RE.search(tool_name))
+    )
+    if policy.require_human_approval and (is_mutating_sql or high_impact):
         reason = (
             "Mutating SQL statement requires human approval."
             if is_mutating_sql

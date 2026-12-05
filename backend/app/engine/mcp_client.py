@@ -542,8 +542,10 @@ async def discover_tool_schemas(session: ClientSession) -> list[dict[str, Any]]:
                 or getattr(t, "input_schema", None)
                 or {"type": "object", "properties": {}}
             ),
-            # [Tool Hints] Server-declared behavior: read-only tools can run in parallel
+            # [Tool Hints] Server-declared behavior, used for parallelism and the policy
             "readOnly": bool(getattr(getattr(t, "annotations", None), "read_only_hint", False)),
+            "destructive": getattr(getattr(t, "annotations", None), "destructive_hint", None),
+            "openWorld": getattr(getattr(t, "annotations", None), "open_world_hint", None),
         }
         for t in getattr(tools_result, "tools", [])
     ]
