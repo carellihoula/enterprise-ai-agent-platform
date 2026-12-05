@@ -66,6 +66,8 @@ class Agent(Base):
             agents through delegation.
         subagent_settings (dict[str, Any]): Sub-agent run limits and output format
             (``max_steps``, ``timeout_seconds``, ``output_format``); empty for chat agents.
+        run_limits (dict[str, Any]): Chat agent run budget (``max_steps``, ``max_tokens``,
+            ``timeout_seconds``); empty means the platform defaults.
         created_at (datetime): Creation timestamp with timezone.
         updated_at (datetime): Last modification timestamp with timezone.
     """
@@ -120,6 +122,9 @@ class Agent(Base):
         String(16), nullable=False, default="agent", server_default="agent", index=True
     )
     subagent_settings: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict, server_default="{}"
+    )
+    run_limits: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict, server_default="{}"
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)

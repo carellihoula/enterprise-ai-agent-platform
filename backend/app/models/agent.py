@@ -14,6 +14,27 @@ AgentVisibility = Literal["private", "groups", "shared", "workspace_public"]
 AgentKind = Literal["agent", "subagent"]
 
 
+class AgentRunLimits(BaseModel):
+    """Budget of one chat agent run; the run stops gracefully when a limit is reached.
+
+    Attributes:
+        max_steps (int): Maximum tool-calling rounds.
+        max_tokens (int | None): Maximum tokens (prompt and completion) over the whole run;
+            None for no token limit.
+        timeout_seconds (int): Wall-clock limit of the run.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    max_steps: int = Field(default=20, ge=1, le=50, description="Maximum tool-calling rounds")
+    max_tokens: int | None = Field(
+        default=None, ge=1000, le=10_000_000, description="Token budget of the whole run"
+    )
+    timeout_seconds: int = Field(
+        default=600, ge=30, le=3600, description="Wall-clock limit of the run"
+    )
+
+
 class SubagentSettings(BaseModel):
     """Run limits and expected output of a sub-agent.
 
@@ -141,6 +162,7 @@ class AgentCreate(BaseModel):
         kind (AgentKind): ``agent`` for chat agents, ``subagent`` for delegated workers.
         subagent_ids (list[str]): Sub-agents a chat agent may delegate tasks to.
         subagent_settings (SubagentSettings | None): Run limits of a sub-agent.
+        run_limits (AgentRunLimits | None): Run budget of a chat agent.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -196,6 +218,9 @@ class AgentCreate(BaseModel):
     subagent_settings: SubagentSettings | None = Field(
         default=None, description="Run limits and output format of a sub-agent"
     )
+    run_limits: AgentRunLimits | None = Field(
+        default=None, description="Budget of a chat agent run; platform defaults when omitted"
+    )
 
 
 class AgentUpdate(BaseModel):
@@ -214,6 +239,7 @@ class AgentUpdate(BaseModel):
         skill_ids (list[str] | None): Updated skills; omitted keeps the current ones.
         subagent_ids (list[str] | None): Updated sub-agents; omitted keeps the current ones.
         subagent_settings (SubagentSettings | None): Updated sub-agent run limits.
+        run_limits (AgentRunLimits | None): Updated chat agent run budget.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -234,6 +260,7 @@ class AgentUpdate(BaseModel):
     skill_ids: list[str] | None = None
     subagent_ids: list[str] | None = None
     subagent_settings: SubagentSettings | None = None
+    run_limits: AgentRunLimits | None = None
 
 
 class AgentResponse(BaseModel):
@@ -254,6 +281,7 @@ class AgentResponse(BaseModel):
         kind (AgentKind): Chat agent or delegated sub-agent.
         subagent_ids (list[str]): Sub-agents the agent may delegate to.
         subagent_settings (SubagentSettings | None): Run limits, for sub-agents only.
+        run_limits (AgentRunLimits): Run budget of a chat agent.
         has_api_key (bool): Boolean indicator denoting if an encrypted API key is stored.
         created_at (datetime): Entity creation timestamp.
         updated_at (datetime): Entity last modification timestamp.
@@ -282,6 +310,7 @@ class AgentResponse(BaseModel):
     kind: AgentKind = "agent"
     subagent_ids: list[str] = Field(default_factory=list)
     subagent_settings: SubagentSettings | None = None
+    run_limits: AgentRunLimits = Field(default_factory=AgentRunLimits)
     has_api_key: bool
     created_at: datetime
     updated_at: datetime

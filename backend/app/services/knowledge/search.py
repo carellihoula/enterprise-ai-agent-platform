@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.engine.tool_metadata import READ_ONLY
 from app.models.entities import Agent
 from app.models.knowledge import KnowledgeBase, KnowledgeDocument
 from app.services.knowledge.embeddings import (
@@ -260,6 +261,7 @@ def build_knowledge_tools(db: Session, agent: Agent | None) -> list[StructuredTo
                 "to report.pdf, page 4'. For exact figures from spreadsheets, use query_tables."
             ),
             args_schema=_SearchKnowledgeArgs,
+            metadata=dict(READ_ONLY),
         )
     ]
     table_tool = build_table_query_tool(db, workspace_id, kb_ids)

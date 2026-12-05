@@ -11,6 +11,7 @@ export * from "./ReasoningToggle";
 export * from "./SystemPromptEditor";
 export * from "./ToolsEditor";
 export * from "./PoliciesEditor";
+export * from "./RunLimitsEditor";
 export * from "./AgentVisibilitySelector";
 export * from "./knowledge";
 export * from "./skills";

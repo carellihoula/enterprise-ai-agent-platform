@@ -44,7 +44,9 @@ from app.engine.short_term_memory import (
     resolve_history_token_budget,
 )
 from app.engine.subagent_runner import build_delegate_tool
+from app.engine.task_list import build_task_list_tool
 from app.engine.tool_outputs import recent_tool_results_block
+from app.models.agent import AgentRunLimits
 from app.models.entities import Agent, ChatAttachment
 from app.providers.llm.base import (
     ChatMessage,
@@ -55,6 +57,7 @@ from app.providers.llm.base import (
 )
 from app.providers.llm.langchain_provider import LangChainModelProvider, ProviderAdapterRegistry
 from app.services.agent_models import find_provider_config as _find_provider_config
+from app.services.agent_runs import TurnState, start_run, stream_run
 from app.services.attachment_service import (
     MAX_ATTACHMENTS_PER_MESSAGE,
     format_attached_file_prompt,
@@ -808,6 +811,26 @@ def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any
         )
 
 
+_STOPPED_NOTES = {
+    "cancelled": "Stopped by the user.",
+    "timed_out": "Stopped at the run time limit.",
+    "failed": "Stopped by an error.",
+}
+
+
+def _run_limits_of(agent: Agent | None) -> AgentRunLimits:
+    """Reads the run budget of an agent, with platform defaults.
+
+    Args:
+        agent (Agent | None): Executing agent.
+
+    Returns:
+        AgentRunLimits: Steps, tokens and time allowed for one run.
+    """
+    raw = agent.run_limits if agent is not None and isinstance(agent.run_limits, dict) else {}
+    return AgentRunLimits.model_validate(raw)
+
+
 def _build_turn_telemetry_context(
     ctx: AuthContext,
     target_agent: Agent | None,
@@ -929,6 +952,9 @@ async def generate_chat(
     delegate_tool = build_delegate_tool(agent_subagents, ctx.workspace_id)
     if delegate_tool is not None:
         agent_tools.append(delegate_tool)
+    if agent_tools:
+        # [Planning] Agents with tools can keep a visible task list for multi-step work
+        agent_tools.append(build_task_list_tool())
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,
@@ -966,12 +992,15 @@ async def generate_chat(
             collected_parts: list[str] = []
             recorded_steps: list[dict[str, Any]] = []
             with use_mcp_sessions(run_sessions):
+                sync_limits = _run_limits_of(target_agent)
                 async for evt in run_agent_tool_loop(
                     provider.chat_model,
                     lc_messages,
                     agent_tools,
+                    max_iterations=sync_limits.max_steps,
                     policy=agent_policy,
                     allow_hitl=False,
+                    token_budget=sync_limits.max_tokens,
                 ):
                     evt_type = evt.get("type")
                     if evt_type == "token":
@@ -1100,6 +1129,9 @@ async def stream_chat(
     delegate_tool = build_delegate_tool(agent_subagents, ctx.workspace_id)
     if delegate_tool is not None:
         agent_tools.append(delegate_tool)
+    if agent_tools:
+        # [Planning] Agents with tools can keep a visible task list for multi-step work
+        agent_tools.append(build_task_list_tool())
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,
@@ -1122,22 +1154,37 @@ async def stream_chat(
         user_id=ctx.user_id,
     )
 
-    # [Session Scope] Resolved before streaming: the request DB session may be closed by then
+    # [Session Scope] Resolved before the run starts: the request DB session closes with it
     base_telemetry = _build_turn_telemetry_context(
         ctx, target_agent, target_session_id, db, payload.provider_name
     )
+    run_limits = _run_limits_of(target_agent)
+    agent_id = target_agent.id if target_agent else None
+    agent_name = target_agent.name if target_agent else None
 
-    async def event_generator() -> AsyncGenerator[str, None]:
-        """Async generator formatting chunks into SSE event lines and persisting messages."""
-        accumulated_content = ""
-        recorded_steps: list[dict[str, Any]] = []
+    async def produce_events(state: TurnState) -> AsyncGenerator[dict[str, Any], None]:
+        """Produces the client events of the turn, recording its answer and trace.
+
+        Args:
+            state (TurnState): Filled with the answer text and trace steps as they come.
+
+        Yields:
+            dict[str, Any]: Client events (``tool_event`` or ``delta_content``).
+        """
+        # [Reattach] A client replaying the run sees the question; it is saved at the end
+        yield {
+            "turn": {
+                "user": next(
+                    (m.content for m in reversed(payload.messages) if m.role == MessageRole.USER),
+                    "",
+                )
+            }
+        }
         logger.info(
-            f"[Stream] Starting stream for provider='{payload.provider_name}', model='{payload.model_name}'"
+            f"[Stream] Starting run for provider='{payload.provider_name}', model='{payload.model_name}'"
         )
-        # [Tracing] Set inside the generator: it runs in the response task, not the endpoint's
-        turn_span, turn_parent = start_turn_span(
-            base_telemetry, target_agent.name if target_agent else None
-        )
+        # [Tracing] Set inside the run task, which outlives the request
+        turn_span, turn_parent = start_turn_span(base_telemetry, agent_name)
         set_telemetry_context(replace(base_telemetry, otel_parent=turn_parent))
         turn_error: BaseException | None = None
         try:
@@ -1148,8 +1195,10 @@ async def stream_chat(
                         provider.chat_model,
                         lc_messages,
                         agent_tools,
+                        max_iterations=run_limits.max_steps,
                         policy=agent_policy,
                         allow_hitl=True,
+                        token_budget=run_limits.max_tokens,
                     ):
                         evt_type = evt.get("type")
                         if evt_type in (
@@ -1159,21 +1208,17 @@ async def stream_chat(
                             "subagent_event",
                         ):
                             if evt_type != "approval_required":
-                                _record_trace_event(recorded_steps, evt)
-                            yield f"data: {json.dumps({'tool_event': evt})}\n\n"
+                                _record_trace_event(state.steps, evt)
+                            yield {"tool_event": evt}
                         elif evt_type in ("think", "think_delta"):
                             # [Config Gate] Only capture and stream reasoning when enabled in assistant config
                             if resolved_enable_reasoning:
-                                _record_trace_event(recorded_steps, evt)
-                                yield f"data: {json.dumps({'tool_event': evt})}\n\n"
+                                _record_trace_event(state.steps, evt)
+                                yield {"tool_event": evt}
                         elif evt_type == "token":
                             delta = str(evt.get("delta_content", ""))
-                            accumulated_content += delta
-                            stream_payload: dict[str, Any] = {
-                                "delta_content": delta,
-                                "finish_reason": "stop",
-                            }
-                            yield f"data: {json.dumps(stream_payload)}\n\n"
+                            state.content += delta
+                            yield {"delta_content": delta, "finish_reason": "stop"}
             else:
                 async for chunk in provider.stream(
                     messages=full_messages,
@@ -1186,53 +1231,65 @@ async def stream_chat(
                             "type": "think_delta",
                             "delta": chunk.delta_reasoning,
                         }
-                        _record_trace_event(recorded_steps, think_evt)
-                        yield f"data: {json.dumps({'tool_event': think_evt})}\n\n"
+                        _record_trace_event(state.steps, think_evt)
+                        yield {"tool_event": think_evt}
                     if chunk.delta_content:
-                        accumulated_content += chunk.delta_content
-                        stream_payload = {
+                        state.content += chunk.delta_content
+                        yield {
                             "delta_content": chunk.delta_content,
                             "finish_reason": chunk.finish_reason,
                         }
-                        yield f"data: {json.dumps(stream_payload)}\n\n"
-
-            logger.info(f"[Stream] Stream completed. Generated length={len(accumulated_content)}")
-
-            # [Persistence] Store complete conversation exchange after stream finishes using dedicated DB session
-            if target_session_id and (accumulated_content or recorded_steps):
-                db_session = SessionLocal()
-                try:
-                    await _persist_chat_turn(
-                        db=db_session,
-                        session_id=target_session_id,
-                        request_messages=payload.messages,
-                        assistant_content=accumulated_content,
-                        provider=provider,
-                        trace_steps=recorded_steps or None,
-                        history_budget=history_budget,
-                        agent_id=target_agent.id if target_agent else None,
-                        policy=agent_policy,
-                        attachment_ids=payload.attachment_ids,
-                    )
-                    logger.info(f"[Stream] Saved messages to session_id='{target_session_id}'")
-                finally:
-                    db_session.close()
-
-            yield "data: [DONE]\n\n"
-        except Exception as exc:
+            logger.info(f"[Stream] Run completed. Generated length={len(state.content)}")
+        except BaseException as exc:
             turn_error = exc
-            logger.error(f"[Stream ERROR] {exc}", exc_info=True)
-            error_payload = {"error": str(exc)}
-            yield f"data: {json.dumps(error_payload)}\n\n"
+            raise
         finally:
-            # [Disconnect Safety] Runs on GeneratorExit too, so aborted streams still close the span
-            # and stop the sandboxes of the turn
+            # [Cleanup] Runs on stop and timeout too: closes the span and the turn's sandboxes
             await run_sessions.aclose()
             end_span(turn_span, turn_error)
 
-    # [Streaming] Return HTTP StreamingResponse with SSE headers
+    async def finish_turn(state: TurnState, status: str) -> None:
+        """Saves the turn in the conversation, partial answers included.
+
+        Args:
+            state (TurnState): What the run produced.
+            status (str): Final run status.
+        """
+        if not target_session_id or not (state.content or state.steps):
+            return
+        content = state.content
+        if status != "completed":
+            # [Partial Results] The saved answer says it was cut short
+            content = f"{content}\n\n_({_STOPPED_NOTES.get(status, 'Stopped early.')})_".strip()
+        db_session = SessionLocal()
+        try:
+            await _persist_chat_turn(
+                db=db_session,
+                session_id=target_session_id,
+                request_messages=payload.messages,
+                assistant_content=content,
+                provider=provider,
+                trace_steps=state.steps or None,
+                history_budget=history_budget,
+                agent_id=agent_id,
+                policy=agent_policy,
+                attachment_ids=payload.attachment_ids,
+            )
+        finally:
+            db_session.close()
+
+    # [Durable Run] The turn runs in the background: closing this stream never stops it
+    run_id = start_run(
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user_id,
+        session_id=target_session_id,
+        agent_id=agent_id,
+        produce=produce_events,
+        finish=finish_turn,
+        timeout_seconds=run_limits.timeout_seconds,
+    )
     return StreamingResponse(
-        event_generator(),
+        stream_run(run_id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

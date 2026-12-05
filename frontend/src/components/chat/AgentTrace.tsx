@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 import { JsonCodeBlock } from "./JsonCodeBlock";
 import { SubagentTraceStep } from "./SubagentTraceStep";
 import { formatDuration, splitToolName } from "./traceFormat";
-import { DELEGATE_TOOL } from "@/lib/traceSteps";
+import { DELEGATE_TOOL, TASK_LIST_TOOL } from "@/lib/traceSteps";
+import { TaskListTraceStep } from "./TaskListTraceStep";
 
 interface AgentTraceProps {
   steps?: ToolExecutionBadge[];
@@ -118,6 +119,12 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps, isStreaming = fal
                   </div>
                 </div>
               );
+            }
+
+            if (step.name === TASK_LIST_TOOL) {
+              // [Plan] Only the latest version of the plan is shown
+              const isLatestPlan = steps.findLastIndex((s) => s.name === TASK_LIST_TOOL) === idx;
+              return isLatestPlan ? <TaskListTraceStep key={key} step={step} isLast={isLast} isActive={isStreaming} /> : null;
             }
 
             if (step.name === DELEGATE_TOOL) {

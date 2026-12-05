@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import Base
 from app.engine.langchain_tools import build_langchain_tools_for_agent, run_agent_tool_loop
+from app.engine.tool_metadata import READ_ONLY
 from app.models.entities import Agent, McpServer
 
 
@@ -176,3 +178,40 @@ async def test_duplicate_guard_allows_repeats_after_state_changes() -> None:
     assert runs == ["snapshot", "click", "snapshot"]
     skipped = [e for e in events if e["type"] == "tool_end" and e["ok"] is False]
     assert len(skipped) == 1 and "Duplicate call" in skipped[0]["output"]
+
+
+@pytest.mark.asyncio
+async def test_read_only_calls_of_a_round_run_in_parallel() -> None:
+    """Read-only tools of one round run together; their results keep their own call ids."""
+    started = {"a": asyncio.Event(), "b": asyncio.Event()}
+
+    async def lookup(key: str) -> str:
+        started[key].set()
+        other = "b" if key == "a" else "a"
+        # [Parallelism] Times out if the two lookups ran one after the other
+        await asyncio.wait_for(started[other].wait(), timeout=2)
+        return f"value {key}"
+
+    tool = StructuredTool.from_function(
+        coroutine=lookup, name="lookup", description="Look up", metadata=dict(READ_ONLY)
+    )
+    calls = [
+        {"name": "lookup", "args": {"key": k}, "id": f"c-{k}", "type": "tool_call"}
+        for k in ("a", "b")
+    ]
+    bound = MagicMock()
+    bound.ainvoke = AsyncMock(
+        side_effect=[AIMessage(content="", tool_calls=calls), AIMessage(content="Done")]
+    )
+    model = MagicMock()
+    model.bind_tools = MagicMock(return_value=bound)
+
+    events = [e async for e in run_agent_tool_loop(model, [HumanMessage(content="go")], [tool])]
+
+    ends = {e["call_id"]: e for e in events if e["type"] == "tool_end"}
+    assert ends["c-a"]["ok"] and ends["c-b"]["ok"]
+    tool_messages = bound.ainvoke.call_args_list[1].args[0][-2:]
+    assert {(m.tool_call_id, m.content) for m in tool_messages} == {
+        ("c-a", "value a"),
+        ("c-b", "value b"),
+    }

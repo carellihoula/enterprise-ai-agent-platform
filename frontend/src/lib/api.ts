@@ -195,7 +195,7 @@ export interface ChatToolEvent {
   reason?: string;
 }
 
-export interface StreamChatParams {
+export interface StreamChatParams extends RunStreamHandlers {
   sessionId?: string;
   assistantId?: string;
   messages: Message[];
@@ -210,10 +210,88 @@ export interface StreamChatParams {
   baseUrl?: string;
   attachmentIds?: string[];
   abortSignal?: AbortSignal;
+}
+
+/** Callbacks shared by a new chat turn and a resumed run. */
+export interface RunStreamHandlers {
   onChunk: (delta: string) => void;
   onToolEvent?: (event: ChatToolEvent) => void;
   onFinish?: () => void;
   onError?: (error: Error) => void;
+  /** Receives the id of the run executing the turn, as soon as it starts. */
+  onRun?: (runId: string) => void;
+  /** Receives the number of each event, to resume after it if the connection drops. */
+  onSeq?: (seq: number) => void;
+  /** Receives the user's message of a run being replayed (it is saved only at the end). */
+  onTurnStart?: (userMessage: string) => void;
+}
+
+/**
+ * Reads a run's Server-Sent Events until the run ends.
+ *
+ * @param response - Streaming response of the chat or resume endpoint.
+ * @param handlers - Event callbacks.
+ */
+async function readRunStream(response: Response, handlers: RunStreamHandlers): Promise<void> {
+  const { onChunk, onToolEvent, onFinish, onRun, onSeq, onTurnStart } = handlers;
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Chat API error (${response.status}): ${errorText}`);
+  }
+  if (!response.body) {
+    throw new Error('Response body is null');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data: ')) continue;
+      const dataStr = trimmed.slice(6).trim();
+      if (dataStr === '[DONE]') {
+        onFinish?.();
+        return;
+      }
+
+      let streamError: Error | null = null;
+      try {
+        const parsed = JSON.parse(dataStr);
+        if (typeof parsed.seq === 'number') onSeq?.(parsed.seq);
+        if (parsed.run_id) {
+          onRun?.(String(parsed.run_id));
+        } else if (parsed.turn?.user !== undefined) {
+          onTurnStart?.(String(parsed.turn.user));
+        } else if (parsed.error) {
+          // [Stop] A run stopped by the user is a normal end, not a failure
+          if (parsed.status !== 'cancelled') streamError = new Error(parsed.error);
+        } else if (parsed.tool_event) {
+          onToolEvent?.(parsed.tool_event as ChatToolEvent);
+        } else if (parsed.delta_content !== undefined && parsed.delta_content !== null) {
+          // [Parsing] Normalize any serialized content blocks to pure text
+          const cleaned = cleanSerializedContentBlocks(String(parsed.delta_content));
+          if (cleaned) {
+            onChunk(cleaned);
+          }
+        }
+      } catch {
+        // Ignore partial JSON parsing errors
+      }
+      if (streamError) {
+        throw streamError;
+      }
+    }
+  }
+  onFinish?.();
 }
 
 export async function streamChatCompletion({
@@ -231,10 +309,7 @@ export async function streamChatCompletion({
   baseUrl,
   attachmentIds,
   abortSignal,
-  onChunk,
-  onToolEvent,
-  onFinish,
-  onError,
+  ...handlers
 }: StreamChatParams): Promise<void> {
   try {
     const response = await apiFetch(`${API_BASE_URL}/chat/stream`, {
@@ -257,67 +332,51 @@ export async function streamChatCompletion({
         attachment_ids: attachmentIds?.length ? attachmentIds : undefined,
       }),
     });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Chat API error (${response.status}): ${errorText}`);
-    }
-
-    if (!response.body) {
-      throw new Error('Response body is null');
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith(':')) continue;
-
-        if (trimmed.startsWith('data: ')) {
-          const dataStr = trimmed.slice(6).trim();
-          if (dataStr === '[DONE]') {
-            onFinish?.();
-            return;
-          }
-
-          let streamError: Error | null = null;
-          try {
-            const parsed = JSON.parse(dataStr);
-            if (parsed.error) {
-              streamError = new Error(parsed.error);
-            } else if (parsed.tool_event) {
-              onToolEvent?.(parsed.tool_event as ChatToolEvent);
-            } else if (parsed.delta_content !== undefined && parsed.delta_content !== null) {
-              // [Parsing] Normalize any serialized content blocks to pure text
-              const rawDelta = String(parsed.delta_content);
-              const cleaned = cleanSerializedContentBlocks(rawDelta);
-              if (cleaned) {
-                onChunk(cleaned);
-              }
-            }
-          } catch (e) {
-            // Ignore partial JSON parsing errors
-          }
-          if (streamError) {
-            throw streamError;
-          }
-        }
-      }
-    }
-    onFinish?.();
-  } catch (err: any) {
-    onError?.(err instanceof Error ? err : new Error(String(err)));
+    await readRunStream(response, handlers);
+  } catch (err: unknown) {
+    handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
   }
+}
+
+/**
+ * Follows a run again after a reload or a dropped connection: replays the events after
+ * `after`, then streams live until the run ends.
+ */
+export async function resumeRunStream({
+  runId,
+  after = 0,
+  abortSignal,
+  ...handlers
+}: RunStreamHandlers & { runId: string; after?: number; abortSignal?: AbortSignal }): Promise<void> {
+  try {
+    const response = await apiFetch(
+      `${API_BASE_URL}/chat/runs/${encodeURIComponent(runId)}/stream?after=${after}`,
+      { signal: abortSignal },
+    );
+    await readRunStream(response, handlers);
+  } catch (err: unknown) {
+    handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
+/** Stops a run on the server; what it produced so far is kept in the conversation. */
+export async function cancelRun(runId: string): Promise<void> {
+  const res = await apiFetch(`${API_BASE_URL}/chat/runs/${encodeURIComponent(runId)}/cancel`, {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    throw new Error(await _parseErrorDetail(res, `Failed to stop the run (${res.status})`));
+  }
+}
+
+/** Returns the run still executing in a conversation, if any. */
+export async function fetchActiveRunId(sessionId: string): Promise<string | null> {
+  const res = await apiFetch(
+    `${API_BASE_URL}/chat/runs/active?session_id=${encodeURIComponent(sessionId)}`,
+  );
+  if (!res.ok) return null;
+  const data: { run_id: string | null } = await res.json();
+  return data.run_id;
 }
 
 export async function fetchAgents(): Promise<Agent[]> {

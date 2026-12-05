@@ -14,6 +14,20 @@ export interface SubagentSettings {
   output_format: string;
 }
 
+/** Budget of one chat agent run; the run ends gracefully at the first limit reached. */
+export interface AgentRunLimits {
+  max_steps: number;
+  /** Tokens over the whole run; null for no token limit. */
+  max_tokens: number | null;
+  timeout_seconds: number;
+}
+
+export const DEFAULT_RUN_LIMITS: AgentRunLimits = {
+  max_steps: 20,
+  max_tokens: null,
+  timeout_seconds: 600,
+};
+
 export const DEFAULT_SUBAGENT_SETTINGS: SubagentSettings = {
   max_steps: 8,
   timeout_seconds: 180,
@@ -80,6 +94,7 @@ export interface Agent {
   subagent_ids?: string[];
   /** Run limits, set for sub-agents only. */
   subagent_settings?: SubagentSettings | null;
+  run_limits?: AgentRunLimits;
   has_api_key?: boolean;
   created_at: string;
   updated_at: string;
@@ -103,6 +118,7 @@ export interface AgentCreatePayload {
   skill_ids?: string[];
   subagent_ids?: string[];
   subagent_settings?: SubagentSettings | null;
+  run_limits?: AgentRunLimits;
 }
 
 export interface AgentUpdatePayload {
@@ -122,6 +138,7 @@ export interface AgentUpdatePayload {
   skill_ids?: string[];
   subagent_ids?: string[];
   subagent_settings?: SubagentSettings | null;
+  run_limits?: AgentRunLimits;
 }
 
 // [Compatibility Aliases]

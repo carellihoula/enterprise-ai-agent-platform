@@ -32,6 +32,8 @@ from app.engine.policies import (
     wrap_untrusted_tool_output,
 )
 from app.engine.short_term_memory import compact_old_tool_observations
+from app.engine.task_list import TASK_LIST_GUIDANCE, TASK_LIST_TOOL
+from app.engine.tool_metadata import READ_ONLY, is_read_only
 from app.engine.tool_outputs import (
     READ_TOOL_OUTPUT,
     build_read_tool_output_tool,
@@ -180,6 +182,8 @@ def build_builtin_structured_tool(tool_name: str) -> StructuredTool | None:
         description=tool_def.description,
         args_schema=args_model,
         coroutine=_run_builtin,
+        # [Parallelism] Built-in tools only read data (time, math, web pages, files)
+        metadata=dict(READ_ONLY),
     )
 
 
@@ -267,6 +271,7 @@ async def build_mcp_structured_tools(server_row: McpServer) -> list[StructuredTo
                 description=description,
                 args_schema=args_model,
                 coroutine=_run_mcp,
+                metadata=dict(READ_ONLY) if item.get("readOnly") else {},
             )
         )
     return wrapped
@@ -509,6 +514,26 @@ async def _drive_streaming_call(
     queue.put_nowait(("done", call_id, (output, ok, int((time.perf_counter() - start) * 1000))))
 
 
+def _single_call_stream(
+    tool_map: dict[str, StructuredTool], tool_call: dict[str, Any]
+) -> Callable[[dict[str, Any]], AsyncGenerator[dict[str, Any], None]]:
+    """Wraps a regular tool call as an event stream, so it can run with the parallel calls.
+
+    Args:
+        tool_map (dict[str, StructuredTool]): Available tools.
+        tool_call (dict[str, Any]): Tool call requested by the model.
+
+    Returns:
+        Callable: Factory yielding only the final ``result`` event.
+    """
+
+    async def stream(_args: dict[str, Any]) -> AsyncGenerator[dict[str, Any], None]:
+        output, ok, _ = await _execute_single_tool(tool_map, tool_call)
+        yield {"type": "result", "output": output, "ok": ok}
+
+    return stream
+
+
 def _streaming_call_error(
     tool: StructuredTool,
     tc_name: str,
@@ -549,9 +574,12 @@ async def _run_streaming_calls(
     tool_map: dict[str, StructuredTool],
     policy: AgentPolicyConfig | None,
     blocked_sigs: set[str],
-    results: dict[str, tuple[str, bool, int]],
+    results: dict[str, tuple[str, bool, int, str]],
 ) -> AsyncGenerator[dict[str, Any], None]:
-    """Runs the streaming calls of a round in parallel and streams their nested events.
+    """Runs the parallel calls of a round together and streams their nested events.
+
+    Parallel calls are delegations to sub-agents (which stream nested events) and read-only
+    tools the policy allows without approval; the other calls stay in the regular loop.
 
     Args:
         tool_calls (list[tuple[str, dict[str, Any]]]): ``(call_id, tool_call)`` pairs of the
@@ -561,8 +589,9 @@ async def _run_streaming_calls(
         blocked_sigs (set[str]): Signatures that would be duplicates (identical call with
             nothing run since) or belong to disabled tools; those calls are left to the
             regular loop. Updated with the calls started here.
-        results (dict[str, tuple[str, bool, int]]): Filled with ``(output, ok, latency_ms)``
-            by call id.
+        results (dict[str, tuple[str, bool, int, str]]): Filled with ``(output, ok,
+            latency_ms, model_text)`` by call id; ``model_text`` is what the model receives
+            (large outputs offloaded).
 
     Yields:
         dict[str, Any]: ``tool_start``/``tool_end`` of each streaming call, its nested events
@@ -578,13 +607,19 @@ async def _run_streaming_calls(
         raw_args = tc.get("args")
         args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
         sig = f"{tc_name}:{json.dumps(args, sort_keys=True, default=str)}"
+        if (
+            factory is None
+            and is_read_only(tool)
+            and evaluate_tool_call(tc_name, args, policy).decision == "allow"
+        ):
+            factory = _single_call_stream(tool_map, tc)
         if tool is None or factory is None or sig in blocked_sigs:
             continue
         names[call_id] = tc_name
         yield {"type": "tool_start", "tool_name": tc_name, "arguments": args, "call_id": call_id}
         error = _streaming_call_error(tool, tc_name, args, policy)
         if error is not None:
-            results[call_id] = (error, False, 0)
+            results[call_id] = (error, False, 0, error)
             yield {
                 "type": "tool_end",
                 "tool_name": tc_name,
@@ -610,13 +645,14 @@ async def _run_streaming_calls(
                 continue
             pending -= 1
             output, ok, latency_ms = payload
-            results[call_id] = (output, ok, latency_ms)
+            model_text = offload_tool_output(names[call_id], output)
+            results[call_id] = (output, ok, latency_ms, model_text)
             yield {
                 "type": "tool_end",
                 "tool_name": names[call_id],
                 "ok": ok,
                 "latency_ms": latency_ms,
-                "output": output[:4000],
+                "output": model_text[:4000],
                 "call_id": call_id,
             }
     finally:
@@ -873,6 +909,7 @@ async def run_agent_tool_loop(
     max_iterations: int = 20,
     policy: AgentPolicyConfig | None = None,
     allow_hitl: bool = True,
+    token_budget: int | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Runs the LangChain bind_tools loop, yielding token-by-token reasoning, tool events, and tokens.
 
@@ -884,6 +921,9 @@ async def run_agent_tool_loop(
         policy (AgentPolicyConfig | None, optional): Governance & safety policy rules.
         allow_hitl (bool, optional): Whether Human-in-the-Loop pauses are supported.
             Defaults to True.
+        token_budget (int | None, optional): Tokens the run may use (prompt and completion,
+            all rounds); once reached the agent stops calling tools and answers. Defaults to
+            None (no token limit).
 
     Yields:
         dict[str, Any]: Event dictionaries of type `think_delta`, `tool_start`, `tool_end`,
@@ -896,6 +936,8 @@ async def run_agent_tool_loop(
     bound_model = _bind_tools(chat_model, tools)
     # [ReAct / Plan-and-Solve] Guide the model to discover schemas/resources before acting
     working_messages = _with_react_guidance(messages)
+    if any(t.name == TASK_LIST_TOOL for t in tools):
+        working_messages = _with_system_note(working_messages, TASK_LIST_GUIDANCE)
     # [Duplicate Guard] An identical call is only pointless if nothing ran since: each executed
     # call bumps the state version, and a signature records the version its call produced
     seen_calls: dict[str, int] = {}
@@ -904,7 +946,13 @@ async def run_agent_tool_loop(
     error_counts: dict[tuple[str, str], int] = {}
     disabled_tools: set[str] = set()
 
+    used_tokens = 0
+    limit_note = "Tool call limit reached."
     for _ in range(max_iterations):
+        if token_budget is not None and used_tokens >= token_budget:
+            # [Budget] Stop exploring: the final answer is written from what was gathered
+            limit_note = f"Token budget reached ({used_tokens:,} of {token_budget:,} tokens)."
+            break
         ai_message: Any = None
         buffered_tokens: list[str] = []
 
@@ -920,6 +968,8 @@ async def run_agent_tool_loop(
             elif kind == "message":
                 ai_message = payload
 
+        usage = getattr(ai_message, "usage_metadata", None) or {}
+        used_tokens += int(usage.get("total_tokens") or 0)
         tool_calls = getattr(ai_message, "tool_calls", None) or []
         if not tool_calls:
             return
@@ -931,7 +981,7 @@ async def run_agent_tool_loop(
             (str(tc.get("id") or f"{tc.get('name', '')}-{index}"), tc)
             for index, tc in enumerate(tool_calls)
         ]
-        streamed_results: dict[str, tuple[str, bool, int]] = {}
+        streamed_results: dict[str, tuple[str, bool, int, str]] = {}
         blocked_sigs = {sig for sig, version in seen_calls.items() if version == state_version} | {
             f"{name}:{json.dumps(tc.get('args') or {}, sort_keys=True, default=str)}"
             for _, tc in round_calls
@@ -946,7 +996,7 @@ async def run_agent_tool_loop(
             tc_args = tc.get("args") or {}
             call_sig = f"{tc_name}:{json.dumps(tc_args, sort_keys=True, default=str)}"
 
-            # [Streaming Tools] Delegations already ran (and streamed) in parallel above
+            # [Parallel Calls] Delegations and read-only tools already ran together above
             streamed = streamed_results.get(tc_id)
             if streamed is None:
                 yield {
@@ -959,7 +1009,7 @@ async def run_agent_tool_loop(
             if streamed is not None:
                 state_version += 1
                 seen_calls[call_sig] = state_version
-                result_str, ok, latency_ms = streamed
+                result_str, ok, latency_ms, _ = streamed
             elif tc_name in disabled_tools:
                 remaining_names = [t.name for t in tools if t.name not in disabled_tools]
                 result_str = json.dumps(
@@ -1040,7 +1090,9 @@ async def run_agent_tool_loop(
                     seen_calls[call_sig] = state_version
 
             # [Context Budget] Large outputs are stored and replaced by a handle and a preview
-            compressed_out = offload_tool_output(tc_name, result_str)
+            compressed_out = (
+                streamed[3] if streamed is not None else offload_tool_output(tc_name, result_str)
+            )
             if streamed is None:
                 yield {
                     "type": "tool_end",
@@ -1114,7 +1166,7 @@ async def run_agent_tool_loop(
     # [Safety Cap] Instruct model to synthesize a final response from gathered tool results
     final_messages = _with_system_note(
         working_messages,
-        "Tool call limit reached. Do not call any more tools. "
+        f"{limit_note} Do not call any more tools. "
         "Report ONLY facts, names, and values explicitly present in the tool outputs above. "
         "NEVER invent, guess, or provide placeholder/example names. "
         "If a tool failed or did not return the requested list, state that limitation clearly.",

@@ -8,13 +8,13 @@ import {
   createSession,
   fetchSessionDetails,
   deleteSession,
-  streamChatCompletion,
+  fetchActiveRunId,
   resolveToolApproval,
   uploadChatAttachment,
   deleteChatAttachment,
 } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
-import { applyToolEvent } from "@/lib/traceSteps";
+import { useRunStream } from "@/hooks/useRunStream";
 
 interface UseChatSessionOptions {
   modelConfig: ModelConfigState;
@@ -74,8 +74,24 @@ export function useChatSession({
   const [isUploadingAttachment, setIsUploadingAttachment] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const abortControllerRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef(false);
+  // [Cache Sync] Raised when a turn ends, so the sync effect stores its final messages
+  const turnPendingSyncRef = useRef(false);
+  const retryRef = useRef<() => void>(() => undefined);
+  const runStream = useRunStream({
+    setMessages,
+    setPendingApproval,
+    setIsStreaming,
+    onTurnEnded: () => {
+      turnPendingSyncRef.current = true;
+      // [Titles] The server may rename a conversation after its first turn
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.sessions(activeWorkspaceId),
+        exact: true,
+      });
+    },
+    onRetry: () => retryRef.current(),
+  });
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -94,6 +110,8 @@ export function useChatSession({
 
   const handleSelectSession = async (sessionId: string) => {
     if (!isMountedRef.current) return;
+    // [Durable Runs] Leaving a conversation never stops its run; reopening it reattaches
+    if (currentSessionIdRef.current !== sessionId && runStream.isActive()) runStream.detach();
     setCurrentSessionId(sessionId);
     currentSessionIdRef.current = sessionId;
     onSessionSelected?.();
@@ -117,10 +135,16 @@ export function useChatSession({
       });
       if (!isMountedRef.current || currentSessionIdRef.current !== sessionId) return;
       // [Streaming Safety] Never replace messages that are being streamed into
-      if (!abortControllerRef.current) setMessages(hydrateMessages(detail));
+      if (runStream.isActive()) return;
+      setMessages(hydrateMessages(detail));
       // [Sync] Update selected assistant if session was bound to an assistant
       if (detail.assistant_id && onAssistantMatched) {
         onAssistantMatched(detail.assistant_id);
+      }
+      // [Durable Runs] A turn still running (e.g. after a reload) is shown again live
+      const runId = await fetchActiveRunId(sessionId);
+      if (runId && currentSessionIdRef.current === sessionId && !runStream.isActive()) {
+        void runStream.reattach(runId);
       }
     } catch {
       if (!isMountedRef.current || currentSessionIdRef.current !== sessionId) return;
@@ -147,7 +171,6 @@ export function useChatSession({
   // cached state and mark it stale, so a later visit is instant and then reconciled with
   // the server copy (persisted ids, attachments, trace steps). Merely opening a
   // conversation must not mark it stale, or every switch would refetch.
-  const turnPendingSyncRef = useRef(false);
   useEffect(() => {
     if (isStreaming || !currentSessionId || !turnPendingSyncRef.current) return;
     turnPendingSyncRef.current = false;
@@ -162,6 +185,7 @@ export function useChatSession({
   }, [isStreaming, messages, currentSessionId]);
 
   const handleNewSession = async (_customTitle?: string, _assistantIdOverride?: string) => {
+    if (runStream.isActive()) runStream.detach();
     setErrorMessage(null);
     // [Lazy Persistence] Reset local draft state; DB session is created only when the user sends a message
     setCurrentSessionId(null);
@@ -194,11 +218,7 @@ export function useChatSession({
   };
 
   const handleStopStreaming = () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-      setIsStreaming(false);
-    }
+    if (runStream.isActive()) runStream.stop();
   };
 
   const handleSendMessage = async (content: string) => {
@@ -230,9 +250,6 @@ export function useChatSession({
     const assistantMessage: Message = { role: "assistant", content: "" };
     setMessages((prev) => [...prev, assistantMessage]);
 
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
     // Retrieve client keys from localStorage if configured
     let apiKey: string | undefined = undefined;
     let baseUrl: string | undefined = undefined;
@@ -245,7 +262,7 @@ export function useChatSession({
       }
     }
 
-    await streamChatCompletion({
+    await runStream.send({
       sessionId: activeSessionId,
       assistantId: activeAssistantId,
       messages: [userMessage],
@@ -259,103 +276,6 @@ export function useChatSession({
       apiKey,
       baseUrl,
       attachmentIds: attachmentsToSend.map((a) => a.id),
-      abortSignal: controller.signal,
-      onChunk: (delta) => {
-        setMessages((prev) => {
-          const updated = [...prev];
-          const lastIndex = updated.length - 1;
-          if (lastIndex >= 0 && updated[lastIndex].role === "assistant") {
-            const prevCalls = updated[lastIndex].toolCalls;
-            const finalizedCalls = prevCalls?.some(
-              (c) => c.type === "think" && c.status === "running",
-            )
-              ? prevCalls.map((c) =>
-                  c.type === "think" && c.status === "running"
-                    ? { ...c, status: "done" as const }
-                    : c,
-                )
-              : prevCalls;
-            updated[lastIndex] = {
-              ...updated[lastIndex],
-              content: updated[lastIndex].content + delta,
-              toolCalls: finalizedCalls,
-            };
-          }
-          return updated;
-        });
-      },
-      onToolEvent: (evt) => {
-        if (evt.type === "approval_required" && evt.approval_id && evt.tool_name) {
-          setPendingApproval({
-            approvalId: evt.approval_id,
-            toolName: evt.tool_name,
-            arguments: evt.arguments,
-            reason: evt.reason,
-          });
-          return;
-        }
-        // [HITL] A finished call (nested ones included) resolves any pending approval
-        if (evt.type === "tool_end" || evt.event?.type === "tool_end") {
-          setPendingApproval(null);
-        }
-        setMessages((prev) => {
-          const lastIndex = prev.length - 1;
-          if (lastIndex < 0 || prev[lastIndex].role !== "assistant") {
-            return prev;
-          }
-          const updated = [...prev];
-          updated[lastIndex] = {
-            ...updated[lastIndex],
-            toolCalls: applyToolEvent(updated[lastIndex].toolCalls ?? [], evt),
-          };
-          return updated;
-        });
-      },
-      onFinish: () => {
-        setMessages((prev) => {
-          const updated = [...prev];
-          const lastIndex = updated.length - 1;
-          if (lastIndex >= 0 && updated[lastIndex].toolCalls?.length) {
-            updated[lastIndex] = {
-              ...updated[lastIndex],
-              toolCalls: updated[lastIndex].toolCalls?.map((c) =>
-                c.type === "think" && c.status === "running"
-                  ? { ...c, status: "done" as const }
-                  : c,
-              ),
-            };
-          }
-          return updated;
-        });
-        setPendingApproval(null);
-        // [Cache Sync] Raised with the same render that ends streaming, so the sync effect
-        // sees the final messages of this turn
-        turnPendingSyncRef.current = true;
-        setIsStreaming(false);
-        abortControllerRef.current = null;
-        // [Titles] The server may rename a conversation after its first turn
-        void queryClient.invalidateQueries({
-          queryKey: queryKeys.sessions(activeWorkspaceId),
-          exact: true,
-        });
-      },
-      onError: (err) => {
-        setPendingApproval(null);
-        setIsStreaming(false);
-        abortControllerRef.current = null;
-        if (err.name !== "AbortError" && !err.message.includes("aborted")) {
-          toast.add({
-            variant: "destructive",
-            title: "Generation Error",
-            description:
-              err.message || "Failed to generate AI response from backend.",
-            actionProps: {
-              children: "Retry",
-              onClick: () => handleRetryLastMessage(),
-            },
-          });
-        }
-      },
     });
   };
 
@@ -365,6 +285,9 @@ export function useChatSession({
       handleSendMessage(lastUserMsg.content);
     }
   };
+  useEffect(() => {
+    retryRef.current = handleRetryLastMessage;
+  });
 
   const handleApprovalDecision = async (decision: "approve" | "reject") => {
     if (!pendingApproval || isResolvingApproval) return;

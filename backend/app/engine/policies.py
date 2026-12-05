@@ -10,6 +10,10 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from app.core.database import SessionLocal
+from app.models.entities import current_utc_time
+from app.models.runs import ToolApproval
+
 logger = logging.getLogger(__name__)
 
 PolicyAction = Literal["allow", "deny", "require_approval"]
@@ -305,8 +309,33 @@ class PendingApproval:
     decision: Literal["approve", "reject"] | None = None
 
 
+_APPROVAL_POLL_SECONDS = 0.5
+
+
+def _stored_decision(approval_id: str) -> Literal["approve", "reject"] | None:
+    """Reads a decision recorded in the database, possibly by another backend instance.
+
+    Args:
+        approval_id (str): Approval UUID.
+
+    Returns:
+        Literal["approve", "reject"] | None: The decision, or None while pending.
+    """
+    with SessionLocal() as db:
+        status = db.query(ToolApproval.status).filter(ToolApproval.id == approval_id).scalar()
+    if status == "approve":
+        return "approve"
+    if status in ("reject", "expired"):
+        return "reject"
+    return None
+
+
 class ApprovalManager:
-    """Coordinates Human-in-the-Loop approval pauses across streaming tool loops."""
+    """Coordinates Human-in-the-Loop approval pauses across streaming tool loops.
+
+    Requests and decisions are stored, so a decision recorded by any backend instance
+    unblocks the run; the in-memory event only makes same-process decisions instant.
+    """
 
     def __init__(self) -> None:
         self._pending: dict[str, PendingApproval] = {}
@@ -341,6 +370,18 @@ class ApprovalManager:
             user_id=user_id,
         )
         self._pending[approval_id] = req
+        with SessionLocal() as db:
+            db.add(
+                ToolApproval(
+                    id=approval_id,
+                    workspace_id=workspace_id,
+                    user_id=user_id,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    reason=reason,
+                )
+            )
+            db.commit()
         return req
 
     async def wait_for_decision(
@@ -358,11 +399,25 @@ class ApprovalManager:
         req = self._pending.get(approval_id)
         if not req:
             return "reject"
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_seconds
         try:
-            await asyncio.wait_for(req.event.wait(), timeout=timeout_seconds)
-            return req.decision or "reject"
-        except TimeoutError:
+            while loop.time() < deadline:
+                wait = min(_APPROVAL_POLL_SECONDS, deadline - loop.time())
+                try:
+                    await asyncio.wait_for(req.event.wait(), timeout=wait)
+                    return req.decision or "reject"
+                except TimeoutError:
+                    # [Multi-Instance] The decision may have been recorded by another instance
+                    stored = _stored_decision(approval_id)
+                    if stored is not None:
+                        return stored
             logger.warning(f"[HITL] Approval '{approval_id}' timed out; defaulting to reject.")
+            with SessionLocal() as db:
+                db.query(ToolApproval).filter(
+                    ToolApproval.id == approval_id, ToolApproval.status == "pending"
+                ).update({"status": "expired", "decided_at": current_utc_time()})
+                db.commit()
             return "reject"
         finally:
             self._pending.pop(approval_id, None)
@@ -386,17 +441,25 @@ class ApprovalManager:
             bool: True if a pending request of this caller was found and unblocked, else
             False (unknown, already decided, or owned by someone else).
         """
-        req = self._pending.get(approval_id)
-        # [Authorization] Only the user whose run paused may decide; unknown owners fail closed
-        if (
-            not req
-            or req.workspace_id is None
-            or req.user_id is None
-            or (req.workspace_id, req.user_id) != (workspace_id, user_id)
-        ):
+        # [Authorization] Only the user whose run paused may decide; unknown owners never match
+        with SessionLocal() as db:
+            updated = (
+                db.query(ToolApproval)
+                .filter(
+                    ToolApproval.id == approval_id,
+                    ToolApproval.workspace_id == workspace_id,
+                    ToolApproval.user_id == user_id,
+                    ToolApproval.status == "pending",
+                )
+                .update({"status": decision, "decided_at": current_utc_time()})
+            )
+            db.commit()
+        if not updated:
             return False
-        req.decision = decision
-        req.event.set()
+        req = self._pending.get(approval_id)
+        if req is not None:
+            req.decision = decision
+            req.event.set()
         return True
 
 

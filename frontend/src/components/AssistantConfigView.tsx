@@ -27,6 +27,7 @@ import {
   SkillsSection,
   SubagentsSection,
   SubagentSettingsEditor,
+  RunLimitsEditor,
 } from "./assistant-config";
 import { useAssistantConfig } from "./assistant-config/useAssistantConfig";
 
@@ -79,6 +80,8 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     setSubagentIds,
     subagentSettings,
     setSubagentSettings,
+    runLimits,
+    setRunLimits,
     policies,
     setPolicies,
     currentApiKey,
@@ -211,11 +214,14 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
         {isSubagent ? (
           <SubagentSettingsEditor settings={subagentSettings} onChange={setSubagentSettings} />
         ) : (
-          <SubagentsSection
-            subagentIds={subagentIds}
-            onChange={setSubagentIds}
-            onOpenSubagents={onOpenSubagents}
-          />
+          <>
+            <SubagentsSection
+              subagentIds={subagentIds}
+              onChange={setSubagentIds}
+              onOpenSubagents={onOpenSubagents}
+            />
+            <RunLimitsEditor limits={runLimits} onChange={setRunLimits} />
+          </>
         )}
 
         {/* 7b. Knowledge base files searched by the agent (RAG) */}

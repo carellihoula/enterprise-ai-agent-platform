@@ -31,6 +31,7 @@ from app.models.knowledge import (
     KnowledgeVisionCache,
 )
 from app.models.observability import LlmCall, ModelPrice, TraceSpan
+from app.models.runs import AgentRun, AgentRunEvent, ToolApproval
 from app.models.skills import AgentSkill, Skill, SkillResource
 from app.models.subagents import AgentSubagent
 
@@ -38,6 +39,8 @@ __all__ = [
     "Agent",
     "AgentCreate",
     "AgentResponse",
+    "AgentRun",
+    "AgentRunEvent",
     "AgentSkill",
     "AgentSubagent",
     "AgentUpdate",
@@ -59,6 +62,7 @@ __all__ = [
     "SessionMessage",
     "Skill",
     "SkillResource",
+    "ToolApproval",
     "ToolSpec",
     "TraceSpan",
     "User",

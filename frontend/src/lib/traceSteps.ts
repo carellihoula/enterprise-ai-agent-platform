@@ -9,6 +9,9 @@ import type { ToolExecutionBadge } from "@/types/chat";
 /** Tool name of a delegation to a sub-agent. */
 export const DELEGATE_TOOL = "delegate_task";
 
+/** Tool name of the agent's task list (plan). */
+export const TASK_LIST_TOOL = "update_task_list";
+
 /**
  * Marks running reasoning steps as done once the model moves on.
  *

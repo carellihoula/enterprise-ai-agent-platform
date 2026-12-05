@@ -16,6 +16,7 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.engine.tool_metadata import READ_ONLY
 from app.models.knowledge import KnowledgeTable
 from app.services.knowledge.table_store import (
     MAX_RESULT_ROWS,
@@ -172,4 +173,5 @@ def build_table_query_tool(
         name=QUERY_TOOL_NAME,
         description=description,
         args_schema=_QueryTablesArgs,
+        metadata=dict(READ_ONLY),
     )

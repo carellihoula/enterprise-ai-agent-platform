@@ -7,6 +7,8 @@ import {
   AgentKind,
   AgentUpdatePayload,
   AgentVisibility,
+  AgentRunLimits,
+  DEFAULT_RUN_LIMITS,
   DEFAULT_SUBAGENT_SETTINGS,
   KnowledgeSource,
   ReasoningEffort,
@@ -91,6 +93,9 @@ export function useAssistantConfig({
   const [subagentSettings, setSubagentSettings] = useState<SubagentSettings>(
     assistantToEdit?.subagent_settings ?? DEFAULT_SUBAGENT_SETTINGS,
   );
+  const [runLimits, setRunLimits] = useState<AgentRunLimits>(
+    assistantToEdit?.run_limits ?? DEFAULT_RUN_LIMITS,
+  );
   const [policies, setPolicies] = useState<Record<string, unknown>>(
     (assistantToEdit?.policies as Record<string, unknown>) || {}
   );
@@ -160,6 +165,9 @@ export function useAssistantConfig({
           if (d.subagentSettings && typeof d.subagentSettings === "object") {
             setSubagentSettings({ ...DEFAULT_SUBAGENT_SETTINGS, ...d.subagentSettings });
           }
+          if (d.runLimits && typeof d.runLimits === "object") {
+            setRunLimits({ ...DEFAULT_RUN_LIMITS, ...d.runLimits });
+          }
           if (d.policies && typeof d.policies === "object") setPolicies(d.policies);
           hydratedKeyRef.current = draftKey;
           return;
@@ -199,6 +207,7 @@ export function useAssistantConfig({
       setSkillIds(assistantToEdit.skill_ids || []);
       setSubagentIds(assistantToEdit.subagent_ids || []);
       setSubagentSettings(assistantToEdit.subagent_settings ?? DEFAULT_SUBAGENT_SETTINGS);
+      setRunLimits(assistantToEdit.run_limits ?? DEFAULT_RUN_LIMITS);
       setPolicies((assistantToEdit.policies as Record<string, unknown>) || {});
       if (modelName) {
         setProviderModels((prev) => {
@@ -260,6 +269,7 @@ export function useAssistantConfig({
       setSkillIds([]);
       setSubagentIds([]);
       setSubagentSettings(DEFAULT_SUBAGENT_SETTINGS);
+      setRunLimits(DEFAULT_RUN_LIMITS);
       setPolicies({});
     }
     hydratedKeyRef.current = draftKey;
@@ -291,6 +301,7 @@ export function useAssistantConfig({
           skillIds,
           subagentIds,
           subagentSettings,
+          runLimits,
           policies,
         }),
       );
@@ -318,6 +329,7 @@ export function useAssistantConfig({
     skillIds,
     subagentIds,
     subagentSettings,
+    runLimits,
     policies,
   ]);
 
@@ -446,7 +458,7 @@ export function useAssistantConfig({
           skill_ids: skillIds,
           ...(isSubagent
             ? { subagent_settings: subagentSettings }
-            : { subagent_ids: subagentIds }),
+            : { subagent_ids: subagentIds, run_limits: runLimits }),
           policies,
           is_default: isDefault,
           visibility,
@@ -466,7 +478,7 @@ export function useAssistantConfig({
           skill_ids: skillIds,
           ...(isSubagent
             ? { subagent_settings: subagentSettings }
-            : { subagent_ids: subagentIds }),
+            : { subagent_ids: subagentIds, run_limits: runLimits }),
           policies,
           is_default: isDefault,
           visibility,
@@ -529,6 +541,8 @@ export function useAssistantConfig({
     setSubagentIds,
     subagentSettings,
     setSubagentSettings,
+    runLimits,
+    setRunLimits,
     policies,
     setPolicies,
     currentApiKey,

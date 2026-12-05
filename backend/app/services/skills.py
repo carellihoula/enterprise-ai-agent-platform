@@ -15,6 +15,7 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, selectinload
 
+from app.engine.tool_metadata import READ_ONLY
 from app.models.entities import Agent
 from app.models.skill_schemas import (
     MAX_DESCRIPTION_CHARS,
@@ -280,6 +281,7 @@ def build_skill_tools(skills: list[LoadedSkill]) -> list[StructuredTool]:
 
     tools = [
         StructuredTool.from_function(
+            metadata=dict(READ_ONLY),
             func=_load,
             name=LOAD_SKILL_TOOL,
             description=(
@@ -293,6 +295,7 @@ def build_skill_tools(skills: list[LoadedSkill]) -> list[StructuredTool]:
     if any(skill.resources for skill in skills):
         tools.append(
             StructuredTool.from_function(
+                metadata=dict(READ_ONLY),
                 func=_read,
                 name=READ_RESOURCE_TOOL,
                 description=(

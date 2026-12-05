@@ -19,6 +19,7 @@ from app.models.agent import (
     AgentCreate,
     AgentKind,
     AgentResponse,
+    AgentRunLimits,
     AgentUpdate,
     AgentVisibility,
     KnowledgeSource,
@@ -354,6 +355,7 @@ def _to_response(
         kind=cast(AgentKind, agent.kind if agent.kind == SUBAGENT_KIND else "agent"),
         subagent_ids=subagent_ids or [],
         subagent_settings=subagent_settings_of(agent) if agent.kind == SUBAGENT_KIND else None,
+        run_limits=AgentRunLimits.model_validate(agent.run_limits or {}),
         has_api_key=bool(agent.api_key_encrypted),
         created_at=agent.created_at,
         updated_at=agent.updated_at,
@@ -472,6 +474,9 @@ def create_agent(
         kind=payload.kind,
         subagent_settings=(
             (payload.subagent_settings or SubagentSettings()).model_dump() if is_subagent else {}
+        ),
+        run_limits=(
+            payload.run_limits.model_dump() if payload.run_limits and not is_subagent else {}
         ),
     )
     db.add(record)
@@ -659,6 +664,8 @@ def update_agent(
         _sync_agent_skills(db, record.id, ctx.workspace_id, payload.skill_ids)
     if payload.subagent_ids is not None:
         sync_agent_subagents(db, record, ctx.workspace_id, payload.subagent_ids)
+    if payload.run_limits is not None and record.kind != SUBAGENT_KIND:
+        record.run_limits = payload.run_limits.model_dump()
 
     db.commit()
     db.refresh(record)

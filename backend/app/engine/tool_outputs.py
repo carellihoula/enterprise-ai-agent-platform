@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.core.cache import auth_cache
 from app.engine.short_term_memory import compress_tool_output
+from app.engine.tool_metadata import READ_ONLY
 from app.services.observability import get_telemetry_context
 
 READ_TOOL_OUTPUT = "read_tool_output"
@@ -152,6 +153,7 @@ def build_read_tool_output_tool() -> StructuredTool:
         ),
         args_schema=_ReadArgs,
         coroutine=_read_tool_output,
+        metadata=dict(READ_ONLY),
     )
 
 
