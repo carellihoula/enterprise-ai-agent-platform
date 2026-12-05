@@ -44,6 +44,7 @@ from app.engine.short_term_memory import (
     resolve_history_token_budget,
 )
 from app.engine.subagent_runner import build_delegate_tool
+from app.engine.tool_outputs import recent_tool_results_block
 from app.models.entities import Agent, ChatAttachment
 from app.providers.llm.base import (
     ChatMessage,
@@ -315,6 +316,12 @@ def _prepare_messages_context(
         working_state=working_state,
         max_history_tokens=history_budget,
     )
+    # [Tool Memory] What the tools found in the last turns, so the agent does not redo them
+    tools_block = recent_tool_results_block(
+        [m.trace_steps or [] for m in session.messages if m.role == MessageRole.ASSISTANT.value]
+    )
+    if tools_block:
+        full_messages = [ChatMessage(role=MessageRole.SYSTEM, content=tools_block), *full_messages]
     if lt_block:
         full_messages = [ChatMessage(role=MessageRole.SYSTEM, content=lt_block), *full_messages]
     return full_messages, session.id, history_budget

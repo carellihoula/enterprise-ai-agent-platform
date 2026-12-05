@@ -11,7 +11,7 @@ from collections.abc import AsyncGenerator, Callable
 from typing import Any, Literal, cast
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, ValidationError, create_model
 from sqlalchemy.orm import Session
@@ -31,7 +31,12 @@ from app.engine.policies import (
     scan_prompt_injection,
     wrap_untrusted_tool_output,
 )
-from app.engine.short_term_memory import compact_old_tool_observations, compress_tool_output
+from app.engine.short_term_memory import compact_old_tool_observations
+from app.engine.tool_outputs import (
+    READ_TOOL_OUTPUT,
+    build_read_tool_output_tool,
+    offload_tool_output,
+)
 from app.models.entities import Agent, McpServer
 from app.models.mcp import McpServerPayload
 from app.providers.llm.langchain_provider import LangChainModelProvider
@@ -324,22 +329,6 @@ async def build_langchain_tools_for_agent(
                 seen_names.add(mt.name)
 
     return resolved_tools
-
-
-_MAX_TOOL_OUTPUT_CHARS = 12000
-
-
-def _truncate_tool_output(text: str, limit: int = _MAX_TOOL_OUTPUT_CHARS) -> str:
-    """Bounds oversized tool outputs so large snapshots or payloads do not crowd out context.
-
-    Args:
-        text (str): Raw string output returned by a tool.
-        limit (int, optional): Maximum character budget for the ToolMessage. Defaults to 12000.
-
-    Returns:
-        str: Original text if within limit, or head+tail excerpt with a truncation notice.
-    """
-    return compress_tool_output(text, max_chars=limit)
 
 
 def _describe_expected_parameters(tool: StructuredTool) -> dict[str, dict[str, Any]]:
@@ -796,14 +785,53 @@ async def _stream_model_turn(
                 # [Resilience] Brief linear backoff before retrying transient 429/503 errors
                 await asyncio.sleep(1.0 * (attempt + 1))
             elif retry_kind == "tool_validation":
-                attempt_messages.append(
-                    HumanMessage(
-                        content=(
-                            "Your previous tool call was rejected because of an invalid tool name "
-                            "or formatting tag. Use ONLY the exact declared tool names and valid JSON arguments."
-                        )
-                    )
+                attempt_messages = _with_system_note(
+                    attempt_messages,
+                    "Your previous tool call was rejected because of an invalid tool name or "
+                    "formatting tag. Use ONLY the exact declared tool names and valid JSON "
+                    "arguments.",
                 )
+
+
+def _with_system_note(messages: list[BaseMessage], note: str) -> list[BaseMessage]:
+    """Adds a harness note to the leading system message, without touching the history.
+
+    Harness instructions must not pose as the user, and providers reject system messages in
+    the middle of a conversation, so they extend the first system message of a copy.
+
+    Args:
+        messages (list[BaseMessage]): Conversation sent to the model.
+        note (str): Instruction from the harness.
+
+    Returns:
+        list[BaseMessage]: Copy of the conversation with the note.
+    """
+    updated = list(messages)
+    if updated and isinstance(updated[0], SystemMessage):
+        existing = LangChainModelProvider._extract_text_content(updated[0].content).strip()
+        updated[0] = SystemMessage(content=f"{existing}\n\n{note}" if existing else note)
+        return updated
+    return [SystemMessage(content=note), *updated]
+
+
+def _bind_tools(chat_model: BaseChatModel, tools: list[StructuredTool]) -> Any:
+    """Binds tools to a model, with prompt caching where the provider needs it explicitly.
+
+    OpenAI and Gemini cache a stable prompt prefix on their own. Anthropic needs a cache
+    breakpoint: the top-level ``cache_control`` option caches tools, system prompt and the
+    conversation up to the latest message, which pays off on every tool-loop round.
+
+    Args:
+        chat_model (BaseChatModel): Chat model.
+        tools (list[StructuredTool]): Tools to bind.
+
+    Returns:
+        Any: Runnable model with tools.
+    """
+    bound = chat_model.bind_tools(tools)
+    if getattr(chat_model, "_llm_type", "") == "anthropic-chat":
+        return bound.bind(cache_control={"type": "ephemeral"})
+    return bound
 
 
 _REACT_SYSTEM_GUIDANCE = (
@@ -861,8 +889,11 @@ async def run_agent_tool_loop(
         dict[str, Any]: Event dictionaries of type `think_delta`, `tool_start`, `tool_end`,
             `approval_required`, or `token`.
     """
+    # [Large Outputs] Offloaded outputs can be read back in parts or searched
+    if tools and all(t.name != READ_TOOL_OUTPUT for t in tools):
+        tools = [*tools, build_read_tool_output_tool()]
     tool_map = {t.name: t for t in tools}
-    bound_model = chat_model.bind_tools(tools)
+    bound_model = _bind_tools(chat_model, tools)
     # [ReAct / Plan-and-Solve] Guide the model to discover schemas/resources before acting
     working_messages = _with_react_guidance(messages)
     # [Duplicate Guard] An identical call is only pointless if nothing ran since: each executed
@@ -1008,16 +1039,17 @@ async def run_agent_tool_loop(
                     state_version += 1
                     seen_calls[call_sig] = state_version
 
+            # [Context Budget] Large outputs are stored and replaced by a handle and a preview
+            compressed_out = offload_tool_output(tc_name, result_str)
             if streamed is None:
                 yield {
                     "type": "tool_end",
                     "tool_name": tc_name,
                     "ok": ok,
                     "latency_ms": latency_ms,
-                    "output": result_str[:4000],
+                    "output": compressed_out[:4000],
                     "call_id": tc_id,
                 }
-            compressed_out = _truncate_tool_output(result_str)
             injection_flags = scan_prompt_injection(compressed_out)
             if injection_flags:
                 logger.warning(
@@ -1044,7 +1076,7 @@ async def run_agent_tool_loop(
                     disabled_tools.add(tc_name)
                     remaining_tools = [t for t in tools if t.name not in disabled_tools]
                     if remaining_tools:
-                        bound_model = chat_model.bind_tools(remaining_tools)
+                        bound_model = _bind_tools(chat_model, remaining_tools)
                         alt_list = ", ".join(t.name for t in remaining_tools)
                         steering_notes.append(
                             f"Tool '{tc_name}' failed {fail_count} consecutive times and is now disabled. "
@@ -1070,20 +1102,24 @@ async def run_agent_tool_loop(
                     )
 
         if steering_notes:
-            working_messages.append(HumanMessage(content="\n".join(steering_notes)))
+            # [Steering] Feedback on failing tools travels with the tool results it is about,
+            # never as a message from the user
+            last = working_messages[-1]
+            note = "\n".join(f"[Harness note] {text}" for text in steering_notes)
+            working_messages[-1] = ToolMessage(
+                content=f"{LangChainModelProvider._extract_text_content(last.content)}\n\n{note}",
+                tool_call_id=getattr(last, "tool_call_id", ""),
+            )
 
     # [Safety Cap] Instruct model to synthesize a final response from gathered tool results
-    working_messages.append(
-        HumanMessage(
-            content=(
-                "Tool call limit reached. Do not call any more tools. "
-                "Report ONLY facts, names, and values explicitly present in the tool outputs above. "
-                "NEVER invent, guess, or provide placeholder/example names. "
-                "If a tool failed or did not return the requested list, state that limitation clearly."
-            )
-        )
+    final_messages = _with_system_note(
+        working_messages,
+        "Tool call limit reached. Do not call any more tools. "
+        "Report ONLY facts, names, and values explicitly present in the tool outputs above. "
+        "NEVER invent, guess, or provide placeholder/example names. "
+        "If a tool failed or did not return the requested list, state that limitation clearly.",
     )
-    final_msg = await bound_model.ainvoke(working_messages)
+    final_msg = await bound_model.ainvoke(final_messages)
     if isinstance(final_msg, AIMessage):
         final_reasoning, final_text = _extract_reasoning_and_clean_text(final_msg)
         if final_reasoning:
