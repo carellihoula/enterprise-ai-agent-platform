@@ -13,6 +13,7 @@ import socket
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any, TextIO, TypeVar, cast
 from urllib.parse import urlparse
 
@@ -23,9 +24,15 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
 from app.models.mcp import McpServerPayload, McpTestResponse, McpToolInfo
+from app.services.mcp_catalog import catalog_entry_of
 
 DEFAULT_SANDBOX_IMAGE = os.environ.get("MCP_SANDBOX_IMAGE", "mcp-sandbox:latest")
 DEFAULT_SANDBOX_CACHE_VOLUME = os.environ.get("MCP_SANDBOX_CACHE_VOLUME", "mcp_sandbox_cache")
+SANDBOX_NETWORK = os.environ.get("MCP_SANDBOX_NETWORK", "mcp-sandbox")
+# [Firewall Hook] A fixed bridge name lets infra/mcp-sandbox/egress-firewall.sh target this network
+SANDBOX_BRIDGE_NAME = "mcpsandbox0"
+SECCOMP_DIR = Path(__file__).resolve().parent / "seccomp"
+_network_ready = False
 
 
 def _sanitize_user_env(raw_map: dict[str, str]) -> dict[str, str]:
@@ -106,11 +113,74 @@ def _normalize_http_headers(headers: dict[str, str]) -> dict[str, str]:
     return normalized
 
 
-def _build_sandbox_docker_args(payload: McpServerPayload) -> list[str]:
+def sandbox_cache_volume(workspace_id: str | None) -> str | None:
+    """Names the package cache volume of a workspace's MCP sandboxes.
+
+    Each workspace gets its own volume, so a package planted in the cache by one tenant can
+    never be executed by another tenant's MCP server.
+
+    Args:
+        workspace_id (str | None): Owning workspace UUID.
+
+    Returns:
+        str | None: Volume name, or None when no workspace is known (no persistent cache).
+    """
+    if not workspace_id:
+        return None
+    return f"{DEFAULT_SANDBOX_CACHE_VOLUME}_{workspace_id.replace('-', '')}"
+
+
+async def _ensure_sandbox_network(docker_bin: str) -> None:
+    """Creates the dedicated sandbox network once, with container-to-container traffic disabled.
+
+    Sandboxes are kept off Docker's default network and off the application's compose
+    network, so they cannot reach the database, cache or storage containers by name, nor
+    each other. Blocking the host and private ranges is done by the egress firewall script.
+
+    Args:
+        docker_bin (str): Path to the docker CLI.
+    """
+    global _network_ready
+    if _network_ready:
+        return
+    inspect = await asyncio.create_subprocess_exec(
+        docker_bin,
+        "network",
+        "inspect",
+        SANDBOX_NETWORK,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    if await inspect.wait() != 0:
+        create = await asyncio.create_subprocess_exec(
+            docker_bin,
+            "network",
+            "create",
+            "--driver",
+            "bridge",
+            "-o",
+            "com.docker.network.bridge.enable_icc=false",
+            "-o",
+            f"com.docker.network.bridge.name={SANDBOX_BRIDGE_NAME}",
+            SANDBOX_NETWORK,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, err = await create.communicate()
+        # [Race] Another request may have created it in the meantime; only a real failure raises
+        if create.returncode != 0 and b"already exists" not in err:
+            raise RuntimeError(f"Could not create the MCP sandbox network: {err.decode()[:200]}")
+    _network_ready = True
+
+
+def _build_sandbox_docker_args(
+    payload: McpServerPayload, workspace_id: str | None = None
+) -> list[str]:
     """Builds the `docker run` argument list for an ephemeral, isolated stdio MCP sandbox.
 
     Args:
         payload (McpServerPayload): Validated stdio MCP server payload.
+        workspace_id (str | None): Owning workspace UUID, which selects the package cache.
 
     Returns:
         list[str]: Argument list passed to the `docker` CLI executable.
@@ -126,9 +196,23 @@ def _build_sandbox_docker_args(payload: McpServerPayload) -> list[str]:
         "--memory=1024m",
         "--cpus=1",
         "--user=nobody",
-        "-v",
-        f"{DEFAULT_SANDBOX_CACHE_VOLUME}:/tmp/mcp-home",
     ]
+    entry = catalog_entry_of(payload)
+    if entry is not None and entry.seccomp_profile:
+        # [Client-Side Read] The docker CLI reads this file and sends its content to the daemon
+        docker_args.append(f"--security-opt=seccomp={SECCOMP_DIR / entry.seccomp_profile}")
+    if entry is not None and not entry.needs_network:
+        # [Offline] Catalog packages are baked into the image: servers without Internet needs
+        # run with no network interface at all
+        docker_args.append("--network=none")
+    else:
+        # [Network Isolation] Dedicated network: no access to the app's containers or to peers
+        docker_args.append(f"--network={SANDBOX_NETWORK}")
+    # [Frozen Image] Catalog servers download nothing, so they get no writable package cache
+    cache_volume = None if entry is not None else sandbox_cache_volume(workspace_id)
+    if cache_volume:
+        # [Tenant Isolation] Package cache scoped to the workspace, never shared between tenants
+        docker_args.extend(["-v", f"{cache_volume}:/tmp/mcp-home"])
 
     # [Isolation] Forward only user-declared MCP server variables, never backend os.environ
     user_env = _sanitize_user_env(payload.env)
@@ -258,6 +342,7 @@ async def _probe_transport(
     payload: McpServerPayload,
     diagnostics: dict[str, Any],
     callback: Callable[[ClientSession], Awaitable[T]] | None = None,
+    workspace_id: str | None = None,
 ) -> Any:
     """Opens the configured MCP transport and performs the protocol handshake.
 
@@ -266,6 +351,7 @@ async def _probe_transport(
         diagnostics (dict[str, Any]): Mutable dictionary used to capture HTTP or stderr details.
         callback (Callable[[ClientSession], Awaitable[T]] | None, optional): Optional session callback.
             Defaults to listing tool info.
+        workspace_id (str | None, optional): Owning workspace, which selects the sandbox cache.
 
     Returns:
         Any: Result returned by the session callback.
@@ -285,10 +371,11 @@ async def _probe_transport(
                 "Docker is required to run stdio MCP servers in an isolated disposable sandbox."
             )
 
+        await _ensure_sandbox_network(docker_bin)
         # [Disposable Backend] Launch user command inside an ephemeral container with zero backend env
         params = StdioServerParameters(
             command=docker_bin,
-            args=_build_sandbox_docker_args(payload),
+            args=_build_sandbox_docker_args(payload, workspace_id),
             env={"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")},
         )
         with tempfile.SpooledTemporaryFile(mode="w+", encoding="utf-8") as err_file:
@@ -357,6 +444,7 @@ async def _probe_transport(
 async def probe_mcp_server(
     payload: McpServerPayload,
     timeout_seconds: float | None = None,
+    workspace_id: str | None = None,
 ) -> McpTestResponse:
     """Probes an MCP server configuration with a strict timeout and returns diagnostic results.
 
@@ -364,6 +452,7 @@ async def probe_mcp_server(
         payload (McpServerPayload): MCP server configuration to test.
         timeout_seconds (float | None, optional): Maximum time allowed for handshake.
             Defaults to 60.0s for stdio (to allow initial package downloads) and 15.0s for remote.
+        workspace_id (str | None, optional): Owning workspace, which selects the sandbox cache.
 
     Returns:
         McpTestResponse: Structured connection test result with discovered tools and latency.
@@ -377,7 +466,7 @@ async def probe_mcp_server(
     diagnostics: dict[str, Any] = {}
     try:
         discovered_tools = await asyncio.wait_for(
-            _probe_transport(payload, diagnostics),
+            _probe_transport(payload, diagnostics, workspace_id=workspace_id),
             timeout=effective_timeout,
         )
         elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -423,12 +512,14 @@ async def probe_mcp_server(
 async def list_mcp_tool_schemas(
     payload: McpServerPayload,
     timeout_seconds: float | None = None,
+    workspace_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Discovers full MCP tool schemas (name, description, inputSchema) from a server.
 
     Args:
         payload (McpServerPayload): MCP server configuration payload.
         timeout_seconds (float | None, optional): Maximum time allowed for discovery.
+        workspace_id (str | None, optional): Owning workspace, which selects the sandbox cache.
 
     Returns:
         list[dict[str, Any]]: List of tool schema dicts.
@@ -459,7 +550,7 @@ async def list_mcp_tool_schemas(
     return cast(
         list[dict[str, Any]],
         await asyncio.wait_for(
-            _probe_transport(payload, diagnostics, _discover),
+            _probe_transport(payload, diagnostics, _discover, workspace_id),
             timeout=effective_timeout,
         ),
     )
@@ -470,6 +561,7 @@ async def call_mcp_tool(
     tool_name: str,
     arguments: dict[str, Any],
     timeout_seconds: float = 30.0,
+    workspace_id: str | None = None,
 ) -> str:
     """Executes a single tool call on an MCP server and returns text output.
 
@@ -478,6 +570,7 @@ async def call_mcp_tool(
         tool_name (str): Exact tool identifier exposed by the MCP server.
         arguments (dict[str, Any]): JSON arguments matching the tool's inputSchema.
         timeout_seconds (float, optional): Execution timeout in seconds. Defaults to 30.0.
+        workspace_id (str | None, optional): Owning workspace, which selects the sandbox cache.
 
     Returns:
         str: Serialized tool execution output text.
@@ -501,7 +594,7 @@ async def call_mcp_tool(
     return cast(
         str,
         await asyncio.wait_for(
-            _probe_transport(payload, diagnostics, _invoke),
+            _probe_transport(payload, diagnostics, _invoke, workspace_id),
             timeout=timeout_seconds,
         ),
     )

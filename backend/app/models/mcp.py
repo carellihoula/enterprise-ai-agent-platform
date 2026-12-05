@@ -90,7 +90,9 @@ class McpServerPayload(BaseModel):
 
         # [Transport Validation] Enforce required fields based on selected transport protocol
         if self.type == "stdio":
-            if not self.command.strip():
+            # [Catalog Servers] The platform supplies the command from the catalog entry
+            has_catalog_id = bool(self.extra.get("catalog_id"))
+            if not self.command.strip() and not has_catalog_id:
                 raise ValueError(f"Command is required for stdio server '{self.name}'.")
             self.command = self.command.strip()
             self.args = [str(a) for a in self.args if str(a) != ""]
@@ -284,3 +286,51 @@ def parse_mcp_json_entry(name: str, raw: dict[str, Any]) -> McpServerPayload:
         disabled=bool(raw.get("disabled", False)),
         extra=extra,
     )
+
+
+class McpCatalogEnvVar(BaseModel):
+    """An environment variable accepted by a catalog server.
+
+    Attributes:
+        name (str): Variable name.
+        label (str): Human-readable label.
+        required (bool): Whether the server needs it to start.
+    """
+
+    name: str
+    label: str
+    required: bool = True
+
+
+class McpCatalogServer(BaseModel):
+    """An approved local (stdio) server, installed at a pinned version in the sandbox image.
+
+    Attributes:
+        id (str): Identifier to send as ``extra.catalog_id``.
+        name (str): Display name.
+        description (str): What the server lets an agent do.
+        package (str): Installed package and exact version.
+        needs_network (bool): Whether the server calls the Internet.
+        env (list[McpCatalogEnvVar]): Environment variables it accepts.
+        homepage (str): Source of the package.
+    """
+
+    id: str
+    name: str
+    description: str
+    package: str
+    needs_network: bool
+    env: list[McpCatalogEnvVar] = Field(default_factory=list)
+    homepage: str = ""
+
+
+class McpCatalogResponse(BaseModel):
+    """Stdio policy of the platform and its approved servers.
+
+    Attributes:
+        stdio_mode (str): ``disabled``, ``catalog`` or ``unrestricted``.
+        servers (list[McpCatalogServer]): Approved local servers.
+    """
+
+    stdio_mode: Literal["disabled", "catalog", "unrestricted"]
+    servers: list[McpCatalogServer]

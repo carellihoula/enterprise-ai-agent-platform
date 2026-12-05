@@ -36,11 +36,12 @@ async def test_build_langchain_tools_resolves_builtin_and_mcp() -> None:
         mcp_row = McpServer(
             name="playwright",
             transport="stdio",
-            command="npx",
-            args=["-y", "@playwright/mcp@latest"],
+            command="playwright-mcp",
+            args=[],
             env={},
             headers={},
-            extra={},
+            # [Catalog Policy] The SaaS platform only runs approved stdio servers from the catalog
+            extra={"catalog_id": "playwright"},
         )
         agent = Agent(
             name="Research Agent",

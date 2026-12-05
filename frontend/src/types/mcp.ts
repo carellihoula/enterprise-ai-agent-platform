@@ -89,3 +89,22 @@ export interface McpTestState {
   tools?: McpToolInfo[];
   latencyMs?: number;
 }
+
+/** Platform policy for local (stdio) servers. */
+export type McpStdioMode = "disabled" | "catalog" | "unrestricted";
+
+/** An approved local server, installed at a pinned version in the sandbox image. */
+export interface McpCatalogServerDto {
+  id: string;
+  name: string;
+  description: string;
+  package: string;
+  needs_network: boolean;
+  env: Array<{ name: string; label: string; required: boolean }>;
+  homepage: string;
+}
+
+export interface McpCatalogResponseDto {
+  stdio_mode: McpStdioMode;
+  servers: McpCatalogServerDto[];
+}
