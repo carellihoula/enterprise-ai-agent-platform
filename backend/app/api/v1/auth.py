@@ -49,6 +49,8 @@ from app.models.entities import (
     McpServer,
 )
 from app.services.email_service import send_password_reset_email, send_verification_email
+from app.services.instance import instance_needs_setup, instance_organization, oidc_redirect_uri
+from app.services.instance_settings import sso_config
 from app.services.workspace_policy import ensure_collaborative_workspace
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -136,12 +138,19 @@ class AuthMeResponse(BaseModel):
 
 
 class BootstrapStatusResponse(BaseModel):
-    """Public instance bootstrap status for self-hosted setup detection."""
+    """Public instance bootstrap status for self-hosted setup detection.
+
+    Attributes:
+        sso_label (str | None): Label of the enterprise sign-in button, None when not ready.
+        social_providers (list[str]): Social sign-in providers that are configured.
+    """
 
     needs_setup: bool
     deployment_mode: str
     auth_mode: str
     allow_public_signup: bool
+    sso_label: str | None = None
+    social_providers: list[str] = Field(default_factory=list)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -277,18 +286,27 @@ def _backfill_legacy_records(db: Session, workspace_id: str, user_id: str) -> No
 
 
 @router.get("/bootstrap-status", response_model=BootstrapStatusResponse)
-def get_bootstrap_status() -> BootstrapStatusResponse:
+def get_bootstrap_status(db: Annotated[Session, Depends(get_db)]) -> BootstrapStatusResponse:
     """Reports instance authentication and public signup policy flags.
 
+    Args:
+        db (Session): Database session.
+
     Returns:
-        BootstrapStatusResponse: Bootstrap and signup policy flags.
+        BootstrapStatusResponse: Bootstrap and signup policy flags; ``needs_setup`` is true for a
+        self-hosted instance that has no account yet.
     """
     settings = get_settings()
+    sso = sso_config()
     return BootstrapStatusResponse(
-        needs_setup=False,
+        needs_setup=instance_needs_setup(db),
         deployment_mode=settings.deployment_mode,
         auth_mode=settings.auth_mode,
         allow_public_signup=settings.allow_public_signup,
+        sso_label=sso.button_label if sso.ready else None,
+        social_providers=[
+            name for name in ("google", "github", "microsoft") if _get_social_oauth_config(name)
+        ],
     )
 
 
@@ -383,7 +401,9 @@ def register(
         email=email,
         full_name=payload.full_name.strip() if payload.full_name else None,
         password_hash=hash_password(payload.password),
-        email_verified=False,
+        # [Invitations] The invitation link reached this address, which proves it: no second
+        # email is needed (and there may be no email server on a self-hosted instance)
+        email_verified=invitation is not None,
         is_superadmin=False,
         auth_provider="local",
     )
@@ -434,13 +454,14 @@ def register(
         )
         audit_workspace_id = personal_ws.id
 
-    raw_verify_token = f"ver_{secrets.token_urlsafe(32)}"
-    auth_cache.set_json(
-        f"email_verify:{hash_token(raw_verify_token)}",
-        {"user_id": user.id},
-        ttl_seconds=86400,
-    )
-    send_verification_email(to_email=user.email, verification_token=raw_verify_token)
+    if not user.email_verified:
+        raw_verify_token = f"ver_{secrets.token_urlsafe(32)}"
+        auth_cache.set_json(
+            f"email_verify:{hash_token(raw_verify_token)}",
+            {"user_id": user.id},
+            ttl_seconds=86400,
+        )
+        send_verification_email(to_email=user.email, verification_token=raw_verify_token)
 
     record_audit_event(
         db=db,
@@ -449,11 +470,17 @@ def register(
         actor_user_id=user.id,
         resource_type="user",
         resource_id=user.id,
-        metadata={"email_verified": False},
+        metadata={"email_verified": user.email_verified},
         ip_address=ip,
     )
     db.commit()
 
+    if user.email_verified:
+        return RegisterResponse(
+            verification_required=False,
+            email=user.email,
+            message="Account created. You can sign in now.",
+        )
     return RegisterResponse(
         verification_required=True,
         email=user.email,
@@ -1029,7 +1056,9 @@ def discover_oidc(payload: OidcDiscoverRequest) -> OidcDiscoverResponse:
     provider_label = payload.provider or (
         payload.email.split("@")[1] if payload.email and "@" in payload.email else "Enterprise SSO"
     )
-    if settings.oidc_issuer_url and settings.oidc_client_id:
+    sso = sso_config()
+    if sso.ready:
+        provider_label = payload.provider or sso.button_label
         query = urlencode({"provider": provider_label})
         return OidcDiscoverResponse(
             configured=True,
@@ -1038,7 +1067,7 @@ def discover_oidc(payload: OidcDiscoverRequest) -> OidcDiscoverResponse:
         )
     sso_msg = (
         f"SSO/OIDC ({provider_label}) is not configured on this instance yet. "
-        "Set OIDC_ISSUER_URL, OIDC_CLIENT_ID, and OIDC_CLIENT_SECRET in .env."
+        "An administrator can set it up in Settings > Instance."
         if settings.deployment_mode == "self_hosted"
         else f"No SSO connection is configured for {provider_label}. Contact your administrator or sign in with your email."
     )
@@ -1159,14 +1188,15 @@ async def oidc_login(
     provider: Annotated[str | None, Query()] = None,
 ) -> RedirectResponse:
     """Initiates an OIDC Authorization Code flow against the configured identity provider."""
-    settings = get_settings()
-    if not settings.oidc_issuer_url or not settings.oidc_client_id:
+    sso = sso_config()
+    if not sso.ready:
         raise DomainError(
-            "OIDC is not configured (set OIDC_ISSUER_URL and OIDC_CLIENT_ID).",
+            "Single sign-on is not configured. An administrator can set it up in "
+            "Settings > Instance.",
             status_code=400,
         )
 
-    discovery_url = f"{settings.oidc_issuer_url.rstrip('/')}/.well-known/openid-configuration"
+    discovery_url = f"{sso.issuer_url.rstrip('/')}/.well-known/openid-configuration"
     async with httpx.AsyncClient(timeout=10.0) as client:
         disc_resp = await client.get(discovery_url)
         disc_resp.raise_for_status()
@@ -1179,7 +1209,7 @@ async def oidc_login(
         )
 
     state = secrets.token_urlsafe(24)
-    redirect_uri = settings.oidc_redirect_uri or "http://localhost:8000/api/v1/auth/oidc/callback"
+    redirect_uri = oidc_redirect_uri()
     auth_cache.set_json(
         f"oidc_state:{state}",
         {"provider": provider or "oidc", "redirect_uri": redirect_uri},
@@ -1187,7 +1217,7 @@ async def oidc_login(
     )
     params = urlencode(
         {
-            "client_id": settings.oidc_client_id,
+            "client_id": sso.client_id,
             "response_type": "code",
             "scope": "openid email profile",
             "redirect_uri": redirect_uri,
@@ -1205,13 +1235,13 @@ async def oidc_callback(
     db: Annotated[Session, Depends(get_db)],
 ) -> RedirectResponse:
     """Handles the OIDC callback, provisions/links the user, and sets the HttpOnly refresh cookie."""
-    settings = get_settings()
+    sso = sso_config()
     state_data = auth_cache.get_json(f"oidc_state:{state}")
-    if not state_data or not settings.oidc_issuer_url or not settings.oidc_client_id:
+    if not state_data or not sso.ready:
         raise DomainError("Invalid or expired OIDC state.", status_code=400)
     auth_cache.delete(f"oidc_state:{state}")
 
-    discovery_url = f"{settings.oidc_issuer_url.rstrip('/')}/.well-known/openid-configuration"
+    discovery_url = f"{sso.issuer_url.rstrip('/')}/.well-known/openid-configuration"
     async with httpx.AsyncClient(timeout=10.0) as client:
         metadata = (await client.get(discovery_url)).json()
         token_resp = await client.post(
@@ -1220,12 +1250,8 @@ async def oidc_callback(
                 "grant_type": "authorization_code",
                 "code": code,
                 "redirect_uri": state_data["redirect_uri"],
-                "client_id": settings.oidc_client_id,
-                "client_secret": (
-                    settings.oidc_client_secret.get_secret_value()
-                    if settings.oidc_client_secret
-                    else ""
-                ),
+                "client_id": sso.client_id,
+                "client_secret": sso.client_secret,
             },
         )
         token_resp.raise_for_status()
@@ -1240,9 +1266,34 @@ async def oidc_callback(
     email = _normalize_email(str(userinfo.get("email", "")))
     sub = str(userinfo.get("sub", ""))
     full_name = userinfo.get("name")
+    domain = email.rsplit("@", 1)[-1] if "@" in email else ""
+    if not email or (sso.allowed_domains and domain not in sso.allowed_domains):
+        # [Access Control] Only people of the organization's domains may sign in
+        raise DomainError(
+            "This account is not allowed to sign in to this instance.", status_code=403
+        )
 
     user = db.query(User).filter(User.email == email).first()
-    if not user:
+    organization = instance_organization(db)
+    if not user and organization is not None:
+        # [Self-Hosted] People signing in through the company provider join its organization
+        user = User(
+            email=email,
+            full_name=str(full_name) if full_name else None,
+            email_verified=True,
+            is_superadmin=False,
+            auth_provider="oidc",
+            external_subject=sub or None,
+            last_login_at=datetime.now(UTC),
+        )
+        db.add(user)
+        db.flush()
+        db.add(
+            WorkspaceMember(
+                workspace_id=organization.id, user_id=user.id, role=WorkspaceRole.MEMBER.value
+            )
+        )
+    elif not user:
         user = User(
             email=email,
             full_name=str(full_name) if full_name else None,

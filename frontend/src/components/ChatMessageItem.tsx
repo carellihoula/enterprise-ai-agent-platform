@@ -97,7 +97,8 @@ const BaseChatMessageItem: React.FC<ChatMessageItemProps> = ({
             {/* Rich Markdown & Table Content */}
             <div className="min-w-0">
               <MarkdownRenderer content={message.content} isStreaming={isStreaming} />
-              {isStreaming && (
+              {/* [Single Indicator] The cursor follows the text; before it, the status line shows */}
+              {isStreaming && message.content && (
                 <span className="inline-block w-2 h-4 ml-1 bg-zinc-900 animate-pulse align-middle" />
               )}
             </div>

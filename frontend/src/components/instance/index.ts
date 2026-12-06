@@ -1,0 +1,1 @@
+export { InstanceSettingsTab } from "./InstanceSettingsTab";

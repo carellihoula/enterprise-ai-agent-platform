@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Check, Circle, Eye, EyeOff, Info } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 import { fetchInvitationPreview } from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
 import type { InvitationPreviewResponse, RegisterResponse } from "@/types/auth";
 import { SocialAuthButtons } from "./SocialAuthButtons";
 import { VerifyEmailPendingView } from "./VerifyEmailView";
@@ -55,6 +56,7 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
   onRegister,
   onBackToSignIn,
 }) => {
+  const { login } = useAuth();
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [usage, setUsage] = useState<"me" | "team">("me");
   const [workspaceName, setWorkspaceName] = useState("");
@@ -137,6 +139,9 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
       });
       if (res.verification_required) {
         setPendingVerificationEmail(res.email);
+      } else {
+        // [Invitations] Invited accounts are verified by their link: sign in right away
+        await login(email.trim(), password);
       }
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : "Account creation failed.";

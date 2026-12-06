@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { LoginView } from "@/components/auth/LoginView";
+import { SetupView } from "@/components/auth/SetupView";
 import { useAuth } from "@/contexts/AuthContext";
 import { LandingPage } from "./LandingPage";
 
@@ -22,10 +23,16 @@ function hasAuthLinkParam(): boolean {
  * the visitor asked to sign in, followed an email link, or the instance needs its first admin.
  */
 export function PublicEntry() {
-  const { needsSetup } = useAuth();
+  const { needsSetup, deploymentMode } = useAuth();
   const [view, setView] = useState<PublicView>(() => (hasAuthLinkParam() ? "signin" : "landing"));
+  // [Self-Hosted] A private instance has no marketing page: people come to sign in
+  const isSelfHosted = deploymentMode === "self_hosted";
 
-  if (view === "landing" && !needsSetup) {
+  if (needsSetup) {
+    return <SetupView />;
+  }
+
+  if (view === "landing" && !isSelfHosted) {
     return (
       <LandingPage onSignIn={() => setView("signin")} onGetStarted={() => setView("signup")} />
     );
@@ -33,7 +40,7 @@ export function PublicEntry() {
 
   return (
     <div className="relative">
-      {!needsSetup && (
+      {!isSelfHosted && (
         <button
           type="button"
           onClick={() => setView("landing")}

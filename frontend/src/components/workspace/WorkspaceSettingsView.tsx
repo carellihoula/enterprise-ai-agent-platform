@@ -10,6 +10,7 @@ import { WorkspaceMembersTab } from "./WorkspaceMembersTab";
 import { WorkspaceGroupsTab } from "./WorkspaceGroupsTab";
 import { WorkspaceApiKeysTab } from "./WorkspaceApiKeysTab";
 import { WorkspaceAuditTab } from "./WorkspaceAuditTab";
+import { InstanceSettingsTab } from "@/components/instance";
 
 export const WorkspaceSettingsView: React.FC = () => {
   const {
@@ -23,7 +24,7 @@ export const WorkspaceSettingsView: React.FC = () => {
     logout,
   } = useAuth();
 
-  const [activeSubTab, setActiveSubTab] = useState<"members" | "groups" | "apikeys" | "audit">(
+  const [activeSubTab, setActiveSubTab] = useState<"members" | "groups" | "apikeys" | "audit" | "instance">(
     "members",
   );
 
@@ -35,6 +36,7 @@ export const WorkspaceSettingsView: React.FC = () => {
   const canReadAudit = hasPermission("audit:read");
   // [Workspace Type] Personal workspaces have no collaborators, hence no groups or invites
   const isPersonal = activeWorkspace.plan_tier === "personal";
+  const isInstanceAdmin = user.is_superadmin;
 
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-6">
@@ -112,6 +114,14 @@ export const WorkspaceSettingsView: React.FC = () => {
               Audit Logs
             </TabsTrigger>
           )}
+          {isInstanceAdmin && (
+            <TabsTrigger
+              active={activeSubTab === "instance"}
+              onClick={() => setActiveSubTab("instance")}
+            >
+              Instance
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {activeSubTab === "members" && (
@@ -137,6 +147,8 @@ export const WorkspaceSettingsView: React.FC = () => {
         {activeSubTab === "audit" && canReadAudit && (
           <WorkspaceAuditTab workspaceId={activeWorkspaceId} />
         )}
+
+        {activeSubTab === "instance" && isInstanceAdmin && <InstanceSettingsTab />}
       </div>
     </div>
   );

@@ -85,6 +85,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        # [Build Time] Next.js inlines the API address in the browser bundle
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
     container_name: ai_platform_frontend
     restart: always
     ports:

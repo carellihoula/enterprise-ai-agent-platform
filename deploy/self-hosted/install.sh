@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Installs (or restarts) the self-hosted platform on this server.
+#
+#   ./install.sh ai.example.com      Serve on this domain, with automatic HTTPS
+#   ./install.sh localhost           Try it locally over plain HTTP
+#   SKIP_PULL=1 ./install.sh ...     Use images already on this server (offline install)
+#
+# The first run creates .env with random secrets; later runs keep it and only update the
+# containers. Then open the address shown at the end to create the administrator account.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+fail() { echo "Error: $*" >&2; exit 1; }
+
+command -v docker >/dev/null 2>&1 || fail "Docker is not installed (https://docs.docker.com/engine/install/)."
+docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required (the 'docker compose' command)."
+
+random_secret() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 32
+  else
+    head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'
+  fi
+}
+
+set_env() {
+  # Replaces KEY=... in .env, or appends it.
+  local key="$1" value="$2"
+  if grep -qE "^${key}=" .env; then
+    sed -i.bak "s|^${key}=.*|${key}=${value}|" .env && rm -f .env.bak
+  else
+    printf '%s=%s\n' "$key" "$value" >> .env
+  fi
+}
+
+if [ ! -f .env ]; then
+  domain="${1:-}"
+  if [ -z "$domain" ]; then
+    read -rp "Domain name for the platform (or 'localhost' to try it locally): " domain
+  fi
+  [ -n "$domain" ] || fail "A domain name (or 'localhost') is required."
+
+  cp .env.example .env
+  chmod 600 .env
+  if [ "$domain" = "localhost" ]; then
+    set_env PUBLIC_URL "http://localhost"
+    set_env SITE_ADDRESS ":80"
+    set_env COOKIE_SECURE "false"
+  else
+    set_env PUBLIC_URL "https://${domain}"
+    set_env SITE_ADDRESS "${domain}"
+    set_env COOKIE_SECURE "true"
+  fi
+  set_env SECRET_KEY "$(random_secret)"
+  set_env POSTGRES_PASSWORD "$(random_secret)"
+  echo "Created .env with new secrets. Back it up: SECRET_KEY decrypts stored provider keys."
+else
+  echo "Keeping the existing .env."
+fi
+
+if [ "${SKIP_PULL:-0}" = "1" ]; then
+  # Images already on this server (offline install: docker load, or a local build)
+  echo "Using the images already present on this server."
+else
+  echo "Downloading the platform images..."
+  docker compose pull
+fi
+echo "Starting the platform (the database is prepared on first start)..."
+docker compose up -d
+
+public_url="$(grep -E '^PUBLIC_URL=' .env | cut -d= -f2-)"
+echo -n "Waiting for the backend to be ready"
+for _ in $(seq 1 90); do
+  if [ "$(docker compose ps backend --format '{{.Health}}' 2>/dev/null)" = "healthy" ]; then
+    echo
+    echo "Ready. Open ${public_url} to create the administrator account."
+    exit 0
+  fi
+  echo -n "."
+  sleep 2
+done
+echo
+fail "The backend did not become ready. Check the logs: docker compose logs backend"

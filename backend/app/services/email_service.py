@@ -8,6 +8,7 @@ from email.message import EmailMessage
 from urllib.parse import urlencode
 
 from app.core.config import get_settings
+from app.services.instance_settings import smtp_config
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +30,13 @@ def send_email(
     Returns:
         bool: True if the email was accepted by the SMTP server, False otherwise.
     """
-    settings = get_settings()
-    if not settings.smtp_host:
-        logger.warning("[Email] SMTP_HOST is not configured; skipping email delivery.")
+    smtp = smtp_config()
+    if not smtp.ready:
+        logger.warning("[Email] No email server is configured; skipping email delivery.")
         return False
 
     msg = EmailMessage()
-    msg["From"] = settings.smtp_from
+    msg["From"] = smtp.from_address
     msg["To"] = to_email
     msg["Subject"] = subject
     msg.set_content(text_body)
@@ -43,12 +44,12 @@ def send_email(
         msg.add_alternative(html_body, subtype="html")
 
     try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
-            if settings.smtp_use_tls:
-                smtp.starttls()
-            if settings.smtp_user and settings.smtp_password:
-                smtp.login(settings.smtp_user, settings.smtp_password.get_secret_value())
-            smtp.send_message(msg)
+        with smtplib.SMTP(smtp.host, smtp.port, timeout=10) as server:
+            if smtp.use_tls:
+                server.starttls()
+            if smtp.username and smtp.password:
+                server.login(smtp.username, smtp.password)
+            server.send_message(msg)
         return True
     except Exception as exc:
         logger.error(f"[Email] Failed to send email to '{to_email}': {exc}")

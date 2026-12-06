@@ -12,6 +12,7 @@ from sqlalchemy import engine_from_config, pool, text
 
 import app.models.auth  # noqa: F401 - register auth/workspace models with metadata
 import app.models.entities  # noqa: F401 - import models to register with metadata
+import app.models.instance  # noqa: F401 - register instance settings
 import app.models.knowledge  # noqa: F401 - register knowledge base and vector chunk models
 import app.models.observability  # noqa: F401 - register usage and trace span models
 import app.models.runs  # noqa: F401 - register durable agent runs
@@ -30,7 +31,7 @@ config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url.get_secret_value())
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Target metadata for autogenerate support
 target_metadata = Base.metadata
@@ -68,25 +69,38 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _run_with_connection(connection: Any) -> None:
+    """Runs the migrations on an open connection.
+
+    Args:
+        connection (Any): Open SQLAlchemy connection.
+    """
+    if connection.dialect.name == "postgresql":
+        # [pgvector] Vector columns need the extension before any migration references them
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        connection.commit()
+    context.configure(
+        connection=connection, target_metadata=target_metadata, render_item=render_item
+    )
+
+    with context.begin_transaction():
+        context.run_migrations()
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode connecting to active database engine."""
+    # [Startup Setup] app.core.db_setup passes the connection holding its migration lock
+    provided = config.attributes.get("connection")
+    if provided is not None:
+        _run_with_connection(provided)
+        return
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
-
     with connectable.connect() as connection:
-        if connection.dialect.name == "postgresql":
-            # [pgvector] Vector columns need the extension before any migration references them
-            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-            connection.commit()
-        context.configure(
-            connection=connection, target_metadata=target_metadata, render_item=render_item
-        )
-
-        with context.begin_transaction():
-            context.run_migrations()
+        _run_with_connection(connection)
 
 
 if context.is_offline_mode():

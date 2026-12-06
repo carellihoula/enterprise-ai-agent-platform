@@ -21,6 +21,7 @@ from app.models.auth import (
     WorkspaceMember,
 )
 from app.models.entities import Agent, ConversationSession, SessionMessage
+from app.models.instance import InstanceSetting
 from app.models.knowledge import (
     KnowledgeBase,
     KnowledgeChunk768,
@@ -47,6 +48,7 @@ __all__ = [
     "ApiKey",
     "AuditLog",
     "ConversationSession",
+    "InstanceSetting",
     "KnowledgeBase",
     "KnowledgeChunk1024",
     "KnowledgeChunk768",
