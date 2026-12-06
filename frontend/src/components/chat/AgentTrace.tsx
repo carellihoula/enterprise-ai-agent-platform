@@ -8,7 +8,6 @@ import { JsonCodeBlock } from "./JsonCodeBlock";
 import { SubagentTraceStep } from "./SubagentTraceStep";
 import { formatDuration, splitToolName } from "./traceFormat";
 import { DELEGATE_TOOL, TASK_LIST_TOOL } from "@/lib/traceSteps";
-import { TaskListTraceStep } from "./TaskListTraceStep";
 
 interface AgentTraceProps {
   steps?: ToolExecutionBadge[];
@@ -22,14 +21,17 @@ function formatInlineArgs(args?: Record<string, unknown>): string {
     .join(", ");
 }
 
-export const AgentTrace: React.FC<AgentTraceProps> = ({ steps, isStreaming = false }) => {
-  const hasRunning = Boolean(steps?.some((s) => s.status === "running"));
+export const AgentTrace: React.FC<AgentTraceProps> = ({ steps: allSteps, isStreaming = false }) => {
   const [traceOpen, setTraceOpen] = useState<boolean>(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
-  if (!steps || steps.length === 0) return null;
+  // [Plan] The task list has its own live card above the answer
+  const steps = (allSteps ?? []).filter((step) => step.name !== TASK_LIST_TOOL);
+  if (steps.length === 0) return null;
 
-  const isExpanded = traceOpen || (isStreaming && hasRunning);
+  // [Live] The whole trace stays open while the agent works, then folds away
+  const isExpanded = traceOpen || isStreaming;
+  const lastThinkIndex = steps.findLastIndex((step) => step.type === "think");
 
   const toggleItem = (key: string) => {
     setExpandedIds((prev) => {
@@ -71,7 +73,8 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps, isStreaming = fal
 
             if (step.type === "think") {
               const isThinkRunning = isStreaming && step.status === "running";
-              const thinkOpen = isOpen || isThinkRunning;
+              // [Live] The latest reasoning stays readable while the agent works
+              const thinkOpen = isOpen || isThinkRunning || (isStreaming && idx === lastThinkIndex);
               return (
                 <div key={key} className="relative grid grid-cols-[24px_minmax(0,1fr)] gap-3 pb-3">
                   {!isLast && (
@@ -121,12 +124,6 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps, isStreaming = fal
               );
             }
 
-            if (step.name === TASK_LIST_TOOL) {
-              // [Plan] Only the latest version of the plan is shown
-              const isLatestPlan = steps.findLastIndex((s) => s.name === TASK_LIST_TOOL) === idx;
-              return isLatestPlan ? <TaskListTraceStep key={key} step={step} isLast={isLast} isActive={isStreaming} /> : null;
-            }
-
             if (step.name === DELEGATE_TOOL) {
               return (
                 <SubagentTraceStep
@@ -139,7 +136,8 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps, isStreaming = fal
               );
             }
 
-            const isRunning = step.status === "running";
+            const isPreparing = step.status === "preparing";
+            const isRunning = step.status === "running" || isPreparing;
             const isError = step.status === "error";
             const { server, fn } = splitToolName(step.name);
             const inlineArgs = formatInlineArgs(step.arguments);
@@ -180,6 +178,9 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps, isStreaming = fal
                     <span className="text-[13px] font-mono font-medium text-zinc-900 truncate">
                       {fn}
                     </span>
+                    {isPreparing && (
+                      <span className="shrink-0 text-[11px] text-blue-600">preparing…</span>
+                    )}
                     {inlineArgs && (
                       <span className="hidden sm:inline text-xs font-mono text-zinc-400 truncate flex-1">
                         {inlineArgs}

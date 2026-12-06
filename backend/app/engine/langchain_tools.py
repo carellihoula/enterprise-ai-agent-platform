@@ -755,8 +755,9 @@ async def _stream_model_turn(
         messages (list[BaseMessage]): Conversation messages for this turn.
 
     Yields:
-        tuple[str, Any]: Event tuples `("think_delta", str)`, `("token", str)`, or
-            the final `("message", AIMessage)` once the turn completes.
+        tuple[str, Any]: Event tuples `("think_delta", str)`, `("token", str)`,
+            `("tool_call_delta", dict)` for pieces of tool calls being written, or the final
+            `("message", AIMessage)` once the turn completes.
     """
     attempt_messages = list(messages)
     max_attempts = 3
@@ -786,6 +787,10 @@ async def _stream_model_turn(
                         if combined_reasoning:
                             emitted_any = True
                             yield ("think_delta", combined_reasoning)
+                        # [Live Tools] Tool calls are shown while the model is still writing them
+                        for call_chunk in getattr(chunk, "tool_call_chunks", None) or []:
+                            emitted_any = True
+                            yield ("tool_call_delta", call_chunk)
                         if answer_delta:
                             emitted_any = True
                             yield ("token", answer_delta)
@@ -1012,7 +1017,7 @@ async def run_agent_tool_loop(
     planned = False
     reviewed = False
     revision_note: str | None = None
-    for _ in range(max_iterations):
+    for round_index in range(max_iterations):
         if token_budget is not None and used_tokens >= token_budget:
             # [Budget] Stop exploring: the final answer is written from what was gathered
             limit_note = f"Token budget reached ({used_tokens:,} of {token_budget:,} tokens)."
@@ -1031,9 +1036,26 @@ async def run_agent_tool_loop(
         turn_messages = compact_old_tool_observations(working_messages)
         if revision_note:
             turn_messages = _with_system_note(turn_messages, revision_note)
+        preparing: dict[int, dict[str, Any]] = {}
         async for kind, payload in _stream_model_turn(bound_model, turn_messages):
             if kind == "think_delta":
                 yield {"type": "think_delta", "delta": str(payload)}
+            elif kind == "tool_call_delta":
+                # [Live Tools] Accumulate each call's name and arguments as they are written
+                index = int(payload.get("index") or 0)
+                call = preparing.setdefault(index, {"name": "", "id": None, "args": ""})
+                call["name"] = call["name"] or str(payload.get("name") or "")
+                call["id"] = call["id"] or payload.get("id")
+                call["args"] += str(payload.get("args") or "")
+                if call["name"]:
+                    yield {
+                        "type": "tool_preparing",
+                        "round": round_index,
+                        "index": index,
+                        "call_id": call["id"],
+                        "tool_name": call["name"],
+                        "args_text": call["args"],
+                    }
             elif kind == "token":
                 buffered_tokens.append(str(payload))
                 if not hold_text:

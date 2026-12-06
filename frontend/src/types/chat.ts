@@ -6,7 +6,8 @@ export interface ToolExecutionBadge {
   id?: string;
   type?: "think" | "tool";
   name: string;
-  status: "running" | "done" | "error";
+  /** `preparing` while the model is still writing the tool call. */
+  status: "preparing" | "running" | "done" | "error";
   latencyMs?: number;
   arguments?: Record<string, unknown>;
   output?: string;
@@ -15,6 +16,8 @@ export interface ToolExecutionBadge {
   callId?: string;
   /** Steps of a sub-agent run, nested under its delegation step. */
   children?: ToolExecutionBadge[];
+  /** Answer text a sub-agent is writing, shown live in its step. */
+  liveText?: string;
 }
 
 export interface PendingApproval {

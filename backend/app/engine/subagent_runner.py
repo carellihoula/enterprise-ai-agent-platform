@@ -35,8 +35,11 @@ from app.services.subagents import DELEGATE_TOOL, SUBAGENT_KIND, subagent_settin
 
 logger = logging.getLogger(__name__)
 
-# [Forwarded Events] Reasoning and tokens stay inside the sub-agent; only actions are shown
-_FORWARDED_EVENTS = frozenset({"tool_start", "tool_end", "approval_required"})
+# [Forwarded Events] The sub-agent's thinking, text and tool calls are shown live, nested
+# under its delegation step; only its final result goes back to the delegating agent
+_FORWARDED_EVENTS = frozenset(
+    {"tool_start", "tool_end", "approval_required", "think_delta", "token", "tool_preparing"}
+)
 
 _SUBAGENT_GUIDANCE = (
     "You are a sub-agent. Another agent delegated one task to you; no person reads your "

@@ -177,7 +177,22 @@ export async function deleteSession(sessionId: string): Promise<void> {
 }
 
 export interface ChatToolEvent {
-  type: 'tool_start' | 'tool_end' | 'think' | 'think_delta' | 'approval_required' | 'subagent_event';
+  type:
+    | 'tool_start'
+    | 'tool_end'
+    | 'think'
+    | 'think_delta'
+    | 'approval_required'
+    | 'subagent_event'
+    | 'tool_preparing'
+    | 'token';
+  /** For `tool_preparing`: model round and position of the call being written. */
+  round?: number;
+  index?: number;
+  /** For `tool_preparing`: arguments written so far (possibly cut JSON). */
+  args_text?: string;
+  /** For a sub-agent's `token` events: a piece of its answer. */
+  delta_content?: string;
   /** Identifies one tool call; parallel delegations share a tool name. */
   call_id?: string;
   /** For `subagent_event`: the event raised inside the delegated sub-agent run. */

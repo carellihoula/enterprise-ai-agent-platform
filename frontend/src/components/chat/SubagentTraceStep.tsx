@@ -20,7 +20,7 @@ interface SubagentTraceStepProps {
  * @returns The matching icon.
  */
 function StatusIcon({ status }: { status: ToolExecutionBadge["status"] }) {
-  if (status === "running") return <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />;
+  if (status === "running" || status === "preparing") return <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />;
   if (status === "error") return <X className="h-3.5 w-3.5 text-red-600" />;
   return <Check className="h-3.5 w-3.5 text-emerald-600" />;
 }
@@ -57,12 +57,15 @@ export const SubagentTraceStep: React.FC<SubagentTraceStepProps> = ({
   isOpen,
   onToggle,
 }) => {
-  const isRunning = step.status === "running";
+  const isRunning = step.status === "running" || step.status === "preparing";
   const isError = step.status === "error";
   const expanded = isOpen || isRunning;
   const subagent = String(step.arguments?.subagent ?? "Sub-agent");
   const task = String(step.arguments?.task ?? "");
   const children = (step.children ?? []).filter((child) => child.type === "tool");
+  const thinking = (step.children ?? []).findLast((child) => child.type === "think")?.text;
+  // [Live Sub-agent] Only the end of a long text is shown while it is being written
+  const liveText = step.liveText ? step.liveText.slice(-600) : "";
 
   return (
     <div className="relative grid grid-cols-[24px_minmax(0,1fr)] gap-3 pb-3">
@@ -131,7 +134,18 @@ export const SubagentTraceStep: React.FC<SubagentTraceStepProps> = ({
                 ))}
               </ul>
             )}
-            {isRunning && children.length === 0 && (
+            {isRunning && thinking && !liveText && (
+              <p className="line-clamp-3 border-l-2 border-zinc-200 pl-2 text-xs italic text-zinc-500">
+                {thinking.slice(-300)}
+              </p>
+            )}
+            {isRunning && liveText && (
+              <p className="max-h-32 overflow-hidden whitespace-pre-wrap text-xs text-zinc-600">
+                {liveText}
+                <span className="ml-0.5 inline-block h-3 w-1 animate-pulse bg-zinc-400 align-middle" />
+              </p>
+            )}
+            {isRunning && children.length === 0 && !thinking && !liveText && (
               <p className="text-xs text-zinc-500">Working on the task...</p>
             )}
             {!isRunning && step.output && (

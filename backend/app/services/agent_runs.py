@@ -1,8 +1,8 @@
 """Durable agent runs: background execution, event log, live subscription, stop.
 
 A chat turn runs as a background task owned by the backend, not by the HTTP request. Its
-events are numbered and stored (token pieces grouped every ~150 ms to limit writes) and
-published to the subscribers of the same process. A client that disconnects can resume from
+events are numbered and published at once to the subscribers of the same process, and stored
+in batches (every ~150 ms) to limit writes. A client that disconnects can resume from
 the last event it received; another backend instance follows the run through the stored
 events. A stop request is a flag in the database, so it works from any instance.
 """
@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 RUNNING = "running"
 _TOKEN_FLUSH_SECONDS = 0.15
+_FLUSH_BATCH_SIZE = 50
 _CANCEL_POLL_SECONDS = 1.0
 _REMOTE_POLL_SECONDS = 0.4
 _CHANNEL_GRACE_SECONDS = 60.0
@@ -56,22 +57,47 @@ _CHANNELS: dict[str, _Channel] = {}
 _TASKS: set[asyncio.Task[None]] = set()
 
 
-def _write_event(run_id: str, seq: int, payload: dict[str, Any]) -> None:
-    """Stores one event and moves the run's event counter.
+def _write_events(run_id: str, rows: list[tuple[int, dict[str, Any]]]) -> None:
+    """Stores a batch of events in one transaction and moves the run's event counter.
 
     Args:
         run_id (str): Run UUID.
-        seq (int): Event number.
-        payload (dict[str, Any]): Event sent to clients.
+        rows (list[tuple[int, dict[str, Any]]]): ``(seq, payload)`` pairs, in order.
     """
     with SessionLocal() as db:
-        db.add(AgentRunEvent(run_id=run_id, seq=seq, payload=payload))
-        db.query(AgentRun).filter(AgentRun.id == run_id).update({"last_seq": seq})
+        db.add_all(AgentRunEvent(run_id=run_id, seq=seq, payload=payload) for seq, payload in rows)
+        db.query(AgentRun).filter(AgentRun.id == run_id).update({"last_seq": rows[-1][0]})
         db.commit()
 
 
+_STREAMING_TYPES = frozenset({"think_delta", "tool_preparing", "token"})
+
+
+def _is_streaming_piece(payload: dict[str, Any]) -> bool:
+    """Tells whether an event is a small piece of a stream (text, thinking, tool arguments).
+
+    Args:
+        payload (dict[str, Any]): Client event.
+
+    Returns:
+        bool: True for pieces whose storage can wait for the next batch.
+    """
+    if "delta_content" in payload:
+        return True
+    evt = payload.get("tool_event")
+    if not isinstance(evt, dict):
+        return False
+    if evt.get("type") == "subagent_event" and isinstance(evt.get("event"), dict):
+        evt = evt["event"]
+    return evt.get("type") in _STREAMING_TYPES
+
+
 class _RunWriter:
-    """Numbers, stores and publishes the events of one run."""
+    """Numbers, publishes and stores the events of one run.
+
+    Every event reaches live viewers at once; storage is batched (every ~150 ms or 50 events,
+    and immediately for steps such as tool calls or approvals) to limit database writes.
+    """
 
     def __init__(self, run_id: str, channel: _Channel) -> None:
         """Starts an empty event log.
@@ -83,36 +109,33 @@ class _RunWriter:
         self._run_id = run_id
         self._channel = channel
         self._seq = 0
-        self._pending_text = ""
+        self._pending: list[tuple[int, dict[str, Any]]] = []
         self._last_flush = time.monotonic()
 
-    def _publish(self, payload: dict[str, Any]) -> None:
-        self._seq += 1
-        _write_event(self._run_id, self._seq, payload)
-        self._channel.events.append((self._seq, payload))
-        self._channel.changed.set()
-        self._channel.changed = asyncio.Event()
-
     def flush(self) -> None:
-        """Publishes the token text waiting to be grouped."""
-        if self._pending_text:
-            text, self._pending_text = self._pending_text, ""
-            self._publish({"delta_content": text, "finish_reason": "stop"})
+        """Stores the events waiting for the next batch."""
+        if self._pending:
+            rows, self._pending = self._pending, []
+            _write_events(self._run_id, rows)
         self._last_flush = time.monotonic()
 
     def emit(self, payload: dict[str, Any]) -> None:
-        """Records one event; token pieces are grouped to limit writes.
+        """Publishes one event live and queues it for storage.
 
         Args:
             payload (dict[str, Any]): Event sent to clients.
         """
-        if set(payload) <= {"delta_content", "finish_reason"} and "delta_content" in payload:
-            self._pending_text += str(payload.get("delta_content") or "")
-            if time.monotonic() - self._last_flush >= _TOKEN_FLUSH_SECONDS:
-                self.flush()
-            return
-        self.flush()
-        self._publish(payload)
+        self._seq += 1
+        self._pending.append((self._seq, payload))
+        self._channel.events.append((self._seq, payload))
+        self._channel.changed.set()
+        self._channel.changed = asyncio.Event()
+        if (
+            not _is_streaming_piece(payload)
+            or len(self._pending) >= _FLUSH_BATCH_SIZE
+            or time.monotonic() - self._last_flush >= _TOKEN_FLUSH_SECONDS
+        ):
+            self.flush()
 
 
 def _finish_run(run_id: str, status: str, error: str | None = None) -> None:

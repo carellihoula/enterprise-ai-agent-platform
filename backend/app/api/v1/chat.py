@@ -1206,8 +1206,10 @@ async def stream_chat(
                             "tool_end",
                             "approval_required",
                             "subagent_event",
+                            "tool_preparing",
                         ):
-                            if evt_type != "approval_required":
+                            # [Live Only] Tool calls being written are shown, not saved
+                            if evt_type not in ("approval_required", "tool_preparing"):
                                 _record_trace_event(state.steps, evt)
                             yield {"tool_event": evt}
                         elif evt_type in ("think", "think_delta"):

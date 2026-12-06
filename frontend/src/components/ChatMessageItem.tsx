@@ -17,7 +17,7 @@ import {
   ThumbsDown,
   RotateCcw,
 } from 'lucide-react';
-import { AgentTrace } from '@/components/chat';
+import { AgentTrace, LivePlan, RunStatusLine } from '@/components/chat';
 import { AttachmentBadges } from '@/components/playground/AttachmentBadges';
 import { Button } from '@/components/ui/button';
 import { cn, cleanSerializedContentBlocks } from '@/lib/utils';
@@ -89,7 +89,11 @@ const BaseChatMessageItem: React.FC<ChatMessageItemProps> = ({
         ) : (
           /* Assistant Message Layout: Left-Aligned Rich Canvas */
           <div className="w-full space-y-1.5 min-w-0">
+            <LivePlan steps={message.toolCalls} isActive={isStreaming} />
             <AgentTrace steps={message.toolCalls} isStreaming={isStreaming} />
+            {isStreaming && (
+              <RunStatusLine steps={message.toolCalls} hasAnswerText={Boolean(message.content)} />
+            )}
             {/* Rich Markdown & Table Content */}
             <div className="min-w-0">
               <MarkdownRenderer content={message.content} isStreaming={isStreaming} />
@@ -170,6 +174,8 @@ export const ChatMessageItem = memo(BaseChatMessageItem, (prev, next) => {
   return (
     prev.message.id === next.message.id &&
     prev.message.content === next.message.content &&
+    // [Live Trace] Tool, thinking and plan updates change the steps, not the text
+    prev.message.toolCalls === next.message.toolCalls &&
     prev.isStreaming === next.isStreaming
   );
 });

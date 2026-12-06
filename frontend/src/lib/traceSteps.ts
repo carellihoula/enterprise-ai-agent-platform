@@ -4,6 +4,7 @@
  */
 
 import type { ChatToolEvent } from "@/lib/api";
+import { parsePartialJson } from "@/lib/partialJson";
 import type { ToolExecutionBadge } from "@/types/chat";
 
 /** Tool name of a delegation to a sub-agent. */
@@ -56,7 +57,29 @@ export function applyToolEvent(
     if (parentIndex < 0) return steps;
     const parent = steps[parentIndex];
     const next = [...steps];
-    next[parentIndex] = { ...parent, children: applyToolEvent(parent.children ?? [], evt.event) };
+    const inner = evt.event;
+    next[parentIndex] =
+      inner.type === "token"
+        ? // [Live Sub-agent] Its answer is shown as it is written
+          { ...parent, liveText: (parent.liveText ?? "") + (inner.delta_content ?? "") }
+        : { ...parent, children: applyToolEvent(parent.children ?? [], inner) };
+    return next;
+  }
+  if (evt.type === "tool_preparing" && evt.tool_name) {
+    // [Live Tools] One step per call being written, updated as its arguments grow
+    const id = `prep-${evt.round ?? 0}-${evt.index ?? 0}`;
+    const prepared: ToolExecutionBadge = {
+      id,
+      type: "tool",
+      name: evt.tool_name,
+      status: "preparing",
+      arguments: parsePartialJson(evt.args_text ?? ""),
+      callId: evt.call_id ?? undefined,
+    };
+    const existing = steps.findIndex((step) => step.id === id);
+    if (existing < 0) return [...finishReasoning(steps), prepared];
+    const next = [...steps];
+    next[existing] = { ...next[existing], ...prepared };
     return next;
   }
   if (evt.type === "think_delta" && evt.delta) {
@@ -76,6 +99,22 @@ export function applyToolEvent(
     ];
   }
   if (evt.type === "tool_start" && evt.tool_name) {
+    // [Live Tools] The call that was being written now runs, in the same place
+    const preparing = steps.findIndex(
+      (step) =>
+        step.status === "preparing" &&
+        ((evt.call_id && step.callId === evt.call_id) || step.name === evt.tool_name),
+    );
+    if (preparing >= 0) {
+      const next = [...steps];
+      next[preparing] = {
+        ...next[preparing],
+        status: "running",
+        arguments: evt.arguments,
+        callId: evt.call_id,
+      };
+      return next;
+    }
     return [
       ...finishReasoning(steps),
       {
