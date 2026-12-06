@@ -233,6 +233,12 @@ class Settings(BaseSettings):
         default=False,
         description="Enable STARTTLS when connecting to SMTP",
     )
+    tool_timeout_seconds: int = Field(
+        default=120,
+        ge=5,
+        le=3600,
+        description="Time limit of one tool call; a slower call fails and the agent adapts",
+    )
     tavily_api_key: SecretStr | None = Field(
         default=None,
         description="Tavily API key for the live web_search builtin tool",

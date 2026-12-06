@@ -6,7 +6,6 @@ the conversation), within its step and time limits, and only its final result go
 delegating agent. Its tool events are streamed to the user, nested under the delegation step.
 """
 
-import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
@@ -23,6 +22,7 @@ from app.engine.langchain_tools import (
 )
 from app.engine.mcp_sessions import mcp_run_sessions
 from app.engine.policies import parse_agent_policies
+from app.engine.run_clock import run_time_limit
 from app.models.agent import SubagentSettings
 from app.models.entities import Agent
 from app.providers.llm.base import ChatMessage, MessageRole
@@ -174,6 +174,8 @@ async def _run_events(run: SubagentRun, task: str) -> AsyncGenerator[dict[str, A
             max_iterations=run.settings.max_steps,
             policy=parse_agent_policies(run.policy_source),
             allow_hitl=True,
+            # [Exfiltration Guard] Outside content read by the delegating run guards this one
+            inherit_untrusted_state=True,
         ):
             evt_type = evt.get("type")
             if evt_type == "token":
@@ -214,7 +216,7 @@ async def stream_subagent_task(
             return
         with telemetry_scope(**run.telemetry):
             try:
-                async with asyncio.timeout(run.settings.timeout_seconds):
+                async with run_time_limit(run.settings.timeout_seconds):
                     async for evt in _run_events(run, task):
                         if evt["type"] == "result":
                             yield {**evt, "ok": True}

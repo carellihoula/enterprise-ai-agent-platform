@@ -7,8 +7,10 @@ import fnmatch
 import logging
 import re
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from app.core.database import SessionLocal
 from app.engine.tool_metadata import has_hints, is_destructive, is_open_world, is_read_only
@@ -52,6 +54,12 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+
+_URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+# [Exfiltration Guard] Ordinary page URLs stay below these sizes; data smuggled out of the run
+# (documents, keys, conversation excerpts) makes the query string or a path segment long
+_MAX_PLAIN_QUERY_CHARS = 100
+_MAX_PLAIN_SEGMENT_CHARS = 80
 
 _SECRET_REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(sk-[A-Za-z0-9_-]{16,})\b"), "[REDACTED_API_KEY]"),
@@ -228,21 +236,25 @@ def evaluate_tool_call(
             reason=f"Tool '{tool_name}' requires explicit human approval.",
         )
 
-    if (
-        policy.untrusted_content_guard
-        and untrusted_seen
-        and is_open_world(tool)
-        and not is_read_only(tool)
-    ):
+    if policy.untrusted_content_guard and untrusted_seen and is_open_world(tool):
         # [Exfiltration Guard] Injected instructions in outside content cannot make the agent
-        # send data out on its own
-        return ToolPolicyDecision(
-            decision="require_approval",
-            reason=(
-                f"'{tool_name}' can reach outside systems and the agent has read untrusted "
-                "outside content in this run."
-            ),
-        )
+        # send data out on its own: neither through a write, nor through the URL of a read
+        if not is_read_only(tool):
+            return ToolPolicyDecision(
+                decision="require_approval",
+                reason=(
+                    f"'{tool_name}' can reach outside systems and the agent has read untrusted "
+                    "outside content in this run."
+                ),
+            )
+        if carries_outbound_payload(args):
+            return ToolPolicyDecision(
+                decision="require_approval",
+                reason=(
+                    f"'{tool_name}' would open a URL carrying a large payload after the agent "
+                    "read untrusted outside content: it could leak data to that site."
+                ),
+            )
     # [Tool Hints] Declared behavior wins; the name heuristic only covers undeclared tools
     high_impact = (
         is_destructive(tool) if has_hints(tool) else bool(_HIGH_IMPACT_TOOL_RE.search(tool_name))
@@ -256,6 +268,84 @@ def evaluate_tool_call(
         return ToolPolicyDecision(decision="require_approval", reason=reason)
 
     return ToolPolicyDecision(decision="allow")
+
+
+def _string_values(value: Any) -> list[str]:
+    """Collects every string nested in tool arguments.
+
+    Args:
+        value (Any): Arguments, or a part of them.
+
+    Returns:
+        list[str]: The strings found, in order.
+    """
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for item in value.values() for s in _string_values(item)]
+    if isinstance(value, list | tuple):
+        return [s for item in value for s in _string_values(item)]
+    return []
+
+
+def carries_outbound_payload(args: dict[str, Any]) -> bool:
+    """Tells whether tool arguments hold a URL that could carry data out to its site.
+
+    A read such as fetching a page still sends its URL to the site: a long query string or path
+    segment can hold a document, a key or a conversation excerpt.
+
+    Args:
+        args (dict[str, Any]): Tool call arguments.
+
+    Returns:
+        bool: True when a URL has a query string or a path segment longer than an ordinary one.
+    """
+    for text in _string_values(args):
+        for url in _URL_RE.findall(text):
+            parsed = urlparse(url)
+            if len(parsed.query) + len(parsed.fragment) > _MAX_PLAIN_QUERY_CHARS:
+                return True
+            if any(len(segment) > _MAX_PLAIN_SEGMENT_CHARS for segment in parsed.path.split("/")):
+                return True
+    return False
+
+
+@dataclass(slots=True)
+class UntrustedContentState:
+    """Whether a run, or a run that delegated to it, has read untrusted outside content.
+
+    Attributes:
+        seen (bool): True once outside content (web pages, open-world tools) entered the run.
+    """
+
+    seen: bool = False
+
+
+_UNTRUSTED_STATE: ContextVar[UntrustedContentState | None] = ContextVar(
+    "untrusted_content_state", default=None
+)
+
+
+def untrusted_content_state(inherit: bool) -> UntrustedContentState:
+    """Returns the untrusted-content state of the current run.
+
+    A top-level run starts a fresh state. A sub-agent shares the state of the run that
+    delegated to it (asyncio tasks inherit the context), in both directions: it starts guarded
+    if the delegating run already read outside content, and outside content it reads guards
+    the delegating run, which receives its result.
+
+    Args:
+        inherit (bool): Share the delegating run's state when there is one.
+
+    Returns:
+        UntrustedContentState: The state to read and update during the run.
+    """
+    current = _UNTRUSTED_STATE.get()
+    if inherit and current is not None:
+        return current
+    state = UntrustedContentState()
+    _UNTRUSTED_STATE.set(state)
+    return state
 
 
 def scan_prompt_injection(text: str) -> list[str]:

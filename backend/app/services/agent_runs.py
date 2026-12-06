@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.core.database import SessionLocal
+from app.engine.run_clock import run_time_limit
 from app.models.entities import current_utc_time
 from app.models.runs import AgentRun, AgentRunEvent
 
@@ -193,7 +194,8 @@ async def _execute(
     state = TurnState()
     status, error = "completed", None
     try:
-        async with asyncio.timeout(timeout_seconds):
+        # [Human Time] Waiting for an approval pushes this deadline back
+        async with run_time_limit(timeout_seconds):
             async for payload in produce(state):
                 writer.emit(payload)
     except TimeoutError:
