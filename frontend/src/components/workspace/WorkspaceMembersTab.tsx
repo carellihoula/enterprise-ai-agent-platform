@@ -42,7 +42,11 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
   const members = membersQuery.data ?? [];
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("member");
-  const [sentInvite, setSentInvite] = useState<{ email: string; link: string } | null>(null);
+  const [sentInvite, setSentInvite] = useState<{
+    email: string;
+    link: string;
+    emailSent: boolean;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
   const [actionError, setError] = useState<string | null>(null);
   const loadError =
@@ -68,6 +72,7 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
       setSentInvite({
         email: targetEmail,
         link: `${origin}/?invite_token=${encodeURIComponent(inv.invite_token)}`,
+        emailSent: inv.email_sent !== false,
       });
       setInviteEmail("");
     } catch (err) {
@@ -151,10 +156,23 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
             </Button>
           </div>
           {sentInvite && (
-            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-              <span>
-                Invitation sent to <strong>{sentInvite.email}</strong>.
-              </span>
+            <div
+              className={
+                sentInvite.emailSent
+                  ? "flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-800"
+                  : "flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900"
+              }
+            >
+              {sentInvite.emailSent ? (
+                <span>
+                  Invitation sent to <strong>{sentInvite.email}</strong>.
+                </span>
+              ) : (
+                <span>
+                  No email server is configured: send this invitation link to{" "}
+                  <strong>{sentInvite.email}</strong> yourself.
+                </span>
+              )}
               <Button
                 type="button"
                 variant="outline"

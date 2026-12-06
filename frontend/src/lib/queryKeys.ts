@@ -46,4 +46,9 @@ export const queryKeys = {
   knowledgeDocuments: (workspaceId: string | null, kbId: string) =>
     [...ws(workspaceId), "knowledge", "documents", kbId] as const,
   currentUser: () => ["me"] as const,
+  // [Instance Scope] Instance settings are shared by every workspace, so they live outside ["ws", ...]
+  instanceStatus: () => ["instance", "status"] as const,
+  instanceSso: () => ["instance", "sso"] as const,
+  instanceSmtp: () => ["instance", "smtp"] as const,
+  instanceUsers: () => ["instance", "users"] as const,
 };

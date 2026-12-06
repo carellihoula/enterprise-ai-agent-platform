@@ -48,6 +48,10 @@ export interface BootstrapStatusResponse {
   needs_setup: boolean;
   /** `self_hosted` instances skip the marketing page and offer a first-run setup. */
   deployment_mode?: "saas" | "self_hosted";
+  /** Label of the enterprise sign-in button; null when single sign-on is not set up. */
+  sso_label?: string | null;
+  /** Social sign-in providers that are configured (`google`, `github`, `microsoft`). */
+  social_providers?: string[];
   auth_mode: string;
   allow_public_signup: boolean;
 }
@@ -67,6 +71,8 @@ export interface InvitationDto {
   role: string;
   invite_token: string;
   expires_at: string;
+  /** False when no email server is configured: the link must be shared by hand. */
+  email_sent?: boolean;
 }
 
 export interface InvitationPreviewResponse {

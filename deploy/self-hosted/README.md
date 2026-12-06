@@ -43,12 +43,16 @@ Everything is in `.env` (see `.env.example` for every option):
 
 - `PUBLIC_URL`, `SITE_ADDRESS`: where the platform is served.
 - `ALLOW_PUBLIC_SIGNUP=false`: people join on invitation (default).
-- `SMTP_*`: an email server for invitations and password resets (optional).
+- `SMTP_*`: an email server for invitations and password resets (optional: without one, the
+  app shows invitation and reset links to copy and send yourself).
 - `OLLAMA_BASE_URL`: local models served by Ollama on this server, for example
   `http://host.docker.internal:11434`.
 - `AUTH_MODE`, `OIDC_*`: enterprise sign-in (Keycloak, Entra ID, Okta...).
 
-Model provider keys are best added in the app, on the Models page.
+Single sign-on and the email server are easier to set in the app: **Settings > Instance**
+(administrator only), which also shows the health of every service and lets you copy a
+password reset link for any account. Values saved there take precedence over `.env`. Model
+provider keys are added in the app, on the Models page.
 
 After changing `.env`: `docker compose up -d`.
 
@@ -64,21 +68,27 @@ The backend applies database migrations on start. To control upgrades, set
 
 ## Backup and restore
 
-Back up `.env` (it holds `SECRET_KEY`, without which stored provider keys cannot be decrypted),
-the database and the uploaded files:
+`backup.sh` saves the database, the uploaded files and `.env` (it holds `SECRET_KEY`, without
+which stored provider keys and SSO/email secrets cannot be decrypted) into `backups/<date>/`,
+keeping the 7 most recent. It can run while people use the platform.
 
 ```bash
-docker compose exec -T postgres pg_dump -U ai_platform -Fc ai_platform > backup.dump
-docker compose run --rm -v "$PWD:/backup" --entrypoint tar backend czf /backup/uploads.tgz -C /data uploads
+./backup.sh
 ```
 
-Restore into a fresh install with the same `.env`:
+Schedule it nightly with cron and copy the `backups` folder to another machine:
 
 ```bash
-docker compose up -d postgres
-docker compose exec -T postgres pg_restore -U ai_platform -d ai_platform --clean < backup.dump
-docker compose run --rm -v "$PWD:/backup" --entrypoint tar backend xzf /backup/uploads.tgz -C /data
-docker compose up -d
+0 2 * * * /opt/ai-platform/backup.sh >> /var/log/ai-platform-backup.log 2>&1
+```
+
+`BACKUP_DIR` changes the destination and `KEEP` the number of backups kept (`0` keeps all).
+
+To restore, on the same server or on a fresh install (run `install.sh` first, then
+`cp backups/<date>/env .env` to get the original secret key back):
+
+```bash
+./restore.sh backups/2026-01-31_020000
 ```
 
 ## Use your own PostgreSQL

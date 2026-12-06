@@ -92,6 +92,7 @@ class InvitationResponse(BaseModel):
     role: str
     invite_token: str
     expires_at: datetime
+    email_sent: bool = False
 
 
 class AcceptInvitationRequest(BaseModel):
@@ -413,7 +414,8 @@ def create_invitation(
     )
     db.commit()
     db.refresh(inv)
-    send_workspace_invitation_email(
+    # [No Email Server] The admin then shares the invitation link themselves
+    email_sent = send_workspace_invitation_email(
         to_email=inv.email,
         workspace_name=ctx.workspace_name,
         role=inv.role,
@@ -427,6 +429,7 @@ def create_invitation(
         role=inv.role,
         invite_token=raw_token,
         expires_at=inv.expires_at,
+        email_sent=email_sent,
     )
 
 

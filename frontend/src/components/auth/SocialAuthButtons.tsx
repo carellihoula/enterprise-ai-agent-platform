@@ -6,6 +6,8 @@ import { discoverOidc, getBackendOrigin } from "@/lib/api";
 
 interface SocialAuthButtonsProps {
   onInfoMessage: (message: string) => void;
+  /** Providers to show (lowercase names); all of them when omitted. */
+  only?: string[];
 }
 
 const GoogleIcon: React.FC = () => (
@@ -51,9 +53,10 @@ const SOCIAL_PROVIDERS = [
 ] as const;
 
 /**
- * Renders the Google, GitHub, and Microsoft OAuth2 sign-in/sign-up button row.
+ * Renders the Google, GitHub, and Microsoft OAuth2 sign-in/sign-up button row (only the
+ * configured ones when `only` is given).
  */
-export const SocialAuthButtons: React.FC<SocialAuthButtonsProps> = ({ onInfoMessage }) => {
+export const SocialAuthButtons: React.FC<SocialAuthButtonsProps> = ({ onInfoMessage, only }) => {
   const handleProviderClick = async (providerName: string) => {
     try {
       const res = await discoverOidc({ provider: providerName });
@@ -71,9 +74,17 @@ export const SocialAuthButtons: React.FC<SocialAuthButtonsProps> = ({ onInfoMess
     }
   };
 
+  const providers = only
+    ? SOCIAL_PROVIDERS.filter(({ name }) => only.includes(name.toLowerCase()))
+    : SOCIAL_PROVIDERS;
+  if (providers.length === 0) return null;
+
   return (
-    <div className="grid grid-cols-3 gap-2">
-      {SOCIAL_PROVIDERS.map(({ name, Icon }) => (
+    <div
+      className="grid gap-2"
+      style={{ gridTemplateColumns: `repeat(${providers.length}, minmax(0, 1fr))` }}
+    >
+      {providers.map(({ name, Icon }) => (
         <button
           key={name}
           type="button"

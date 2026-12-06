@@ -12,6 +12,7 @@ from sqlalchemy import engine_from_config, pool, text
 
 import app.models.auth  # noqa: F401 - register auth/workspace models with metadata
 import app.models.entities  # noqa: F401 - import models to register with metadata
+import app.models.instance  # noqa: F401 - register instance settings
 import app.models.knowledge  # noqa: F401 - register knowledge base and vector chunk models
 import app.models.observability  # noqa: F401 - register usage and trace span models
 import app.models.runs  # noqa: F401 - register durable agent runs

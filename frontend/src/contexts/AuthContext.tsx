@@ -33,6 +33,10 @@ interface AuthContextValue {
   needsSetup: boolean;
   /** `self_hosted` for an instance run by its owner, `saas` otherwise. */
   deploymentMode: "saas" | "self_hosted";
+  /** Label of the enterprise sign-in button, null when single sign-on is not set up. */
+  ssoLabel: string | null;
+  /** Social sign-in providers that are configured. */
+  socialProviders: string[];
   authMode: string;
   allowPublicSignup: boolean;
   login: (email: string, password: string) => Promise<void>;
@@ -70,6 +74,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [deploymentMode, setDeploymentMode] = useState<"saas" | "self_hosted">("saas");
+  const [ssoLabel, setSsoLabel] = useState<string | null>(null);
+  const [socialProviders, setSocialProviders] = useState<string[]>([]);
   const [authMode, setAuthMode] = useState("local");
   const [allowPublicSignup, setAllowPublicSignup] = useState(true);
 
@@ -143,6 +149,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!active) return;
         setNeedsSetup(status.needs_setup);
         setDeploymentMode(status.deployment_mode === "self_hosted" ? "self_hosted" : "saas");
+        setSsoLabel(status.sso_label ?? null);
+        setSocialProviders(status.social_providers ?? []);
         setAuthMode(status.auth_mode || "local");
         setAllowPublicSignup(status.allow_public_signup);
 
@@ -253,6 +261,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         needsSetup,
         deploymentMode,
+        ssoLabel,
+        socialProviders,
         authMode,
         allowPublicSignup,
         login,

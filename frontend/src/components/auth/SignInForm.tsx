@@ -5,6 +5,8 @@ import { AlertCircle, Building2, Eye, EyeOff, Info } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 import { resendVerificationEmail } from "@/lib/api";
 import { SocialAuthButtons } from "./SocialAuthButtons";
+import { SsoButton } from "./SsoButton";
+import { useAuth } from "@/contexts/AuthContext";
 
 interface SignInFormProps {
   authMode: string;
@@ -15,6 +17,10 @@ interface SignInFormProps {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNavigate }) => {
+  const { deploymentMode, ssoLabel, socialProviders } = useAuth();
+  // [Self-Hosted] Only the sign-in methods this instance actually offers are shown
+  const shownSocial = deploymentMode === "self_hosted" ? socialProviders : undefined;
+  const hasAlternative = Boolean(ssoLabel) || (shownSocial ? shownSocial.length > 0 : true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -286,11 +292,19 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
         </div>
       )}
 
-      <SocialAuthButtons onInfoMessage={(msg) => setAlertState({ type: "info", msg })} />
+      {ssoLabel && (
+        <SsoButton label={ssoLabel} onInfoMessage={(msg) => setAlertState({ type: "info", msg })} />
+      )}
+      <SocialAuthButtons
+        only={shownSocial}
+        onInfoMessage={(msg) => setAlertState({ type: "info", msg })}
+      />
 
-      <div className="flex items-center gap-3 text-[12px] text-[#59636e] before:content-[''] before:flex-1 before:h-px before:bg-[#d1d9e0] after:content-[''] after:flex-1 after:h-px after:bg-[#d1d9e0]">
-        <span>or with your email</span>
-      </div>
+      {hasAlternative && (
+        <div className="flex items-center gap-3 text-[12px] text-[#59636e] before:content-[''] before:flex-1 before:h-px before:bg-[#d1d9e0] after:content-[''] after:flex-1 after:h-px after:bg-[#d1d9e0]">
+          <span>or with your email</span>
+        </div>
+      )}
 
       {renderPasswordForm(true)}
     </>

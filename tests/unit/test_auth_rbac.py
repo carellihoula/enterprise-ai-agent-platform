@@ -178,11 +178,21 @@ def test_rbac_team_isolation_api_keys_and_audit_logs(
         assert inv.status_code == 201
         inv_token = inv.json()["invite_token"]
 
-        bob = _register_and_verify(
-            client,
-            monkeypatch,
-            {"email": "bob@acme.com", "password": "Password123!", "invitation_token": inv_token},
+        # [Invitation] The invitation link proves the address: no verification email, sign in at once
+        monkeypatch.setattr(
+            auth_api,
+            "send_verification_email",
+            lambda **_: pytest.fail("Invited accounts need no verification email"),
         )
+        bob_credentials = {"email": "bob@acme.com", "password": "Password123!"}
+        reg = client.post(
+            "/api/v1/auth/register", json={**bob_credentials, "invitation_token": inv_token}
+        )
+        assert reg.status_code == 201, reg.text
+        assert reg.json()["verification_required"] is False
+        bob_login = client.post("/api/v1/auth/login", json=bob_credentials)
+        assert bob_login.status_code == 200, bob_login.text
+        bob = bob_login.json()
         bob_id = bob["user"]["id"]
         bob_token = bob["access_token"]
         bob_team_headers = {
