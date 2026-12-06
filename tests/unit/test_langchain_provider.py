@@ -88,3 +88,13 @@ def test_extract_text_content_blocks() -> None:
     # [Preservation] Test standard string input is preserved intact
     normal_str = "Standard plain text string"
     assert LangChainModelProvider._extract_text_content(normal_str) == normal_str
+
+
+def test_openai_reasoning_params_skip_non_reasoning_models() -> None:
+    """Reasoning parameters are not sent to OpenAI models that reject them (HTTP 400)."""
+    from app.providers.llm.langchain_provider import _openai_model_reasons
+
+    assert not _openai_model_reasons("gpt-4o-mini-2024-07-18")
+    assert not _openai_model_reasons("openai/gpt-3.5-turbo")
+    assert _openai_model_reasons("o4-mini")
+    assert _openai_model_reasons("gpt-5-mini")

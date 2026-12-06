@@ -264,6 +264,7 @@ class LangChainModelProvider(ModelProvider):
                 config.enable_reasoning
                 and lc_provider == "openai"
                 and "reasoning" not in config.provider_params
+                and _openai_model_reasons(config.model_name)
             ):
                 try:
                     openai_reasoning_kwargs = {
@@ -717,6 +718,24 @@ class LangChainModelProvider(ModelProvider):
     async def health(self) -> ProviderHealth:
         """Checks connectivity health for the provider."""
         return ProviderHealth(is_healthy=True, latency_ms=10.0)
+
+
+# [Model Families] OpenAI chat models that reject reasoning parameters (HTTP 400); newer and
+# unknown models still get them, so this never blocks a future reasoning model
+_OPENAI_NON_REASONING_PREFIXES = ("gpt-4", "gpt-3.5", "chatgpt-4o")
+
+
+def _openai_model_reasons(model_name: str) -> bool:
+    """Tells whether an OpenAI model accepts reasoning parameters.
+
+    Args:
+        model_name (str): Model identifier, optionally prefixed with ``openai/``.
+
+    Returns:
+        bool: False for known non-reasoning families, True otherwise.
+    """
+    name = model_name.lower().split("/")[-1]
+    return not name.startswith(_OPENAI_NON_REASONING_PREFIXES)
 
 
 class ProviderAdapterRegistry:

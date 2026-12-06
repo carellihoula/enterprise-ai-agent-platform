@@ -93,6 +93,18 @@ export function useChatSession({
     onRetry: () => retryRef.current(),
   });
 
+  // [Security] Early versions stored provider keys in the browser; a stale one would override
+  // the workspace configuration, so they are removed
+  useEffect(() => {
+    try {
+      Object.keys(window.localStorage)
+        .filter((key) => /^(api_key|base_url)_/.test(key))
+        .forEach((key) => window.localStorage.removeItem(key));
+    } catch {
+      // Storage unavailable (private mode): nothing to clean
+    }
+  }, []);
+
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -250,17 +262,11 @@ export function useChatSession({
     const assistantMessage: Message = { role: "assistant", content: "" };
     setMessages((prev) => [...prev, assistantMessage]);
 
-    // Retrieve client keys from localStorage if configured
-    let apiKey: string | undefined = undefined;
-    let baseUrl: string | undefined = undefined;
-
-    if (typeof window !== "undefined") {
-      const prov = modelConfig.providerId.toLowerCase();
-      apiKey = localStorage.getItem(`api_key_${prov}`) || undefined;
-      if (prov === "custom" || prov === "openrouter") {
-        baseUrl = modelConfig.baseUrl || localStorage.getItem(`base_url_${prov}`) || undefined;
-      }
-    }
+    // [Credentials] Keys come from the agent or the workspace provider configuration on the
+    // server; the browser never sends one
+    const prov = modelConfig.providerId.toLowerCase();
+    const baseUrl =
+      prov === "custom" || prov === "openrouter" ? modelConfig.baseUrl || undefined : undefined;
 
     await runStream.send({
       sessionId: activeSessionId,
@@ -273,7 +279,6 @@ export function useChatSession({
       enableReasoning: modelConfig.enableReasoning,
       reasoningEffort: modelConfig.reasoningEffort,
       systemInstruction: modelConfig.systemPrompt,
-      apiKey,
       baseUrl,
       attachmentIds: attachmentsToSend.map((a) => a.id),
     });
