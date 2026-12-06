@@ -46,6 +46,8 @@ export interface AuthMeResponse {
 
 export interface BootstrapStatusResponse {
   needs_setup: boolean;
+  /** `self_hosted` instances skip the marketing page and offer a first-run setup. */
+  deployment_mode?: "saas" | "self_hosted";
   auth_mode: string;
   allow_public_signup: boolean;
 }

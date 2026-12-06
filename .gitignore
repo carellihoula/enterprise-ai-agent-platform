@@ -60,3 +60,6 @@ Thumbs.db
 
 # Harness evaluation reports
 tests/evals/reports/
+
+# Self-hosted secrets created by install.sh
+deploy/self-hosted/.env

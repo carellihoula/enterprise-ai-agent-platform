@@ -5,6 +5,7 @@ supporting environment variables, YAML/JSON configuration files, environment-spe
 profiles (development, staging, production, testing), and secret management.
 """
 
+import os
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal, Self
@@ -369,5 +370,34 @@ class Settings(BaseSettings):
             raise ValueError(f"Failed to parse YAML configuration file: {exc}") from exc
 
 
-# [Singleton] Instantiate global settings instance for import across application modules
-get_settings = Settings
+_ENV_FILES: tuple[str, ...] = (".env", "../.env")
+_cached: tuple[tuple[Any, ...], Settings] | None = None
+
+
+def _settings_source_key() -> tuple[Any, ...]:
+    """Fingerprints what settings are read from: process environment and ``.env`` files.
+
+    Returns:
+        tuple[Any, ...]: Changes whenever a variable or an env file changes.
+    """
+    mtimes = tuple(
+        os.stat(path).st_mtime_ns if os.path.exists(path) else None for path in _ENV_FILES
+    )
+    return (hash(frozenset(os.environ.items())), mtimes)
+
+
+def get_settings() -> Settings:
+    """Returns the application settings, rebuilt only when their sources change.
+
+    Building ``Settings`` reads the env files and validates every field; it was done on each
+    call, many times per request.
+
+    Returns:
+        Settings: Current settings.
+    """
+    global _cached
+    key = _settings_source_key()
+    # [Performance] Same environment and env files: reuse the validated settings
+    if _cached is None or _cached[0] != key:
+        _cached = (key, Settings())
+    return _cached[1]

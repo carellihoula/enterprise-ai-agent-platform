@@ -23,6 +23,7 @@ from app.api.v1.observability import router as observability_router
 from app.api.v1.observability_pricing import router as observability_pricing_router
 from app.api.v1.runs import router as runs_router
 from app.api.v1.sessions import router as sessions_router
+from app.api.v1.setup import router as setup_router
 from app.api.v1.skills import router as skills_router
 from app.api.v1.tools import router as tools_router
 from app.api.v1.workspace import router as workspace_router
@@ -88,6 +89,7 @@ app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(workspace_router, prefix=settings.api_v1_prefix)
 app.include_router(chat_router, prefix=settings.api_v1_prefix)
 app.include_router(runs_router, prefix=settings.api_v1_prefix)
+app.include_router(setup_router, prefix=settings.api_v1_prefix)
 app.include_router(sessions_router, prefix=settings.api_v1_prefix)
 app.include_router(agents_router, prefix=settings.api_v1_prefix)
 app.include_router(mcp_router, prefix=settings.api_v1_prefix)

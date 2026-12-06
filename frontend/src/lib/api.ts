@@ -688,6 +688,30 @@ export async function loginUser(email: string, password: string): Promise<AuthTo
   return res.json();
 }
 
+/** Creates the first administrator and organization of a self-hosted instance. */
+export async function setupInstance(params: {
+  organizationName: string;
+  fullName: string;
+  email: string;
+  password: string;
+}): Promise<AuthTokenResponse> {
+  const res = await fetch(`${API_BASE_URL}/auth/setup`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      organization_name: params.organizationName,
+      full_name: params.fullName,
+      email: params.email,
+      password: params.password,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await _parseErrorDetail(res, `Setup failed (${res.status})`));
+  }
+  return res.json();
+}
+
 export async function registerUser(params: {
   email: string;
   password: string;

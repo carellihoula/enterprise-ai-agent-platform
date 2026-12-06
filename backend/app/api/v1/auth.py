@@ -49,6 +49,7 @@ from app.models.entities import (
     McpServer,
 )
 from app.services.email_service import send_password_reset_email, send_verification_email
+from app.services.instance import instance_needs_setup
 from app.services.workspace_policy import ensure_collaborative_workspace
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -277,15 +278,19 @@ def _backfill_legacy_records(db: Session, workspace_id: str, user_id: str) -> No
 
 
 @router.get("/bootstrap-status", response_model=BootstrapStatusResponse)
-def get_bootstrap_status() -> BootstrapStatusResponse:
+def get_bootstrap_status(db: Annotated[Session, Depends(get_db)]) -> BootstrapStatusResponse:
     """Reports instance authentication and public signup policy flags.
 
+    Args:
+        db (Session): Database session.
+
     Returns:
-        BootstrapStatusResponse: Bootstrap and signup policy flags.
+        BootstrapStatusResponse: Bootstrap and signup policy flags; ``needs_setup`` is true for a
+        self-hosted instance that has no account yet.
     """
     settings = get_settings()
     return BootstrapStatusResponse(
-        needs_setup=False,
+        needs_setup=instance_needs_setup(db),
         deployment_mode=settings.deployment_mode,
         auth_mode=settings.auth_mode,
         allow_public_signup=settings.allow_public_signup,
