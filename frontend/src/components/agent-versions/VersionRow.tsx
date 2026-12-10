@@ -2,6 +2,7 @@ import React from "react";
 import { GitCompareArrows, Radio, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AgentVersionSummary } from "@/types/version";
+import { SimpleTooltip } from "@/components/ui/tooltip";
 
 interface VersionRowProps {
   version: AgentVersionSummary;
@@ -43,12 +44,16 @@ export const VersionRow: React.FC<VersionRowProps> = ({
           </span>
         </div>
         <p className="text-[11px] text-zinc-700 truncate">{version.note || "No release note"}</p>
-        <p className="text-[11px] font-mono text-zinc-500" title="Usage of this version; sub-agent costs are counted on each sub-agent">
-          {metrics.conversations} conversations · {metrics.runs} runs · {formatCost(metrics.cost_usd)}
-          {metrics.failed_runs > 0 ? ` · ${metrics.failed_runs} failed` : ""}
-          <span className="ml-2 text-zinc-400" title={version.content_hash}>
-            #{version.content_hash.slice(0, 8)}
-          </span>
+        <p className="text-[11px] font-mono text-zinc-500">
+          <SimpleTooltip content="Usage of this version; sub-agent costs are counted on each sub-agent">
+            <span>
+              {metrics.conversations} conversations · {metrics.runs} runs · {formatCost(metrics.cost_usd)}
+              {metrics.failed_runs > 0 ? ` · ${metrics.failed_runs} failed` : ""}
+            </span>
+          </SimpleTooltip>
+          <SimpleTooltip content={<span className="font-mono break-all">{version.content_hash}</span>}>
+            <span className="ml-2 text-zinc-400">#{version.content_hash.slice(0, 8)}</span>
+          </SimpleTooltip>
         </p>
       </div>
       <div className="flex items-center gap-1.5 shrink-0">

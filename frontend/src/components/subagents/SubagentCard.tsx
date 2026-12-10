@@ -5,6 +5,7 @@ import { getAssistantIcon } from "@/components/assistants";
 import { useAuth } from "@/contexts/AuthContext";
 import { DEFAULT_SUBAGENT_SETTINGS, type Agent } from "@/types/agent";
 import { VersionStatusBadge } from "@/components/agent-versions";
+import { SimpleTooltip } from "@/components/ui/tooltip";
 
 interface SubagentCardProps {
   subagent: Agent;
@@ -47,18 +48,24 @@ const BaseSubagentCard: React.FC<SubagentCardProps> = ({ subagent, onEdit, onDel
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3">
         <div className="flex items-center gap-3 font-mono text-[11px] text-zinc-500">
-          <span className="flex items-center gap-1" title="Tools and skills">
-            <Wrench className="h-3 w-3" />
-            {toolCount}
-          </span>
-          <span className="flex items-center gap-1" title="Maximum steps">
-            <Repeat className="h-3 w-3" />
-            {settings.max_steps}
-          </span>
-          <span className="flex items-center gap-1" title="Time limit">
-            <Clock className="h-3 w-3" />
-            {settings.timeout_seconds}s
-          </span>
+          <SimpleTooltip content="Tools and skills">
+            <span className="flex items-center gap-1">
+              <Wrench className="h-3 w-3" />
+              {toolCount}
+            </span>
+          </SimpleTooltip>
+          <SimpleTooltip content="Maximum steps">
+            <span className="flex items-center gap-1">
+              <Repeat className="h-3 w-3" />
+              {settings.max_steps}
+            </span>
+          </SimpleTooltip>
+          <SimpleTooltip content="Time limit">
+            <span className="flex items-center gap-1">
+              <Clock className="h-3 w-3" />
+              {settings.timeout_seconds}s
+            </span>
+          </SimpleTooltip>
         </div>
         <div className="flex items-center gap-1">
           {canEdit && (

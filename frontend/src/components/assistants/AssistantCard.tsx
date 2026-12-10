@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { VersionStatusBadge } from "@/components/agent-versions";
 import { Button } from "@/components/ui/button";
+import { SimpleTooltip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { AssistantCardProps } from "./types";
@@ -53,7 +54,8 @@ export function getAssistantIcon(avatar?: string | null) {
 }
 
 /**
- * Icon and count for each thing the agent can use: tools, skills and sub-agents.
+ * Icon and count for each kind of thing the agent can use (tools, skills, sub-agents); the
+ * tooltip names it.
  */
 const AgentCapabilities: React.FC<{ agent: CardAgent }> = ({ agent }) => {
   const items = [
@@ -68,19 +70,18 @@ const AgentCapabilities: React.FC<{ agent: CardAgent }> = ({ agent }) => {
   return (
     <div className="flex items-center gap-1.5 min-w-0">
       {items.map(({ icon: Icon, count, label }) => (
-        <span
-          key={label}
-          title={`${count} ${label}${count === 1 ? "" : "s"}`}
-          className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-zinc-50 ring-1 ring-inset ring-zinc-200 text-[11px] font-medium text-zinc-700 whitespace-nowrap"
-        >
-          <Icon className="w-3 h-3 text-zinc-500" />
-          <span className="tabular-nums">{count}</span>
-          {/* [Narrow Cards] Labels only fit on wide cards; the tooltip names them otherwise */}
-          <span className="hidden 2xl:inline text-zinc-500 font-normal">
-            {label}
+        <Tooltip key={label}>
+          <TooltipTrigger asChild>
+            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-zinc-50 ring-1 ring-inset ring-zinc-200 text-[11px] font-medium text-zinc-700 cursor-default">
+              <Icon className="w-3 h-3 text-zinc-500" />
+              <span className="tabular-nums">{count}</span>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            {count} {label}
             {count === 1 ? "" : "s"}
-          </span>
-        </span>
+          </TooltipContent>
+        </Tooltip>
       ))}
     </div>
   );
@@ -97,9 +98,11 @@ const VisibilityIcon: React.FC<{ visibility?: string }> = ({ visibility }) => {
       ? [Users, "Shared with groups"]
       : [Lock, "Private"];
   return (
-    <span title={label} className="text-zinc-400 shrink-0">
-      <Icon className="w-3.5 h-3.5" />
-    </span>
+    <SimpleTooltip content={label}>
+      <span className="text-zinc-400 shrink-0">
+        <Icon className="w-3.5 h-3.5" />
+      </span>
+    </SimpleTooltip>
   );
 };
 
@@ -155,9 +158,9 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
               activeVersionNumber={assistant.active_version_number}
               hasUnpublishedChanges={assistant.has_unpublished_changes}
             />
-            <span className="text-[11px] text-zinc-500 truncate" title={`${provider} / ${modelName}`}>
-              {modelName}
-            </span>
+            <SimpleTooltip content={`${provider} / ${modelName}`}>
+              <span className="text-[11px] text-zinc-500 truncate">{modelName}</span>
+            </SimpleTooltip>
           </div>
         </div>
 
@@ -167,26 +170,36 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             {canEdit && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onEdit?.(assistant)}
-                title="Edit agent"
-                className="h-7 w-7 p-0 text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 rounded-md"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onEdit?.(assistant)}
+                    aria-label="Edit agent"
+                    className="h-7 w-7 p-0 text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 rounded-md"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Edit agent</TooltipContent>
+              </Tooltip>
             )}
             {canDelete && !assistant.is_default && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onDelete?.(assistant)}
-                title="Delete agent"
-                className="h-7 w-7 p-0 text-zinc-400 hover:text-rose-600 hover:bg-rose-50 rounded-md"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onDelete?.(assistant)}
+                    aria-label="Delete agent"
+                    className="h-7 w-7 p-0 text-zinc-400 hover:text-rose-600 hover:bg-rose-50 rounded-md"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Delete agent</TooltipContent>
+              </Tooltip>
             )}
           </div>
         )}
