@@ -62,6 +62,9 @@ saved there take precedence over the variables below.
 |---|---|---|
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | — | Instance-wide fallback keys. Prefer adding keys per workspace in the app (**Models**), where they are encrypted. |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server for local models, embeddings and vision. |
+| `MODEL_GATEWAY` | `native` | `native` (one LangChain integration per provider) or `litellm` (one LiteLLM client for every cloud provider). See [models](models.md#model-gateway). |
+| `MODEL_NUM_RETRIES` | `2` | Retries on rate limits and outages with the LiteLLM gateway (0–6). |
+| `MODEL_CATALOG_PRICES` | `true` | Price calls with public list prices until a workspace sets its own. |
 | `TOOL_TIMEOUT_SECONDS` | `120` | Time limit of one tool call (5–3600); a slower call fails and the agent adapts. |
 | `TAVILY_API_KEY` | — | Enables the `web_search` built-in tool. |
 | `MCP_STDIO_MODE` | `catalog` | Local MCP servers: `disabled` (remote only), `catalog` (approved servers in the sandbox image) or `unrestricted` (any command, in the sandbox). Self-hosted default: `disabled`. |

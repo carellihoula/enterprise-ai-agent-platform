@@ -17,8 +17,12 @@ the way it did.
 ## Usage
 
 **Usage** sums tokens and costs over a time range, broken down by agent, model, tool, kind of
-call or user, with a timeline. Costs come from a **price list** per model that you can edit, for negotiated
-prices or models the list does not know yet; changing a price updates the cost figures.
+call or user, with a timeline. Costs use the **public list price** of each model (from the
+bundled model catalog) until you set **your own price**, for negotiated rates or models the
+catalog does not know; your prices always win. Each call keeps the price it was computed with
+(`catalog:...` or your price's version), so editing a price never rewrites past costs, and
+calls that had no price at all are priced when you add one. `MODEL_CATALOG_PRICES=false` turns
+catalog prices off.
 
 ## Export to your own tools
 

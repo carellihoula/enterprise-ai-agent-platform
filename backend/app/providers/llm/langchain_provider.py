@@ -16,6 +16,7 @@ from pydantic import SecretStr
 
 from app.core.config import get_settings
 from app.core.errors import ProviderError
+from app.providers.llm import model_catalog
 from app.providers.llm.base import (
     ChatMessage,
     ModelConfig,
@@ -104,6 +105,10 @@ class LangChainModelProvider(ModelProvider):
                 openai_kwargs["max_tokens"] = config.max_tokens
 
             return ChatOpenAI(**openai_kwargs)
+
+        # [Gateway] One LiteLLM client for every cloud provider, when the instance chooses it
+        if uses_litellm_gateway(provider_id):
+            return self._init_litellm_model(config, api_key_val)
 
         # [OpenRouter Provider] Route via OpenAI-compatible endpoint with OpenRouter base URL
         if provider_id == "openrouter":
@@ -210,9 +215,15 @@ class LangChainModelProvider(ModelProvider):
             effort_budgets = {"low": 1024, "medium": 4096, "high": 16384}
             budget_tokens = effort_budgets.get(config.reasoning_effort, 4096)
 
+            # [Model Capabilities] Reasoning parameters sent to a model that rejects them fail
+            # the whole call; the catalog knows which models accept them
+            wants_reasoning = config.enable_reasoning and _accepts_reasoning(
+                provider_id, config.model_name
+            )
+
             # [Explicit Reasoning Flag] Enable native provider reasoning only when configured on the assistant/model
             if (
-                config.enable_reasoning
+                wants_reasoning
                 and lc_provider == "google_genai"
                 and "include_thoughts" not in config.provider_params
             ):
@@ -245,7 +256,7 @@ class LangChainModelProvider(ModelProvider):
                         pass
 
             if (
-                config.enable_reasoning
+                wants_reasoning
                 and lc_provider == "anthropic"
                 and "thinking" not in config.provider_params
             ):
@@ -261,10 +272,9 @@ class LangChainModelProvider(ModelProvider):
                     pass
 
             if (
-                config.enable_reasoning
+                wants_reasoning
                 and lc_provider == "openai"
                 and "reasoning" not in config.provider_params
-                and _openai_model_reasons(config.model_name)
             ):
                 try:
                     openai_reasoning_kwargs = {
@@ -305,6 +315,60 @@ class LangChainModelProvider(ModelProvider):
                 fallback_kwargs["max_tokens"] = config.max_tokens
 
             return ChatOpenAI(**fallback_kwargs)
+
+    @staticmethod
+    def _init_litellm_model(config: ModelConfig, api_key: str | None) -> BaseChatModel:
+        """Initializes a ChatLiteLLM model, the single client of the LiteLLM gateway.
+
+        LiteLLM translates one OpenAI-style request for each vendor: reasoning effort becomes
+        OpenAI reasoning, Anthropic thinking or Gemini thoughts; parameters a model does not
+        accept are dropped instead of failing the call; rate limits and outages are retried
+        with the provider's ``Retry-After``.
+
+        Args:
+            config (ModelConfig): Model configuration; ``provider_params`` are passed to
+                LiteLLM as is (for example ``fallbacks``) and win over the defaults.
+            api_key (str | None): Provider key, or None to use LiteLLM's environment lookup.
+
+        Returns:
+            BaseChatModel: The ChatLiteLLM model.
+        """
+        from langchain_litellm import ChatLiteLLM
+
+        gateway = get_settings()
+        provider_id = config.provider_id.lower()
+        model_kwargs: dict[str, Any] = {
+            # [Resilience] Unsupported parameters are dropped instead of rejecting the call
+            "drop_params": True,
+            "num_retries": gateway.model_num_retries,
+        }
+        temperature = config.temperature
+        if config.enable_reasoning and _accepts_reasoning(provider_id, config.model_name):
+            model_kwargs["reasoning_effort"] = config.reasoning_effort
+            if provider_id in ("anthropic", "claude"):
+                # [Anthropic Thinking] Extended thinking only runs at temperature 1
+                temperature = 1.0
+        if provider_id in ("anthropic", "claude"):
+            # [Prompt Caching] Anthropic caches only behind explicit breakpoints
+            model_kwargs["cache_control_injection_points"] = [
+                {"location": "message", "role": "system"}
+            ]
+        model_kwargs.update(config.provider_params)
+
+        kwargs: dict[str, Any] = {
+            "model": model_catalog.litellm_model_id(provider_id, config.model_name),
+            "temperature": temperature,
+            "model_kwargs": model_kwargs,
+            # [Single Retry Layer] LiteLLM retries; LangChain's own retries would multiply them
+            "max_retries": 0,
+        }
+        if api_key:
+            kwargs["api_key"] = api_key
+        if config.max_tokens is not None:
+            kwargs["max_tokens"] = config.max_tokens
+        if config.base_url:
+            kwargs["api_base"] = config.base_url
+        return ChatLiteLLM(**kwargs)
 
     def _get_fallback_api_key(self, provider_id: str) -> str | None:
         """Retrieves default environment API key fallback if available."""
@@ -537,6 +601,44 @@ class LangChainModelProvider(ModelProvider):
         """
         return provider_id.lower() in {"openai", "anthropic", "gemini", "mistral"}
 
+    def _pdf_part(self, block: dict[str, Any]) -> dict[str, Any] | None:
+        """Builds the content part of a PDF attachment for the model in use.
+
+        Args:
+            block (dict[str, Any]): Attachment descriptor with ``base64_data``, ``data_uri``,
+                ``filename`` and ``fallback_text``.
+
+        Returns:
+            dict[str, Any] | None: The native PDF part, the extracted-text part, or None.
+        """
+        provider = self.config.provider_id.lower()
+        if uses_litellm_gateway(provider):
+            info = model_catalog.lookup(provider, self.config.model_name)
+            native = info.supports_pdf if info is not None else self.supports_native_pdf(provider)
+            if native and block.get("base64_data"):
+                # [Gateway Format] LiteLLM takes OpenAI's file part and converts it per vendor
+                return {
+                    "type": "file",
+                    "file": {
+                        "filename": str(block.get("filename") or "document.pdf"),
+                        "file_data": f"data:application/pdf;base64,{block['base64_data']}",
+                    },
+                }
+        elif self.supports_native_pdf(provider):
+            if provider == "mistral" and block.get("data_uri"):
+                return {"type": "document_url", "document_url": str(block["data_uri"])}
+            if block.get("base64_data"):
+                return {
+                    "type": "file",
+                    "source_type": "base64",
+                    "mime_type": "application/pdf",
+                    "data": str(block["base64_data"]),
+                    "filename": str(block.get("filename") or "document.pdf"),
+                }
+        if block.get("fallback_text"):
+            return {"type": "text", "text": str(block["fallback_text"])}
+        return None
+
     def _build_multimodal_user_content(
         self,
         text: str,
@@ -555,9 +657,6 @@ class LangChainModelProvider(ModelProvider):
         if text:
             parts.append({"type": "text", "text": text})
 
-        provider = self.config.provider_id.lower()
-        native_pdf = self.supports_native_pdf(provider)
-
         for block in blocks:
             btype = block.get("type")
             if btype == "image_url" and block.get("data_uri"):
@@ -568,25 +667,9 @@ class LangChainModelProvider(ModelProvider):
                     }
                 )
             elif btype == "pdf":
-                if native_pdf and provider == "mistral" and block.get("data_uri"):
-                    parts.append(
-                        {
-                            "type": "document_url",
-                            "document_url": str(block["data_uri"]),
-                        }
-                    )
-                elif native_pdf and block.get("base64_data"):
-                    parts.append(
-                        {
-                            "type": "file",
-                            "source_type": "base64",
-                            "mime_type": "application/pdf",
-                            "data": str(block["base64_data"]),
-                            "filename": str(block.get("filename") or "document.pdf"),
-                        }
-                    )
-                elif block.get("fallback_text"):
-                    parts.append({"type": "text", "text": str(block["fallback_text"])})
+                pdf_part = self._pdf_part(block)
+                if pdf_part is not None:
+                    parts.append(pdf_part)
 
         return parts or [{"type": "text", "text": text}]
 
@@ -726,7 +809,7 @@ _OPENAI_NON_REASONING_PREFIXES = ("gpt-4", "gpt-3.5", "chatgpt-4o")
 
 
 def _openai_model_reasons(model_name: str) -> bool:
-    """Tells whether an OpenAI model accepts reasoning parameters.
+    """Tells whether an OpenAI model accepts reasoning parameters, from its name alone.
 
     Args:
         model_name (str): Model identifier, optionally prefixed with ``openai/``.
@@ -736,6 +819,44 @@ def _openai_model_reasons(model_name: str) -> bool:
     """
     name = model_name.lower().split("/")[-1]
     return not name.startswith(_OPENAI_NON_REASONING_PREFIXES)
+
+
+def _accepts_reasoning(provider_id: str, model_name: str) -> bool:
+    """Tells whether a model accepts reasoning parameters.
+
+    The public model catalog answers for the models it lists. For the others (new models,
+    custom deployments) reasoning stays enabled, except for OpenAI families known to reject
+    it, so a future reasoning model is never blocked.
+
+    Args:
+        provider_id (str): Platform provider id.
+        model_name (str): Model name.
+
+    Returns:
+        bool: True when reasoning parameters may be sent.
+    """
+    known = model_catalog.supports_reasoning(provider_id, model_name)
+    if known is not None:
+        return known
+    if provider_id.lower() in ("openai", "mock"):
+        return _openai_model_reasons(model_name)
+    return True
+
+
+def uses_litellm_gateway(provider_id: str) -> bool:
+    """Tells whether calls to a provider go through the LiteLLM gateway.
+
+    Args:
+        provider_id (str): Platform provider id.
+
+    Returns:
+        bool: True when the instance chose the LiteLLM gateway and the provider is a cloud
+        vendor LiteLLM routes (local and custom endpoints keep the OpenAI-compatible client).
+    """
+    return (
+        get_settings().model_gateway == "litellm"
+        and provider_id.lower() in model_catalog.LITELLM_PREFIXES
+    )
 
 
 class ProviderAdapterRegistry:

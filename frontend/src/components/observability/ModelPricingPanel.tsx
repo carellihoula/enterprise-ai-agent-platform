@@ -45,7 +45,7 @@ export const ModelPricingPanel: React.FC<ModelPricingPanelProps> = ({
         <div>
           <h2 className="text-sm font-semibold text-zinc-900">Model pricing</h2>
           <p className="mt-0.5 text-[11px] text-zinc-500">
-            USD per million tokens. Costs are only computed for models priced here.
+            USD per million tokens. Prices set here replace public list prices; models with neither stay unpriced.
           </p>
         </div>
         {canEdit && (

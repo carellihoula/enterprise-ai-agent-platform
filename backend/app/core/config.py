@@ -233,6 +233,24 @@ class Settings(BaseSettings):
         default=False,
         description="Enable STARTTLS when connecting to SMTP",
     )
+    model_gateway: Literal["native", "litellm"] = Field(
+        default="native",
+        description=(
+            "How cloud models are called: 'native' (one LangChain integration per provider) "
+            "or 'litellm' (one LiteLLM client for every provider, with retries and unified "
+            "reasoning). Local and custom endpoints always use the OpenAI-compatible client."
+        ),
+    )
+    model_num_retries: int = Field(
+        default=2,
+        ge=0,
+        le=6,
+        description="Retries on rate limits and provider outages with the LiteLLM gateway",
+    )
+    model_catalog_prices: bool = Field(
+        default=True,
+        description="Price calls with public list prices until a workspace sets its own",
+    )
     tool_timeout_seconds: int = Field(
         default=120,
         ge=5,

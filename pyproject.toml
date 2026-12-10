@@ -49,6 +49,8 @@ dependencies = [
     "odfpy>=1.4.1",
     "xlrd>=2.0.1",
     "charset-normalizer>=3.3",
+    "litellm>=1.70",
+    "langchain-litellm>=0.2",
 ]
 
 [dependency-groups]

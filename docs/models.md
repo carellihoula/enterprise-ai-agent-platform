@@ -47,9 +47,27 @@ your agent in the Playground.
 For models that think before answering, enable **reasoning** on the agent and choose the effort.
 The platform reads each vendor's reasoning format (OpenAI, Anthropic, Gemini, and `<think>` tags
 used by DeepSeek, Qwen and others) and shows it apart from the answer. Older models that do not
-support reasoning parameters are detected and called without them.
+support reasoning parameters are detected and called without them: the platform reads a public
+catalog of several thousand models (LiteLLM's model map, bundled, no network call) to know which
+ones accept reasoning, tools and PDF input.
 
 ## Costs
 
-Every model call is recorded with its tokens. **Usage** turns them into costs with a price list
-you can edit (for negotiated prices or new models). See [observability](observability.md).
+Every model call is recorded with its tokens. **Usage** turns them into costs. Public list prices
+from the model catalog apply from the first call; set your own prices for negotiated rates or
+models the catalog does not know. See [observability](observability.md).
+
+## Model gateway
+
+`MODEL_GATEWAY` chooses how cloud models are called:
+
+| Value | How | Why |
+|---|---|---|
+| `native` (default) | One LangChain integration per provider. | Tested the longest. |
+| `litellm` | One [LiteLLM](https://docs.litellm.ai) client (through LangChain's `ChatLiteLLM`) for OpenAI, Anthropic, Gemini, Mistral, Groq and OpenRouter. | Reasoning effort is translated for each vendor; parameters a model does not accept are dropped instead of failing the call; rate limits and outages are retried with the provider's `Retry-After` (`MODEL_NUM_RETRIES`, default 2); Anthropic prompts are cached. |
+
+Local and custom endpoints (Ollama, vLLM, LM Studio) always use the OpenAI-compatible client.
+With the gateway, a provider configuration's extra parameters are passed to LiteLLM, for example
+`{"fallbacks": ["gpt-4o-mini"]}` to fall back to another model of the same provider.
+
+Run the [evaluations](harness.md#evaluations) with both values before switching an instance.

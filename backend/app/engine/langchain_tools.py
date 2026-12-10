@@ -783,6 +783,19 @@ def _classify_model_retry(exc: Exception) -> str | None:
     return None
 
 
+def _retries_itself(model: Any) -> bool:
+    """Tells whether a model client retries rate limits and outages on its own.
+
+    Args:
+        model (Any): Chat model, possibly wrapped by ``bind_tools``.
+
+    Returns:
+        bool: True for the LiteLLM gateway client.
+    """
+    inner = getattr(model, "bound", model)
+    return getattr(inner, "_llm_type", "") == "litellm-chat"
+
+
 async def _stream_model_turn(
     model: Any,
     messages: list[BaseMessage],
@@ -869,6 +882,9 @@ async def _stream_model_turn(
             return
         except Exception as exc:
             retry_kind = _classify_model_retry(exc) if not emitted_any else None
+            if retry_kind == "transient" and _retries_itself(model):
+                # [Single Retry Layer] The client already retried with the provider's Retry-After
+                retry_kind = None
             if retry_kind is None or attempt >= max_attempts - 1:
                 raise
             logger.warning(

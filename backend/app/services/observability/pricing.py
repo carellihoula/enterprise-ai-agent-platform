@@ -1,10 +1,12 @@
 """User-defined LLM pricing and cost computation for usage accounting.
 
-No price is hardcoded: each workspace defines token prices per provider model in the UI.
-Costs are computed when an ``LlmCall`` row is written and frozen together with the price
-version, so later price edits never rewrite already-priced history. Calls on models
-without a configured price are stored with a ``None`` cost and can be backfilled once a
-price is defined.
+Each workspace can define token prices per provider model in the UI; they always win. Until
+it does, the public list price from the model catalog (LiteLLM's model map) applies, so costs
+show from the first call. Costs are computed when an ``LlmCall`` row is written and frozen
+together with the price version (``catalog:...`` for catalog prices), so later price edits
+never rewrite already-priced history. Calls on models neither priced nor in the catalog
+(custom providers, unknown models) are stored with a ``None`` cost and can be backfilled once
+a price is defined.
 """
 
 import threading
@@ -15,7 +17,9 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.observability import LlmCall, ModelPrice
+from app.providers.llm import model_catalog
 
 _MILLION = Decimal(1_000_000)
 
@@ -260,9 +264,37 @@ def resolve_rates(
     if hit:
         return cached
     price = find_price(db, workspace_id, provider_id, provider_config_id, model)
-    rates = rates_from_price(price) if price is not None else None
+    if price is not None:
+        rates: PriceRates | None = rates_from_price(price)
+    elif get_settings().model_catalog_prices:
+        rates = catalog_rates(provider_id, model)
+    else:
+        rates = None
     price_cache.put(key, rates)
     return rates
+
+
+def catalog_rates(provider_id: str, model: str) -> PriceRates | None:
+    """Public list prices of a model, used until the workspace sets its own price.
+
+    Args:
+        provider_id (str): Provider adapter identifier used for the call.
+        model (str): Model identifier used for the call.
+
+    Returns:
+        PriceRates | None: Catalog rates versioned ``catalog:<map version>``, or None for
+        custom providers and models the catalog does not list.
+    """
+    info = model_catalog.lookup(provider_id, model)
+    if info is None or info.input_per_mtok is None or info.output_per_mtok is None:
+        return None
+    return PriceRates(
+        input_per_mtok=info.input_per_mtok,
+        output_per_mtok=info.output_per_mtok,
+        cache_read_per_mtok=info.cache_read_per_mtok,
+        cache_write_per_mtok=info.cache_write_per_mtok,
+        version=f"catalog:{model_catalog.catalog_version()}",
+    )
 
 
 def backfill_unpriced_calls(db: Session, workspace_id: str) -> int:
