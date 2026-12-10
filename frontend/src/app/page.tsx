@@ -17,6 +17,7 @@ import { PRESET_PROVIDERS, ModelConfigState } from "@/types/chat";
 import { Agent } from "@/types/agent";
 import { useChatSession } from "@/hooks/useChatSession";
 import { useAgents } from "@/hooks/useAgents";
+import { useDraftTesting } from "@/hooks/useDraftTesting";
 import { AssistantsListView as AgentsListView, AssistantPickerModal as AgentPickerModal } from "@/components/assistants";
 import { McpConfigView } from "@/components/mcp";
 import { ModelsConfigView } from "@/components/models";
@@ -32,6 +33,7 @@ import { acceptWorkspaceInvitation } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
 import {
   EngineSubBar,
+  DraftModeToggle,
   ChatPlaygroundView,
   ModulePlaceholderView,
 } from "@/components/playground";
@@ -127,10 +129,13 @@ function AuthenticatedAppShell({
     selectAgentById,
     createAgent,
     updateAgent,
+    refreshAgent,
     deleteAgent,
   } = useAgents({
     onSyncModelConfig: handleSyncModelConfig,
   });
+
+  const draftTesting = useDraftTesting(activeAgent);
 
   const handleOpenConfigForNew = () => {
     setAgentToEdit(null);
@@ -179,6 +184,7 @@ function AuthenticatedAppShell({
   } = useChatSession({
     modelConfig,
     activeAssistantId: activeAgent?.id,
+    useDraft: draftTesting.testDraft,
     onSessionSelected: () => {
       setActiveTab("chat");
     },
@@ -251,6 +257,16 @@ function AuthenticatedAppShell({
         <div className={activeTab === "chat" ? "flex-1 flex flex-col h-full overflow-hidden bg-white" : "hidden"}>
           <EngineSubBar
             modelConfig={modelConfig}
+            leading={
+              draftTesting.canTestDraft && activeAgent?.active_version_number ? (
+                <DraftModeToggle
+                  liveVersionNumber={activeAgent.active_version_number}
+                  hasUnpublishedChanges={Boolean(activeAgent.has_unpublished_changes)}
+                  testDraft={draftTesting.testDraft}
+                  onChange={draftTesting.setTestDraft}
+                />
+              ) : undefined
+            }
             onToggleViewMode={() => {
               if (activeAgent) {
                 handleOpenConfigForEdit(activeAgent);
@@ -293,6 +309,7 @@ function AuthenticatedAppShell({
               onNavigateToPlayground={() => setAgentsViewMode("list")}
               onCreateAssistant={createAgent}
               onUpdateAssistant={updateAgent}
+              onVersionsChanged={refreshAgent}
               onOpenModelsConfig={() => {
                 setReturnToAgentConfig(true);
                 setActiveTab("models");

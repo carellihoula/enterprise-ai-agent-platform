@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.v1.agents import can_modify_agent
 from app.core.audit import record_audit_event
 from app.core.auth import AuthContext, get_auth_context, require_permission
 from app.core.config import get_settings
@@ -58,6 +59,7 @@ from app.providers.llm.base import (
 from app.providers.llm.langchain_provider import LangChainModelProvider, ProviderAdapterRegistry
 from app.services.agent_models import find_provider_config as _find_provider_config
 from app.services.agent_runs import TurnState, start_run, stream_run
+from app.services.agent_versions import RuntimeAgent, resolve_runtime_agent
 from app.services.attachment_service import (
     MAX_ATTACHMENTS_PER_MESSAGE,
     format_attached_file_prompt,
@@ -76,8 +78,8 @@ from app.services.observability import (
     telemetry_scope,
 )
 from app.services.session_service import SessionService
-from app.services.skills import build_skill_tools, load_agent_skills, with_skills_catalog
-from app.services.subagents import load_agent_subagents, with_subagents_catalog
+from app.services.skills import build_skill_tools, with_skills_catalog
+from app.services.subagents import with_subagents_catalog
 
 logger = logging.getLogger(__name__)
 _BACKGROUND_MEMORY_TASKS: set[asyncio.Task[Any]] = set()
@@ -100,6 +102,7 @@ class ChatRequest(BaseModel):
         session_id (str | None): Optional conversation session UUID for message persistence.
         api_key (str | None): Optional client-provided API key for the selected provider.
         base_url (str | None): Optional client-provided custom base URL (e.g., Ollama or vLLM).
+        use_draft (bool): Run the agent draft instead of its published version; editors only.
     """
 
     messages: list[ChatMessage] = Field(
@@ -126,6 +129,10 @@ class ChatRequest(BaseModel):
     attachment_ids: list[str] = Field(
         default_factory=list,
         description="Optional uploaded attachment UUIDs attached to the latest user turn",
+    )
+    use_draft: bool = Field(
+        default=False,
+        description="Run the agent draft instead of its published version (editors only)",
     )
 
 
@@ -728,6 +735,50 @@ def _resolve_target_agent(
     return None
 
 
+def _resolve_runtime(payload: ChatRequest, db: Session, ctx: AuthContext) -> RuntimeAgent | None:
+    """Resolves the configuration a chat turn runs: the agent's published version or draft.
+
+    A published version is authoritative: the model settings and prompt sent by the client
+    (which mirror the editable draft) are replaced by the version's.
+
+    Args:
+        payload (ChatRequest): Chat request, updated in place for published versions.
+        db (Session): Database session.
+        ctx (AuthContext): Caller context.
+
+    Returns:
+        RuntimeAgent | None: Resolved agent, or None for a chat without agent.
+
+    Raises:
+        DomainError: 403 when a caller who cannot edit the agent asks for its draft.
+    """
+    agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
+    if agent is None:
+        return None
+    if payload.use_draft and not can_modify_agent(agent, ctx):
+        raise DomainError(
+            message="Only editors of this agent can test its draft.",
+            error_code="DRAFT_FORBIDDEN",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+    runtime = resolve_runtime_agent(db, agent, use_draft=payload.use_draft)
+    if runtime.version_id is not None:
+        frozen = runtime.agent
+        payload.provider_name = frozen.provider_id
+        payload.model_name = frozen.model_name
+        payload.temperature = frozen.temperature
+        payload.max_tokens = frozen.max_tokens
+        payload.enable_reasoning = frozen.enable_reasoning
+        payload.reasoning_effort = cast(
+            Literal["low", "medium", "high"],
+            frozen.reasoning_effort
+            if frozen.reasoning_effort in ("low", "medium", "high")
+            else "medium",
+        )
+        payload.system_instruction = frozen.instructions
+    return runtime
+
+
 def _record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any]) -> None:
     """Appends or updates a trace step dictionary from an agent loop lifecycle event.
 
@@ -837,6 +888,7 @@ def _build_turn_telemetry_context(
     session_id: str | None,
     db: Session,
     provider_name: str,
+    agent_version_id: str | None = None,
 ) -> TelemetryContext:
     """Builds the tenant and provider telemetry context for a chat turn.
 
@@ -846,6 +898,8 @@ def _build_turn_telemetry_context(
         session_id (str | None): Persisted conversation session UUID, if any.
         db (Session): Database session used to resolve the provider configuration.
         provider_name (str): Provider adapter identifier the turn runs on.
+        agent_version_id (str | None, optional): Published version executing the turn; None
+            for a draft. Defaults to None.
 
     Returns:
         TelemetryContext: Context without OpenTelemetry parent; set by the turn span.
@@ -855,6 +909,7 @@ def _build_turn_telemetry_context(
         workspace_id=ctx.workspace_id,
         user_id=ctx.user_id,
         agent_id=target_agent.id if target_agent else None,
+        agent_version_id=agent_version_id,
         session_id=session_id,
         kind="chat",
         provider_config_id=provider_cfg.id if provider_cfg else None,
@@ -907,15 +962,18 @@ async def generate_chat(
     db: Annotated[Session, Depends(get_db)],
 ) -> ChatResponse:
     """Synchronous chat endpoint generating a complete response."""
+    # [Versioning] Resolved first: a published version overrides the client's model settings
+    runtime = _resolve_runtime(payload, db, ctx)
+    target_agent = runtime.agent if runtime else None
+    version_id = runtime.version_id if runtime else None
     resolved_api_key, resolved_base_url, resolved_system_prompt, resolved_headers = (
         _resolve_provider_credentials(payload, db, workspace_id=ctx.workspace_id)
     )
-    target_agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
     # [Skills] Only names and descriptions enter the prompt; full instructions load on demand
-    agent_skills = load_agent_skills(db, target_agent)
+    agent_skills = runtime.skills if runtime else []
     resolved_system_prompt = with_skills_catalog(resolved_system_prompt, agent_skills)
     # [Sub-agents] Only names and descriptions enter the prompt; tasks run on delegation
-    agent_subagents = load_agent_subagents(db, target_agent)
+    agent_subagents = runtime.subagents if runtime else []
     resolved_system_prompt = with_subagents_catalog(resolved_system_prompt, agent_subagents)
     resolved_enable_reasoning = (
         payload.enable_reasoning
@@ -949,7 +1007,12 @@ async def generate_chat(
     # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
     agent_tools.extend(build_knowledge_tools(db, target_agent))
     agent_tools.extend(build_skill_tools(agent_skills))
-    delegate_tool = build_delegate_tool(agent_subagents, ctx.workspace_id)
+    delegate_tool = build_delegate_tool(
+        agent_subagents,
+        ctx.workspace_id,
+        versions=runtime.subagent_versions if runtime else None,
+        use_draft=runtime.use_draft if runtime else False,
+    )
     if delegate_tool is not None:
         agent_tools.append(delegate_tool)
     if agent_tools:
@@ -979,7 +1042,7 @@ async def generate_chat(
 
     # [Tracing] Root span of the turn; LLM and tool spans attach to it via the telemetry context
     base_telemetry = _build_turn_telemetry_context(
-        ctx, target_agent, target_session_id, db, payload.provider_name
+        ctx, target_agent, target_session_id, db, payload.provider_name, version_id
     )
     turn_span, turn_parent = start_turn_span(
         base_telemetry, target_agent.name if target_agent else None
@@ -1084,15 +1147,18 @@ async def stream_chat(
     db: Annotated[Session, Depends(get_db)],
 ) -> StreamingResponse:
     """Streaming chat endpoint serving real-time Server-Sent Events (SSE)."""
+    # [Versioning] Resolved first: a published version overrides the client's model settings
+    runtime = _resolve_runtime(payload, db, ctx)
+    target_agent = runtime.agent if runtime else None
+    version_id = runtime.version_id if runtime else None
     resolved_api_key, resolved_base_url, resolved_system_prompt, resolved_headers = (
         _resolve_provider_credentials(payload, db, workspace_id=ctx.workspace_id)
     )
-    target_agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
     # [Skills] Only names and descriptions enter the prompt; full instructions load on demand
-    agent_skills = load_agent_skills(db, target_agent)
+    agent_skills = runtime.skills if runtime else []
     resolved_system_prompt = with_skills_catalog(resolved_system_prompt, agent_skills)
     # [Sub-agents] Only names and descriptions enter the prompt; tasks run on delegation
-    agent_subagents = load_agent_subagents(db, target_agent)
+    agent_subagents = runtime.subagents if runtime else []
     resolved_system_prompt = with_subagents_catalog(resolved_system_prompt, agent_subagents)
     resolved_enable_reasoning = (
         payload.enable_reasoning
@@ -1126,7 +1192,12 @@ async def stream_chat(
     # [RAG] Agents with indexed documents get a tenant-scoped knowledge search tool
     agent_tools.extend(build_knowledge_tools(db, target_agent))
     agent_tools.extend(build_skill_tools(agent_skills))
-    delegate_tool = build_delegate_tool(agent_subagents, ctx.workspace_id)
+    delegate_tool = build_delegate_tool(
+        agent_subagents,
+        ctx.workspace_id,
+        versions=runtime.subagent_versions if runtime else None,
+        use_draft=runtime.use_draft if runtime else False,
+    )
     if delegate_tool is not None:
         agent_tools.append(delegate_tool)
     if agent_tools:
@@ -1156,7 +1227,7 @@ async def stream_chat(
 
     # [Session Scope] Resolved before the run starts: the request DB session closes with it
     base_telemetry = _build_turn_telemetry_context(
-        ctx, target_agent, target_session_id, db, payload.provider_name
+        ctx, target_agent, target_session_id, db, payload.provider_name, version_id
     )
     run_limits = _run_limits_of(target_agent)
     agent_id = target_agent.id if target_agent else None
@@ -1286,6 +1357,7 @@ async def stream_chat(
         user_id=ctx.user_id,
         session_id=target_session_id,
         agent_id=agent_id,
+        agent_version_id=version_id,
         produce=produce_events,
         finish=finish_turn,
         timeout_seconds=run_limits.timeout_seconds,

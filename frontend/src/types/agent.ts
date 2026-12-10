@@ -96,6 +96,11 @@ export interface Agent {
   subagent_settings?: SubagentSettings | null;
   run_limits?: AgentRunLimits;
   has_api_key?: boolean;
+  /** Published version served to chat; null while the agent runs its draft. */
+  active_version_id?: string | null;
+  active_version_number?: number | null;
+  /** Whether the draft differs from the active version. */
+  has_unpublished_changes?: boolean;
   created_at: string;
   updated_at: string;
 }

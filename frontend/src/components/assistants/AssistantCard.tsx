@@ -15,31 +15,17 @@ import {
   Lock,
   Users,
   Globe,
+  Wrench,
+  BookOpen,
+  Network,
 } from "lucide-react";
+import { VersionStatusBadge } from "@/components/agent-versions";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { AssistantCardProps } from "./types";
 
-/**
- * Lists what an agent can use, for the card footer: tools, skills and sub-agents.
- *
- * Args:
- *   assistant (Assistant): Agent shown on the card.
- *
- * Returns:
- *   string[]: Tags such as "2 tools", "1 skill", "3 sub-agents"; empty counts are left out.
- */
-function capabilityTags(assistant: AssistantCardProps["assistant"]): string[] {
-  const counts: Array<[number, string, string]> = [
-    [assistant.tools?.length ?? 0, "tool", "tools"],
-    [assistant.skill_ids?.length ?? 0, "skill", "skills"],
-    [assistant.subagent_ids?.length ?? 0, "sub-agent", "sub-agents"],
-  ];
-  return counts
-    .filter(([count]) => count > 0)
-    .map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
-}
+type CardAgent = AssistantCardProps["assistant"];
 
 /**
  * Maps avatar string identifiers to Lucide React SVG components.
@@ -67,7 +53,58 @@ export function getAssistantIcon(avatar?: string | null) {
 }
 
 /**
- * Clean GitHub-styled assistant card displaying persona, model attribution, and actions.
+ * Icon and count for each thing the agent can use: tools, skills and sub-agents.
+ */
+const AgentCapabilities: React.FC<{ agent: CardAgent }> = ({ agent }) => {
+  const items = [
+    { icon: Wrench, count: agent.tools?.length ?? 0, label: "tool" },
+    { icon: BookOpen, count: agent.skill_ids?.length ?? 0, label: "skill" },
+    { icon: Network, count: agent.subagent_ids?.length ?? 0, label: "sub-agent" },
+  ].filter((item) => item.count > 0);
+
+  if (items.length === 0) {
+    return <span className="text-[11px] text-zinc-400">No tools</span>;
+  }
+  return (
+    <div className="flex items-center gap-1.5 min-w-0">
+      {items.map(({ icon: Icon, count, label }) => (
+        <span
+          key={label}
+          title={`${count} ${label}${count === 1 ? "" : "s"}`}
+          className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-zinc-50 ring-1 ring-inset ring-zinc-200 text-[11px] font-medium text-zinc-700 whitespace-nowrap"
+        >
+          <Icon className="w-3 h-3 text-zinc-500" />
+          <span className="tabular-nums">{count}</span>
+          {/* [Narrow Cards] Labels only fit on wide cards; the tooltip names them otherwise */}
+          <span className="hidden 2xl:inline text-zinc-500 font-normal">
+            {label}
+            {count === 1 ? "" : "s"}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+};
+
+/**
+ * Who can use the agent, shown only in team workspaces where sharing matters.
+ */
+const VisibilityIcon: React.FC<{ visibility?: string }> = ({ visibility }) => {
+  const [Icon, label] =
+    visibility === "workspace_public"
+      ? [Globe, "Everyone in the workspace"]
+      : visibility === "shared" || visibility === "groups"
+      ? [Users, "Shared with groups"]
+      : [Lock, "Private"];
+  return (
+    <span title={label} className="text-zinc-400 shrink-0">
+      <Icon className="w-3.5 h-3.5" />
+    </span>
+  );
+};
+
+/**
+ * Agent card: identity, model, publication state, what it can use, and quick actions.
  */
 const BaseAssistantCard: React.FC<AssistantCardProps> = ({
   assistant,
@@ -84,123 +121,106 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
   const canEdit = hasPermission("agents:write") && (isOrgAdmin || isAgentOwner);
   const canDelete = hasPermission("agents:delete") && (isOrgAdmin || isAgentOwner);
   const canChat = hasPermission("chat:run");
+  const provider = assistant.model?.provider_id || assistant.provider_id || "groq";
+  const modelName = assistant.model?.model_name || assistant.model_name || "default model";
+  const creator = assistant.created_by_name || assistant.created_by_email;
 
   return (
     <div
       onClick={() => onSelect?.(assistant)}
       className={cn(
-        "flex flex-col justify-between p-4 rounded-lg border transition-colors cursor-pointer bg-white group",
+        "group flex flex-col gap-3 p-4 rounded-xl border bg-white cursor-pointer transition-all",
         isSelected
           ? "border-zinc-900 ring-1 ring-zinc-900"
-          : "border-zinc-200 hover:border-zinc-300",
+          : "border-zinc-200 hover:border-zinc-300 hover:shadow-sm"
       )}
     >
-      <div>
-        {/* Header: Icon, Name & Default Badge */}
-        <div className="flex items-start justify-between gap-3 mb-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-md border border-zinc-200 bg-zinc-50 shrink-0">
-              {getAssistantIcon(assistant.avatar)}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs font-semibold text-zinc-900 truncate">
-                  {assistant.name}
-                </h3>
-                {assistant.is_default && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-100 text-zinc-800 border border-zinc-200 font-medium shrink-0">
-                    <Star className="w-2.5 h-2.5 fill-zinc-800 text-zinc-800" />
-                    Default
-                  </span>
-                )}
-                {!isPersonalWorkspace && (
-                  assistant.visibility === "workspace_public" ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-600 border border-zinc-200 shrink-0">
-                      <Globe className="w-2.5 h-2.5" />
-                      Org
-                    </span>
-                  ) : assistant.visibility === "shared" || assistant.visibility === "groups" ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-600 border border-zinc-200 shrink-0">
-                      <Users className="w-2.5 h-2.5" />
-                      Shared
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-50 text-zinc-500 border border-zinc-200 shrink-0">
-                      <Lock className="w-2.5 h-2.5" />
-                      Private
-                    </span>
-                  )
-                )}
-              </div>
-              <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
-                {assistant.model?.provider_id || assistant.provider_id || "groq"} / {assistant.model?.model_name || assistant.model_name || "default model"}
-                {(assistant.created_by_name || assistant.created_by_email) && (
-                  <span className="ml-2 text-zinc-400">
-                    · by {assistant.created_by_name || assistant.created_by_email}
-                  </span>
-                )}
-              </p>
-            </div>
+      {/* Header: icon, name with status, model; edit and delete on the right */}
+      <div className="flex items-start gap-3">
+        <div className="flex items-center justify-center w-10 h-10 rounded-lg border border-zinc-200 bg-zinc-50 shrink-0">
+          {getAssistantIcon(assistant.avatar)}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h3 className="text-sm font-semibold text-zinc-900 truncate">{assistant.name}</h3>
+            {assistant.is_default && (
+              <Star
+                className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0"
+                aria-label="Default agent"
+              />
+            )}
           </div>
-
-          {(canEdit || (canDelete && !assistant.is_default)) && (
-            <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-              {canEdit && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onEdit?.(assistant)}
-                  title="Edit assistant"
-                  className="h-6 w-6 p-0 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-md"
-                >
-                  <Pencil className="w-3 h-3" />
-                </Button>
-              )}
-
-              {canDelete && !assistant.is_default && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onDelete?.(assistant)}
-                  title="Delete assistant"
-                  className="h-6 w-6 p-0 text-zinc-400 hover:text-rose-600 hover:bg-zinc-100 rounded-md"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </Button>
-              )}
-            </div>
-          )}
+          <div className="flex items-center gap-1.5 mt-1 min-w-0">
+            <VersionStatusBadge
+              activeVersionNumber={assistant.active_version_number}
+              hasUnpublishedChanges={assistant.has_unpublished_changes}
+            />
+            <span className="text-[11px] text-zinc-500 truncate" title={`${provider} / ${modelName}`}>
+              {modelName}
+            </span>
+          </div>
         </div>
 
-        {/* Description & System Prompt Snippet */}
-        <p className="text-xs text-zinc-600 line-clamp-2 leading-relaxed mb-3">
-          {assistant.description || assistant.instructions || assistant.system_prompt || "No custom instructions configured."}
-        </p>
+        {(canEdit || (canDelete && !assistant.is_default)) && (
+          <div
+            className="flex items-center gap-0.5 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {canEdit && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onEdit?.(assistant)}
+                title="Edit agent"
+                className="h-7 w-7 p-0 text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 rounded-md"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </Button>
+            )}
+            {canDelete && !assistant.is_default && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onDelete?.(assistant)}
+                title="Delete agent"
+                className="h-7 w-7 p-0 text-zinc-400 hover:text-rose-600 hover:bg-rose-50 rounded-md"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Footer: Metadata Tags & Chat Button */}
-      <div className="pt-2.5 border-t border-zinc-100 flex items-center justify-between gap-2 mt-auto">
-        <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
-          <span>T: {assistant.model?.temperature ?? assistant.temperature ?? 0.7}</span>
-          {capabilityTags(assistant).map((tag) => (
-            <span key={tag} className="px-1.5 py-0.2 bg-zinc-100 rounded text-zinc-600">
-              {tag}
-            </span>
-          ))}
-        </div>
+      <p className="text-[13px] text-zinc-600 line-clamp-2 leading-relaxed min-h-[2.6rem]">
+        {assistant.description ||
+          assistant.instructions ||
+          assistant.system_prompt ||
+          "No description yet."}
+      </p>
 
-        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-          {canChat && (
-            <Button
-              size="sm"
-              onClick={() => onChatWithAssistant?.(assistant)}
-              className="h-6 px-2.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium rounded-md gap-1 transition-colors"
-            >
-              <MessageSquare className="w-3 h-3 text-white" />
-              <span>Chat</span>
-            </Button>
+      {/* Footer: capabilities (and sharing in team workspaces), chat action */}
+      <div className="flex items-center justify-between gap-3 pt-3 mt-auto border-t border-zinc-100">
+        <div className="flex items-center gap-3 min-w-0">
+          {!isPersonalWorkspace && <VisibilityIcon visibility={assistant.visibility} />}
+          <AgentCapabilities agent={assistant} />
+          {!isPersonalWorkspace && creator && (
+            <span className="text-[11px] text-zinc-400 truncate">by {creator}</span>
           )}
         </div>
+        {canChat && (
+          <Button
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChatWithAssistant?.(assistant);
+            }}
+            className="h-7 px-3 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium rounded-lg gap-1.5 shrink-0"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            Chat
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -212,6 +232,8 @@ export const AssistantCard = memo(BaseAssistantCard, (prev, next) => {
     prev.assistant.id === next.assistant.id &&
     prev.assistant.name === next.assistant.name &&
     prev.assistant.updated_at === next.assistant.updated_at &&
+    prev.assistant.active_version_number === next.assistant.active_version_number &&
+    prev.assistant.has_unpublished_changes === next.assistant.has_unpublished_changes &&
     prev.isSelected === next.isSelected
   );
 });

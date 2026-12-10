@@ -283,6 +283,10 @@ class AgentResponse(BaseModel):
         subagent_settings (SubagentSettings | None): Run limits, for sub-agents only.
         run_limits (AgentRunLimits): Run budget of a chat agent.
         has_api_key (bool): Boolean indicator denoting if an encrypted API key is stored.
+        active_version_id (str | None): Published version served to chat traffic; None while
+            the agent was never published (its draft is served).
+        active_version_number (int | None): Number of that version.
+        has_unpublished_changes (bool): Whether the draft differs from the active version.
         created_at (datetime): Entity creation timestamp.
         updated_at (datetime): Entity last modification timestamp.
     """
@@ -312,5 +316,8 @@ class AgentResponse(BaseModel):
     subagent_settings: SubagentSettings | None = None
     run_limits: AgentRunLimits = Field(default_factory=AgentRunLimits)
     has_api_key: bool
+    active_version_id: str | None = None
+    active_version_number: int | None = None
+    has_unpublished_changes: bool = False
     created_at: datetime
     updated_at: datetime

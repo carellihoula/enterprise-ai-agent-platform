@@ -35,6 +35,7 @@ from app.models.observability import LlmCall, ModelPrice, TraceSpan
 from app.models.runs import AgentRun, AgentRunEvent, ToolApproval
 from app.models.skills import AgentSkill, Skill, SkillResource
 from app.models.subagents import AgentSubagent
+from app.models.versions import AgentVersion
 
 __all__ = [
     "Agent",
@@ -45,6 +46,7 @@ __all__ = [
     "AgentSkill",
     "AgentSubagent",
     "AgentUpdate",
+    "AgentVersion",
     "ApiKey",
     "AuditLog",
     "ConversationSession",

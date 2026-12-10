@@ -27,6 +27,9 @@ manager.
 
 `POST /api/v1/chat` returns the complete answer. Pass the agent's id and the model it is configured
 with; the agent's instructions, tools, knowledge, skills, sub-agents, limits and policies apply.
+Once the agent is published, its live [version](agents.md#versions) answers and its model, prompt
+and temperature override the ones in the request; editors can pass `"use_draft": true` to test
+the draft.
 
 ```bash
 curl -s https://ai.example.com/api/v1/chat \
@@ -66,4 +69,6 @@ calls as they start and end, tokens, approval requests, then the end of the run.
 ## Other endpoints
 
 The same API manages agents, sessions, knowledge bases, MCP servers, skills, members and usage.
+Agent versions live under `/api/v1/agents/{id}/versions` (list, publish, read, `activate`,
+`restore`) and `/api/v1/agents/{id}/draft/discard`.
 The OpenAPI reference (`/docs`) is the complete, always up-to-date list.

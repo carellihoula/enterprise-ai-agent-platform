@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.agent_versions import router as agent_versions_router
 from app.api.v1.agents import router as agents_router
 from app.api.v1.attachments import router as attachments_router
 from app.api.v1.auth import router as auth_router
@@ -94,6 +95,7 @@ app.include_router(setup_router, prefix=settings.api_v1_prefix)
 app.include_router(instance_admin_router, prefix=settings.api_v1_prefix)
 app.include_router(sessions_router, prefix=settings.api_v1_prefix)
 app.include_router(agents_router, prefix=settings.api_v1_prefix)
+app.include_router(agent_versions_router, prefix=settings.api_v1_prefix)
 app.include_router(mcp_router, prefix=settings.api_v1_prefix)
 app.include_router(memories_router, prefix=settings.api_v1_prefix)
 app.include_router(models_router, prefix=settings.api_v1_prefix)

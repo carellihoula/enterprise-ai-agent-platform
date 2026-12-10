@@ -40,6 +40,8 @@ class LlmCall(Base):
         workspace_id (str): Owning Workspace UUID used for strict tenant isolation.
         user_id (str | None): User who triggered the call, if any.
         agent_id (str | None): Agent executing the call, if any.
+        agent_version_id (str | None): Published agent version executing the call; None for
+            draft runs and calls made outside an agent.
         session_id (str | None): Conversation session the call belongs to, if any.
         trace_id (str | None): OpenTelemetry trace identifier (32 hex chars) of the turn.
         span_id (str | None): OpenTelemetry span identifier (16 hex chars) of this call.
@@ -85,6 +87,8 @@ class LlmCall(Base):
     agent_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
+    # [Stable Key] No FK: usage history must outlive a deleted agent and its versions
+    agent_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     session_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("conversation_sessions.id", ondelete="SET NULL"),

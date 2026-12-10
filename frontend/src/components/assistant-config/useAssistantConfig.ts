@@ -396,8 +396,9 @@ export function useAssistantConfig({
   const setCurrentBaseUrl = (val: string) =>
     setBaseUrls((prev) => ({ ...prev, [selectedProviderId]: val }));
 
-  // [Submit Action] Handle Create vs Modify Agent
-  const handleSubmitAssistant = async () => {
+  // [Submit Action] Handle Create vs Modify Agent; `afterSave` runs on the saved agent
+  // (publishing) before leaving, and a failure there keeps the editor open with the message
+  const handleSubmitAssistant = async (afterSave?: (agentId: string) => Promise<void>) => {
     const finalModelName = activeModel || currentModelList[0] || "";
     if (!name.trim()) {
       setValidationError("Please specify an Agent Name");
@@ -500,6 +501,7 @@ export function useAssistantConfig({
       });
 
       clearDraft();
+      if (afterSave && assistantToEdit) await afterSave(assistantToEdit.id);
       onNavigateToPlayground();
     } catch (err: any) {
       setValidationError(err.message || "Failed to save agent");
@@ -568,5 +570,6 @@ export function useAssistantConfig({
     handleResetProviderModels,
     handleSubmitAssistant,
     handleCancelAssistant,
+    clearDraft,
   };
 }

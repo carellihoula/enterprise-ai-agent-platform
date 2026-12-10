@@ -16,7 +16,7 @@ its own infrastructure or on a hosted instance.
 
 ## Build agents
 
-- [Agents](agents.md): instructions, model, tools, knowledge, limits, policies and sharing.
+- [Agents](agents.md): instructions, model, tools, knowledge, limits, policies, sharing and versions.
 - [Models and providers](models.md): cloud providers, local models, keys, reasoning.
 - [Knowledge (RAG)](knowledge.md): documents, spreadsheets as SQL tables, embeddings, search.
 - [Tools and MCP](tools-and-mcp.md): built-in tools, MCP servers, the sandbox.

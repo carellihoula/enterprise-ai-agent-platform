@@ -19,8 +19,8 @@ from app.api.v1.agents import (
     _agent_group_ids_map,
     _agent_user_ids_map,
     _can_access_agent,
-    _can_modify_agent,
     _user_group_ids,
+    can_modify_agent,
 )
 from app.core.audit import record_audit_event
 from app.core.auth import AuthContext, require_permission
@@ -108,7 +108,7 @@ def _load_agent(db: Session, ctx: AuthContext, agent_id: str, write: bool) -> Ag
     )
     if not allowed:
         raise _not_found("Agent")
-    if write and not _can_modify_agent(agent, ctx):
+    if write and not can_modify_agent(agent, ctx):
         raise DomainError(
             "Only the agent creator or a workspace admin can change its knowledge.",
             error_code="FORBIDDEN",

@@ -18,6 +18,7 @@ import app.models.observability  # noqa: F401 - register usage and trace span mo
 import app.models.runs  # noqa: F401 - register durable agent runs
 import app.models.skills  # noqa: F401 - register agent skill models
 import app.models.subagents  # noqa: F401 - register agent sub-agent links
+import app.models.versions  # noqa: F401 - register published agent versions
 from app.core.config import get_settings
 from app.core.database import Base
 

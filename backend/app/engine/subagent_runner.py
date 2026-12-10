@@ -28,9 +28,10 @@ from app.models.entities import Agent
 from app.providers.llm.base import ChatMessage, MessageRole
 from app.providers.llm.langchain_provider import LangChainModelProvider
 from app.services.agent_models import build_agent_model
+from app.services.agent_versions import resolve_runtime_agent
 from app.services.knowledge.search import build_knowledge_tools
 from app.services.observability import provider_display_name, telemetry_scope
-from app.services.skills import build_skill_tools, load_agent_skills, with_skills_catalog
+from app.services.skills import build_skill_tools, with_skills_catalog
 from app.services.subagents import DELEGATE_TOOL, SUBAGENT_KIND, subagent_settings_of
 
 logger = logging.getLogger(__name__)
@@ -89,12 +90,21 @@ def _system_prompt(agent: Agent, settings: SubagentSettings, skills_prompt: str 
     return "\n\n".join(part for part in parts if part.strip())
 
 
-async def prepare_subagent_run(subagent_id: str, workspace_id: str) -> SubagentRun:
+async def prepare_subagent_run(
+    subagent_id: str,
+    workspace_id: str,
+    version_id: str | None = None,
+    use_draft: bool = False,
+) -> SubagentRun:
     """Loads a sub-agent and builds its model and tools.
 
     Args:
         subagent_id (str): Sub-agent UUID.
         workspace_id (str): Workspace of the delegating agent.
+        version_id (str | None, optional): Version pinned by the delegating agent's published
+            version; None runs the sub-agent's active version. Defaults to None.
+        use_draft (bool, optional): Run the sub-agent draft (editor test runs). Defaults to
+            False.
 
     Returns:
         SubagentRun: Prepared run.
@@ -106,7 +116,7 @@ async def prepare_subagent_run(subagent_id: str, workspace_id: str) -> SubagentR
     db = SessionLocal()
     try:
         # [Tenant Isolation] Re-checked at run time: the link may be stale or forged
-        agent = (
+        record = (
             db.query(Agent)
             .filter(
                 Agent.id == subagent_id,
@@ -115,10 +125,12 @@ async def prepare_subagent_run(subagent_id: str, workspace_id: str) -> SubagentR
             )
             .first()
         )
-        if agent is None:
+        if record is None:
             raise ValueError("This sub-agent no longer exists.")
+        runtime = resolve_runtime_agent(db, record, use_draft=use_draft, version_id=version_id)
+        agent = runtime.agent
         settings = subagent_settings_of(agent)
-        skills = load_agent_skills(db, agent)
+        skills = runtime.skills
         system_prompt = _system_prompt(
             agent, settings, with_skills_catalog(agent.instructions, skills)
         )
@@ -139,6 +151,7 @@ async def prepare_subagent_run(subagent_id: str, workspace_id: str) -> SubagentR
             telemetry={
                 "kind": "subagent",
                 "agent_id": agent.id,
+                "agent_version_id": runtime.version_id,
                 "provider_config_id": provider_config.id if provider_config else None,
                 "provider_name": (
                     provider_display_name(provider_config) if provider_config else agent.provider_id
@@ -189,7 +202,11 @@ async def _run_events(run: SubagentRun, task: str) -> AsyncGenerator[dict[str, A
 
 
 async def stream_subagent_task(
-    subagent_id: str, workspace_id: str, task: str
+    subagent_id: str,
+    workspace_id: str,
+    task: str,
+    version_id: str | None = None,
+    use_draft: bool = False,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Runs one delegated task and streams its events.
 
@@ -200,6 +217,8 @@ async def stream_subagent_task(
         subagent_id (str): Sub-agent UUID.
         workspace_id (str): Workspace of the delegating agent.
         task (str): Self-contained task.
+        version_id (str | None, optional): Pinned sub-agent version. Defaults to None.
+        use_draft (bool, optional): Run the sub-agent draft. Defaults to False.
 
     Yields:
         dict[str, Any]: Forwarded tool events, then a ``result`` event with ``output`` and
@@ -209,7 +228,7 @@ async def stream_subagent_task(
     # or with sub-agents running in parallel; they close when its task ends
     async with mcp_run_sessions():
         try:
-            run = await prepare_subagent_run(subagent_id, workspace_id)
+            run = await prepare_subagent_run(subagent_id, workspace_id, version_id, use_draft)
         except Exception as exc:
             logger.warning(f"[Sub-agent] Could not start '{subagent_id}': {exc}")
             yield {"type": "result", "output": f"Sub-agent could not start: {exc}", "ok": False}
@@ -253,7 +272,12 @@ class _DelegateArgs(BaseModel):
     )
 
 
-def build_delegate_tool(subagents: list[Agent], workspace_id: str) -> StructuredTool | None:
+def build_delegate_tool(
+    subagents: list[Agent],
+    workspace_id: str,
+    versions: dict[str, str | None] | None = None,
+    use_draft: bool = False,
+) -> StructuredTool | None:
     """Builds the ``delegate_task`` tool for the sub-agents of a chat agent.
 
     The tool carries an event stream factory in its metadata, which the tool loop uses to
@@ -263,12 +287,17 @@ def build_delegate_tool(subagents: list[Agent], workspace_id: str) -> Structured
     Args:
         subagents (list[Agent]): Sub-agents the agent may delegate to.
         workspace_id (str): Workspace of the delegating agent.
+        versions (dict[str, str | None] | None, optional): Version pinned per sub-agent id by
+            the delegating agent's published version. Defaults to None (active versions).
+        use_draft (bool, optional): Run sub-agent drafts (editor test runs). Defaults to
+            False.
 
     Returns:
         StructuredTool | None: The tool, or None without sub-agents.
     """
     if not subagents:
         return None
+    pins = versions or {}
     ids_by_name: dict[str, str] = {}
     for sub in subagents:
         ids_by_name.setdefault(sub.name, sub.id)
@@ -289,7 +318,13 @@ def build_delegate_tool(subagents: list[Agent], workspace_id: str) -> Structured
                 "ok": False,
             }
             return
-        async for evt in stream_subagent_task(subagent_id, workspace_id, str(args.get("task", ""))):
+        async for evt in stream_subagent_task(
+            subagent_id,
+            workspace_id,
+            str(args.get("task", "")),
+            version_id=pins.get(subagent_id),
+            use_draft=use_draft,
+        ):
             yield evt
 
     async def run(subagent: str, task: str) -> str:

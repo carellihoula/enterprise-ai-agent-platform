@@ -9,6 +9,8 @@ interface ConfigHeaderProps {
   /** Entity edited: "Agent" or "Sub-agent". */
   entityLabel?: string;
   backLabel?: string;
+  /** Publication status shown next to the title (e.g. a version badge). */
+  status?: React.ReactNode;
 }
 
 /**
@@ -20,13 +22,15 @@ export const ConfigHeader: React.FC<ConfigHeaderProps> = ({
   onNavigateToPlayground,
   entityLabel = "Agent",
   backLabel = "Back to Agents",
+  status,
 }) => {
   return (
     <div className="flex items-start sm:items-center justify-between gap-4 flex-col sm:flex-row pb-5 border-b border-zinc-200">
-      <div>
+      <div className="flex items-center gap-3 flex-wrap">
         <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
           {isEditing ? `Edit ${entityLabel}: ${assistantName || ""}` : `Create New ${entityLabel}`}
         </h1>
+        {status}
       </div>
 
       <Button

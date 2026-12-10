@@ -33,16 +33,24 @@ export const SubagentsView: React.FC<SubagentsViewProps> = ({
   onOpenSkills,
 }) => {
   const { hasPermission } = useAuth();
-  const { subagents, isLoading, createSubagent, updateSubagent, deleteSubagent } = useSubagents();
+  const { subagents, isLoading, createSubagent, updateSubagent, deleteSubagent, refreshSubagents } =
+    useSubagents();
   const [mode, setMode] = useState<Mode>({ view: "list" });
   const [toDelete, setToDelete] = useState<Agent | null>(null);
 
   if (mode.view === "edit") {
+    // [Fresh Copy] Read the edited sub-agent from the cache so version changes show at once
+    const editing = mode.subagent
+      ? subagents.find((item) => item.id === mode.subagent?.id) ?? mode.subagent
+      : null;
     return (
       <AssistantConfigView
         kind="subagent"
         config={config}
-        assistantToEdit={mode.subagent}
+        assistantToEdit={editing}
+        onVersionsChanged={async () => {
+          await refreshSubagents();
+        }}
         onSaveConfig={noop}
         onNavigateToPlayground={() => setMode({ view: "list" })}
         onCreateAssistant={async (payload: AgentCreatePayload) => {

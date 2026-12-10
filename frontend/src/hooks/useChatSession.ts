@@ -19,6 +19,8 @@ import { useRunStream } from "@/hooks/useRunStream";
 interface UseChatSessionOptions {
   modelConfig: ModelConfigState;
   activeAssistantId?: string;
+  /** Run the agent draft instead of its live version (editors testing changes). */
+  useDraft?: boolean;
   onSessionSelected?: () => void;
   onAssistantMatched?: (assistantId: string) => void;
 }
@@ -42,6 +44,7 @@ function hydrateMessages(detail: Session): Message[] {
 export function useChatSession({
   modelConfig,
   activeAssistantId,
+  useDraft = false,
   onSessionSelected,
   onAssistantMatched,
 }: UseChatSessionOptions) {
@@ -281,6 +284,7 @@ export function useChatSession({
       systemInstruction: modelConfig.systemPrompt,
       baseUrl,
       attachmentIds: attachmentsToSend.map((a) => a.id),
+      useDraft,
     });
   };
 

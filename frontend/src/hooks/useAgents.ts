@@ -6,6 +6,7 @@ import {
 } from "@/types/agent";
 import {
   fetchAgents,
+  fetchAgent,
   createAgentApi,
   updateAgentApi,
   deleteAgentApi,
@@ -26,6 +27,11 @@ export function useAgents({ onSyncModelConfig }: UseAgentsProps = {}) {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [activeAgent, setActiveAgent] = useState<Agent | null>(null);
   const [agentToEdit, setAgentToEdit] = useState<Agent | null>(null);
+  // [Stable Callbacks] Read the selection without re-creating refresh callbacks on each change
+  const activeAgentRef = useRef<Agent | null>(null);
+  useEffect(() => {
+    activeAgentRef.current = activeAgent;
+  }, [activeAgent]);
   const [isLoading, setIsLoading] = useState(true);
   const [availableProviderModels, setAvailableProviderModels] = useState<
     Record<string, string[]>
@@ -128,32 +134,39 @@ export function useAgents({ onSyncModelConfig }: UseAgentsProps = {}) {
     loadAgents();
   }, [loadAgents]);
 
+  // [Errors] Create and update reject on failure: the editor shows the message inline and
+  // must not publish or leave after a failed save. Success needs no toast, the view changes.
   const createAgent = async (payload: AgentCreatePayload) => {
-    try {
-      const created = await createAgentApi(payload);
-      setAgents((prev) => [created, ...prev]);
-      selectAgent(created);
-      setAgentToEdit(null);
-      toast.success(`Agent "${created.name}" created successfully.`, "Agent Created");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to create new agent.", "Creation Failed");
-    }
+    const created = await createAgentApi(payload);
+    setAgents((prev) => [created, ...prev]);
+    selectAgent(created);
+    setAgentToEdit(null);
   };
 
-  const updateAgent = async (id: string, payload: AgentUpdatePayload) => {
-    try {
-      const updated = await updateAgentApi(id, payload);
+  /** Writes a fresh copy of an agent into the list, the selection and the editor. */
+  const applyAgent = useCallback(
+    (updated: Agent) => {
       setAgents((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-      if (activeAgent?.id === updated.id) {
+      if (activeAgentRef.current?.id === updated.id) {
         setActiveAgent(updated);
         syncAgentToModelConfig(updated);
       }
-      setAgentToEdit(null);
-      toast.success(`Agent "${updated.name}" updated successfully.`, "Agent Updated");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update agent.", "Update Failed");
-    }
+      setAgentToEdit((current) => (current?.id === updated.id ? updated : current));
+    },
+    [syncAgentToModelConfig]
+  );
+
+  const updateAgent = async (id: string, payload: AgentUpdatePayload) => {
+    applyAgent(await updateAgentApi(id, payload));
   };
+
+  /** Reloads one agent, e.g. after publishing or restoring a version. */
+  const refreshAgent = useCallback(
+    async (id: string) => {
+      applyAgent(await fetchAgent(id));
+    },
+    [applyAgent]
+  );
 
   const deleteAgent = async (id: string) => {
     try {
@@ -183,6 +196,7 @@ export function useAgents({ onSyncModelConfig }: UseAgentsProps = {}) {
     selectAgentById,
     createAgent,
     updateAgent,
+    refreshAgent,
     deleteAgent,
     availableProviderModels,
     setAvailableProviderModels,

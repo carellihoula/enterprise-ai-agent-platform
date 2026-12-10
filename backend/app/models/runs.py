@@ -24,6 +24,7 @@ class AgentRun(Base):
         user_id (str | None): User who started the run; only they can follow or stop it.
         session_id (str | None): Conversation the run belongs to.
         agent_id (str | None): Executing agent.
+        agent_version_id (str | None): Published version that ran; None for a draft run.
         status (str): ``running``, ``completed``, ``failed``, ``cancelled`` or ``timed_out``.
         cancel_requested (bool): Set to stop the run from any backend instance.
         error (str | None): Failure message.
@@ -48,6 +49,8 @@ class AgentRun(Base):
     agent_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
+    # [Stable Key] No FK: run history must outlive a deleted agent and its versions
+    agent_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="running", index=True)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

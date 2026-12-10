@@ -140,6 +140,37 @@ def parse_skill_markdown(text: str) -> ParsedSkill:
     return ParsedSkill(name=name, description=description, instructions=instructions)
 
 
+def sync_agent_skills(
+    db: Session, agent_id: str, workspace_id: str, skill_ids: list[str]
+) -> list[str]:
+    """Replaces the skills of an agent, keeping only skills of its workspace.
+
+    Args:
+        db (Session): Database session.
+        agent_id (str): Agent UUID.
+        workspace_id (str): Workspace UUID; skills of other workspaces are ignored.
+        skill_ids (list[str]): Wanted skill UUIDs.
+
+    Returns:
+        list[str]: Skill UUIDs actually attached.
+    """
+    unique_ids = list(dict.fromkeys(sid.strip() for sid in skill_ids if sid.strip()))
+    valid_ids: list[str] = []
+    if unique_ids:
+        # [Tenant Isolation] A forged id from another workspace is silently dropped
+        rows = (
+            db.query(Skill.id)
+            .filter(Skill.workspace_id == workspace_id, Skill.id.in_(unique_ids))
+            .all()
+        )
+        found = {row[0] for row in rows}
+        valid_ids = [sid for sid in unique_ids if sid in found]
+    db.query(AgentSkill).filter(AgentSkill.agent_id == agent_id).delete(synchronize_session=False)
+    for sid in valid_ids:
+        db.add(AgentSkill(agent_id=agent_id, skill_id=sid))
+    return valid_ids
+
+
 def load_agent_skills(db: Session, agent: Agent | None) -> list[LoadedSkill]:
     """Loads the skills attached to an agent, scoped to its workspace.
 

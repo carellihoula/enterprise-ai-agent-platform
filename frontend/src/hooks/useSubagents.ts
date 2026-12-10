@@ -55,5 +55,7 @@ export function useSubagents() {
     updateSubagent: (id: string, payload: AgentUpdatePayload) =>
       updateMutation.mutateAsync({ id, payload }),
     deleteSubagent: deleteMutation.mutateAsync,
+    /** Reloads the list, e.g. after a sub-agent version was published or restored. */
+    refreshSubagents: () => queryClient.invalidateQueries({ queryKey: key }),
   };
 }

@@ -6,10 +6,10 @@
  * dynamic model lists, generation temperature, and system instructions.
  */
 
-import React from "react";
-import { Button } from "@/components/ui/button";
+import React, { useState } from "react";
 import { Alert } from "@/components/ui/alert";
-import { Plus, Check, Loader2 } from "lucide-react";
+import { PublishDialog, VersionStatusBadge, VersionsPanel } from "@/components/agent-versions";
+import { useAgentVersions, usePublishAgent } from "@/hooks/useAgentVersions";
 import {
   SUPPORTED_PROVIDERS,
   AssistantConfigViewProps,
@@ -28,6 +28,9 @@ import {
   SubagentsSection,
   SubagentSettingsEditor,
   RunLimitsEditor,
+  ConfigFooter,
+  EditorTabs,
+  type EditorTab,
 } from "./assistant-config";
 import { useAssistantConfig } from "./assistant-config/useAssistantConfig";
 
@@ -45,8 +48,15 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
   onOpenSkills,
   onOpenSubagents,
   kind = "agent",
+  onVersionsChanged,
 }) => {
   const isSubagent = kind === "subagent";
+  const editingId = assistantToEdit?.id ?? null;
+  const [tab, setTab] = useState<EditorTab>("config");
+  const [isPublishOpen, setIsPublishOpen] = useState(false);
+  const versions = useAgentVersions(editingId);
+  const publishSaved = usePublishAgent(onVersionsChanged);
+  const nextVersionNumber = (versions.data?.versions[0]?.number ?? 0) + 1;
   const {
     name,
     setName,
@@ -107,6 +117,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
     handleResetProviderModels,
     handleSubmitAssistant,
     handleCancelAssistant,
+    clearDraft,
   } = useAssistantConfig({
     config,
     assistantToEdit,
@@ -132,145 +143,158 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           onNavigateToPlayground={onNavigateToPlayground}
           entityLabel={isSubagent ? "Sub-agent" : "Agent"}
           backLabel={isSubagent ? "Back to Sub-agents" : "Back to Agents"}
+          status={
+            assistantToEdit && (
+              <VersionStatusBadge
+                activeVersionNumber={assistantToEdit.active_version_number}
+                hasUnpublishedChanges={assistantToEdit.has_unpublished_changes}
+              />
+            )
+          }
         />
 
-        {validationError && (
-          <Alert variant="destructive" className="py-2.5 px-4 text-xs font-medium">
-            {validationError}
-          </Alert>
+        {editingId && (
+          <EditorTabs tab={tab} onChange={setTab} versionCount={versions.data?.versions.length} />
         )}
 
-        {/* 1. Assistant Identity: Name, Description, Avatar, Default flag */}
-        <AssistantIdentityEditor
-          name={name}
-          setName={setName}
-          description={description}
-          setDescription={setDescription}
-          avatar={avatar}
-          setAvatar={setAvatar}
-          isDefault={isDefault}
-          setIsDefault={setIsDefault}
-          isSubagent={isSubagent}
-        />
-
-        {/* 1b. Agent Access & Sharing; sub-agents are usable by every workspace member */}
-        {!isSubagent && (
-          <AgentVisibilitySelector
-            visibility={visibility}
-            setVisibility={setVisibility}
-            sharedGroupIds={sharedGroupIds}
-            setSharedGroupIds={setSharedGroupIds}
-            sharedUserIds={sharedUserIds}
-            setSharedUserIds={setSharedUserIds}
+        {editingId && tab === "versions" ? (
+          <VersionsPanel
+            agentId={editingId}
+            entityLabel={isSubagent ? "Sub-agent" : "Agent"}
+            onAgentChanged={onVersionsChanged}
+            onDraftReplaced={async () => {
+              // [Rehydrate] Drop unsaved form edits so the form reloads the restored draft
+              clearDraft();
+            }}
           />
-        )}
-
-        {/* 2. Provider Selection */}
-        <ProviderSelector
-          selectedProviderId={selectedProviderId}
-          onSelectProvider={handleSelectProvider}
-        />
-
-        {/* 3. Model Selection (configured in Models menu) */}
-        <AgentModelSelector
-          selectedProviderId={selectedProviderId}
-          selectedProviderConfigId={selectedProviderConfigId}
-          onSelectProviderConfigId={setSelectedProviderConfigId}
-          activeModel={activeModel}
-          onSelectModel={setActiveModel}
-          onOpenModelsConfig={onOpenModelsConfig}
-        />
-
-        {/* 5. Temperature Hyperparameter */}
-        <TemperatureSlider
-          temperature={temperature}
-          onTemperatureChange={setTemperature}
-        />
-
-        {/* 5b. Native Reasoning Toggle & Default Effort */}
-        <ReasoningToggle
-          enabled={enableReasoning}
-          onChange={setEnableReasoning}
-          effort={reasoningEffort}
-          onEffortChange={setReasoningEffort}
-        />
-
-        {/* 6. System Instructions */}
-        <SystemPromptEditor
-          systemPrompt={systemPrompt}
-          onSystemPromptChange={setSystemPrompt}
-        />
-
-        {/* 7. Tools & Actions (including RAG, SQL, MCP, Builtin) */}
-        <ToolsEditor
-          tools={tools}
-          onChange={setTools}
-        />
-
-        {/* 7a. Skills the agent loads on demand */}
-        <SkillsSection skillIds={skillIds} onChange={setSkillIds} onOpenSkills={onOpenSkills} />
-
-        {/* 7a-bis. Sub-agents for chat agents (one level only), run limits for sub-agents */}
-        {isSubagent ? (
-          <SubagentSettingsEditor settings={subagentSettings} onChange={setSubagentSettings} />
         ) : (
           <>
-            <SubagentsSection
-              subagentIds={subagentIds}
-              onChange={setSubagentIds}
-              onOpenSubagents={onOpenSubagents}
+          {validationError && (
+            <Alert variant="destructive" className="py-2.5 px-4 text-xs font-medium">
+              {validationError}
+            </Alert>
+          )}
+
+          {/* 1. Assistant Identity: Name, Description, Avatar, Default flag */}
+          <AssistantIdentityEditor
+            name={name}
+            setName={setName}
+            description={description}
+            setDescription={setDescription}
+            avatar={avatar}
+            setAvatar={setAvatar}
+            isDefault={isDefault}
+            setIsDefault={setIsDefault}
+            isSubagent={isSubagent}
+          />
+
+          {/* 1b. Agent Access & Sharing; sub-agents are usable by every workspace member */}
+          {!isSubagent && (
+            <AgentVisibilitySelector
+              visibility={visibility}
+              setVisibility={setVisibility}
+              sharedGroupIds={sharedGroupIds}
+              setSharedGroupIds={setSharedGroupIds}
+              sharedUserIds={sharedUserIds}
+              setSharedUserIds={setSharedUserIds}
             />
-            <RunLimitsEditor limits={runLimits} onChange={setRunLimits} />
+          )}
+
+          {/* 2. Provider Selection */}
+          <ProviderSelector
+            selectedProviderId={selectedProviderId}
+            onSelectProvider={handleSelectProvider}
+          />
+
+          {/* 3. Model Selection (configured in Models menu) */}
+          <AgentModelSelector
+            selectedProviderId={selectedProviderId}
+            selectedProviderConfigId={selectedProviderConfigId}
+            onSelectProviderConfigId={setSelectedProviderConfigId}
+            activeModel={activeModel}
+            onSelectModel={setActiveModel}
+            onOpenModelsConfig={onOpenModelsConfig}
+          />
+
+          {/* 5. Temperature Hyperparameter */}
+          <TemperatureSlider
+            temperature={temperature}
+            onTemperatureChange={setTemperature}
+          />
+
+          {/* 5b. Native Reasoning Toggle & Default Effort */}
+          <ReasoningToggle
+            enabled={enableReasoning}
+            onChange={setEnableReasoning}
+            effort={reasoningEffort}
+            onEffortChange={setReasoningEffort}
+          />
+
+          {/* 6. System Instructions */}
+          <SystemPromptEditor
+            systemPrompt={systemPrompt}
+            onSystemPromptChange={setSystemPrompt}
+          />
+
+          {/* 7. Tools & Actions (including RAG, SQL, MCP, Builtin) */}
+          <ToolsEditor
+            tools={tools}
+            onChange={setTools}
+          />
+
+          {/* 7a. Skills the agent loads on demand */}
+          <SkillsSection skillIds={skillIds} onChange={setSkillIds} onOpenSkills={onOpenSkills} />
+
+          {/* 7a-bis. Sub-agents for chat agents (one level only), run limits for sub-agents */}
+          {isSubagent ? (
+            <SubagentSettingsEditor settings={subagentSettings} onChange={setSubagentSettings} />
+          ) : (
+            <>
+              <SubagentsSection
+                subagentIds={subagentIds}
+                onChange={setSubagentIds}
+                onOpenSubagents={onOpenSubagents}
+              />
+              <RunLimitsEditor limits={runLimits} onChange={setRunLimits} />
+            </>
+          )}
+
+          {/* 7b. Knowledge base files searched by the agent (RAG) */}
+          <KnowledgeSection
+            agentId={assistantToEdit?.id ?? null}
+            onOpenModelsConfig={onOpenModelsConfig}
+          />
+
+          {/* 8. Governance & Policies */}
+          <PoliciesEditor
+            policies={policies}
+            onChange={setPolicies}
+          />
+
+          <ConfigFooter
+            isEditing={!!assistantToEdit}
+            isSubagent={isSubagent}
+            isSubmitting={isSubmitting}
+            canSave={canSaveAgent}
+            savesDraft={Boolean(assistantToEdit?.active_version_id)}
+            onCancel={handleCancelAssistant}
+            onSave={() => handleSubmitAssistant()}
+            onSaveAndPublish={editingId ? () => setIsPublishOpen(true) : undefined}
+          />
           </>
         )}
 
-        {/* 7b. Knowledge base files searched by the agent (RAG) */}
-        <KnowledgeSection
-          agentId={assistantToEdit?.id ?? null}
-          onOpenModelsConfig={onOpenModelsConfig}
+        <PublishDialog
+          open={isPublishOpen}
+          onOpenChange={setIsPublishOpen}
+          nextNumber={nextVersionNumber}
+          savesFormFirst
+          isPublishing={isSubmitting}
+          onPublish={(note) => {
+            setIsPublishOpen(false);
+            handleSubmitAssistant((id) => publishSaved(id, note));
+          }}
         />
-
-        {/* 8. Governance & Policies */}
-        <PoliciesEditor
-          policies={policies}
-          onChange={setPolicies}
-        />
-
-        {/* Bottom Actions Footer */}
-        <div className="flex items-center justify-end gap-2.5 pt-4 pb-12">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleCancelAssistant}
-            className="text-xs rounded-md border-zinc-200 text-zinc-700 hover:bg-zinc-50 shadow-none px-4 py-1.5"
-          >
-            Cancel
-          </Button>
-
-          <Button
-            size="sm"
-            disabled={isSubmitting || !canSaveAgent}
-            onClick={handleSubmitAssistant}
-            className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 shadow-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {isSubmitting ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-            ) : assistantToEdit ? (
-              <Check className="w-3.5 h-3.5 text-white" />
-            ) : (
-              <Plus className="w-3.5 h-3.5 text-white" />
-            )}
-            <span>
-              {isSubmitting
-                ? "Saving..."
-                : assistantToEdit
-                ? "Save Changes"
-                : isSubagent
-                ? "Create Sub-agent"
-                : "Create Agent"}
-            </span>
-          </Button>
-        </div>
       </div>
     </div>
   );

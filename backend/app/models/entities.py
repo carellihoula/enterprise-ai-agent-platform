@@ -68,6 +68,8 @@ class Agent(Base):
             (``max_steps``, ``timeout_seconds``, ``output_format``); empty for chat agents.
         run_limits (dict[str, Any]): Chat agent run budget (``max_steps``, ``max_tokens``,
             ``timeout_seconds``); empty means the platform defaults.
+        active_version_id (str | None): Published version served to chat traffic; None while
+            the agent has never been published, in which case the draft is served.
         created_at (datetime): Creation timestamp with timezone.
         updated_at (datetime): Last modification timestamp with timezone.
     """
@@ -127,6 +129,9 @@ class Agent(Base):
     run_limits: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict, server_default="{}"
     )
+    # [No FK] agent_versions already references agents; a reverse FK would make the two tables
+    # depend on each other for inserts and deletes. The versioning service keeps it consistent.
+    active_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=current_utc_time, onupdate=current_utc_time

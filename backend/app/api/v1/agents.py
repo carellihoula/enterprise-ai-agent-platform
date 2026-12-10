@@ -36,8 +36,10 @@ from app.models.auth import (
 )
 from app.models.entities import Agent
 from app.models.knowledge import KnowledgeBase
-from app.models.skills import AgentSkill, Skill
+from app.models.skills import AgentSkill
+from app.services.agent_versions import VersionState, version_states
 from app.services.knowledge.ingestion import purge_knowledge_base
+from app.services.skills import sync_agent_skills
 from app.services.subagents import (
     SUBAGENT_KIND,
     subagent_ids_map,
@@ -117,37 +119,6 @@ def _agent_skill_ids_map(db: Session, agent_ids: list[str]) -> dict[str, list[st
     return mapping
 
 
-def _sync_agent_skills(
-    db: Session, agent_id: str, workspace_id: str, skill_ids: list[str]
-) -> list[str]:
-    """Replaces the skills of an agent, keeping only skills of its workspace.
-
-    Args:
-        db (Session): Database session.
-        agent_id (str): Agent UUID.
-        workspace_id (str): Workspace UUID; skills of other workspaces are ignored.
-        skill_ids (list[str]): Wanted skill UUIDs.
-
-    Returns:
-        list[str]: Skill UUIDs actually attached.
-    """
-    unique_ids = list(dict.fromkeys(sid.strip() for sid in skill_ids if sid.strip()))
-    valid_ids: list[str] = []
-    if unique_ids:
-        # [Tenant Isolation] A forged id from another workspace is silently dropped
-        rows = (
-            db.query(Skill.id)
-            .filter(Skill.workspace_id == workspace_id, Skill.id.in_(unique_ids))
-            .all()
-        )
-        found = {row[0] for row in rows}
-        valid_ids = [sid for sid in unique_ids if sid in found]
-    db.query(AgentSkill).filter(AgentSkill.agent_id == agent_id).delete(synchronize_session=False)
-    for sid in valid_ids:
-        db.add(AgentSkill(agent_id=agent_id, skill_id=sid))
-    return valid_ids
-
-
 def _require_subagent_description(description: str | None) -> None:
     """Rejects a sub-agent without a description.
 
@@ -212,7 +183,7 @@ def _can_access_agent(
     return False
 
 
-def _can_modify_agent(agent: Agent, ctx: AuthContext) -> bool:
+def can_modify_agent(agent: Agent, ctx: AuthContext) -> bool:
     """Restricts agent edits/deletions to workspace admins/owners or the agent's creator."""
     return ctx.role in {"owner", "admin"} or agent.created_by == ctx.user_id
 
@@ -282,6 +253,25 @@ def _creator_info_map(db: Session, user_ids: list[str | None]) -> dict[str, tupl
     return {uid: (full_name, email) for uid, full_name, email in rows}
 
 
+def _version_state(
+    db: Session, record: Agent, skill_ids: list[str], subagent_ids: list[str]
+) -> VersionState | None:
+    """Computes the publication state of one agent.
+
+    Args:
+        db (Session): Database session.
+        record (Agent): Agent draft.
+        skill_ids (list[str]): Attached skill ids.
+        subagent_ids (list[str]): Attached sub-agent ids.
+
+    Returns:
+        VersionState | None: State, or None when the agent cannot be found in the batch.
+    """
+    return version_states(db, [record], {record.id: skill_ids}, {record.id: subagent_ids}).get(
+        record.id
+    )
+
+
 def _to_response(
     agent: Agent,
     shared_group_ids: list[str] | None = None,
@@ -289,6 +279,7 @@ def _to_response(
     creator_info: tuple[str | None, str] | None = None,
     skill_ids: list[str] | None = None,
     subagent_ids: list[str] | None = None,
+    version_state: VersionState | None = None,
 ) -> AgentResponse:
     """Converts an Agent ORM entity into a public AgentResponse schema with masked credentials.
 
@@ -299,6 +290,7 @@ def _to_response(
         creator_info (tuple[str | None, str] | None): Creator name and email.
         skill_ids (list[str] | None): Skills attached to the agent.
         subagent_ids (list[str] | None): Sub-agents the agent may delegate to.
+        version_state (VersionState | None): Publication state; None means never published.
 
     Returns:
         AgentResponse: Public response schema with masked API key credentials.
@@ -357,6 +349,9 @@ def _to_response(
         subagent_settings=subagent_settings_of(agent) if agent.kind == SUBAGENT_KIND else None,
         run_limits=AgentRunLimits.model_validate(agent.run_limits or {}),
         has_api_key=bool(agent.api_key_encrypted),
+        active_version_id=version_state.active_version_id if version_state else None,
+        active_version_number=version_state.active_version_number if version_state else None,
+        has_unpublished_changes=(version_state.has_unpublished_changes if version_state else False),
         created_at=agent.created_at,
         updated_at=agent.updated_at,
     )
@@ -402,6 +397,7 @@ def list_agents(
     creators_map = _creator_info_map(db, [r.created_by for r in visible])
     skills_map = _agent_skill_ids_map(db, [r.id for r in visible])
     subagents_map = subagent_ids_map(db, [r.id for r in visible])
+    states = version_states(db, visible, skills_map, subagents_map)
     return [
         _to_response(
             r,
@@ -410,6 +406,7 @@ def list_agents(
             creators_map.get(r.created_by) if r.created_by else None,
             skills_map.get(r.id, []),
             subagents_map.get(r.id, []),
+            states.get(r.id),
         )
         for r in visible
     ]
@@ -492,7 +489,7 @@ def create_agent(
         if is_shared
         else []
     )
-    skill_ids = _sync_agent_skills(db, record.id, ctx.workspace_id, payload.skill_ids)
+    skill_ids = sync_agent_skills(db, record.id, ctx.workspace_id, payload.skill_ids)
     subagent_ids = sync_agent_subagents(db, record, ctx.workspace_id, payload.subagent_ids)
     record_audit_event(
         db=db,
@@ -514,6 +511,7 @@ def create_agent(
         creators_map.get(record.created_by) if record.created_by else None,
         skill_ids,
         subagent_ids,
+        _version_state(db, record, skill_ids, subagent_ids),
     )
 
 
@@ -541,13 +539,16 @@ def get_agent(
             detail=f"Agent '{agent_id}' not found",
         )
     creators_map = _creator_info_map(db, [record.created_by])
+    record_skills = _agent_skill_ids_map(db, [record.id]).get(record.id, [])
+    record_subagents = subagent_ids_map(db, [record.id]).get(record.id, [])
     return _to_response(
         record,
         shared_ids,
         shared_uids,
         creators_map.get(record.created_by) if record.created_by else None,
-        _agent_skill_ids_map(db, [record.id]).get(record.id, []),
-        subagent_ids_map(db, [record.id]).get(record.id, []),
+        record_skills,
+        record_subagents,
+        _version_state(db, record, record_skills, record_subagents),
     )
 
 
@@ -567,7 +568,7 @@ def update_agent(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Agent '{agent_id}' not found",
         )
-    if not _can_modify_agent(record, ctx):
+    if not can_modify_agent(record, ctx):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only workspace admins or the agent creator can modify this agent.",
@@ -661,7 +662,7 @@ def update_agent(
         shared_uids = _agent_user_ids_map(db, [record.id]).get(record.id, [])
 
     if payload.skill_ids is not None:
-        _sync_agent_skills(db, record.id, ctx.workspace_id, payload.skill_ids)
+        sync_agent_skills(db, record.id, ctx.workspace_id, payload.skill_ids)
     if payload.subagent_ids is not None:
         sync_agent_subagents(db, record, ctx.workspace_id, payload.subagent_ids)
     if payload.run_limits is not None and record.kind != SUBAGENT_KIND:
@@ -671,13 +672,16 @@ def update_agent(
     db.refresh(record)
 
     creators_map = _creator_info_map(db, [record.created_by])
+    record_skills = _agent_skill_ids_map(db, [record.id]).get(record.id, [])
+    record_subagents = subagent_ids_map(db, [record.id]).get(record.id, [])
     return _to_response(
         record,
         shared_ids,
         shared_uids,
         creators_map.get(record.created_by) if record.created_by else None,
-        _agent_skill_ids_map(db, [record.id]).get(record.id, []),
-        subagent_ids_map(db, [record.id]).get(record.id, []),
+        record_skills,
+        record_subagents,
+        _version_state(db, record, record_skills, record_subagents),
     )
 
 
@@ -706,7 +710,7 @@ def delete_agent(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Agent '{agent_id}' not found",
         )
-    if not _can_modify_agent(record, ctx):
+    if not can_modify_agent(record, ctx):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only workspace admins or the agent creator can delete this agent.",

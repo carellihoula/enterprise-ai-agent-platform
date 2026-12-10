@@ -23,6 +23,8 @@ class TelemetryContext:
         workspace_id (str): Owning Workspace UUID; required for any persisted record.
         user_id (str | None, optional): Triggering user UUID. Defaults to None.
         agent_id (str | None, optional): Executing agent UUID. Defaults to None.
+        agent_version_id (str | None, optional): Published version of that agent; None for a
+            draft. Defaults to None.
         session_id (str | None, optional): Conversation session UUID. Defaults to None.
         kind (str, optional): Purpose of the LLM calls made in this scope. Defaults to "chat".
         provider_config_id (str | None, optional): Workspace provider configuration used for
@@ -36,6 +38,7 @@ class TelemetryContext:
     workspace_id: str
     user_id: str | None = None
     agent_id: str | None = None
+    agent_version_id: str | None = None
     session_id: str | None = None
     kind: str = "chat"
     provider_config_id: str | None = None

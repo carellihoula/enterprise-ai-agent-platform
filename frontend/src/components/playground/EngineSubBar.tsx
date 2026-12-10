@@ -4,6 +4,8 @@ import { ModelConfigState } from "@/types/chat";
 interface EngineSubBarProps {
   modelConfig: ModelConfigState;
   onToggleViewMode: () => void;
+  /** Optional control shown before the engine badge (e.g. live/draft switch). */
+  leading?: React.ReactNode;
 }
 
 /**
@@ -12,9 +14,11 @@ interface EngineSubBarProps {
 export const EngineSubBar: React.FC<EngineSubBarProps> = ({
   modelConfig,
   onToggleViewMode,
+  leading,
 }) => {
   return (
-    <div className="px-6 py-1.5 flex items-center justify-end shrink-0 bg-white">
+    <div className="px-6 py-1.5 flex items-center justify-end gap-2 shrink-0 bg-white">
+      {leading}
       <button
         type="button"
         onClick={onToggleViewMode}

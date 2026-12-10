@@ -415,6 +415,7 @@ class UsageRecorderCallback(AsyncCallbackHandler):
             workspace_id=ctx.workspace_id,
             user_id=ctx.user_id,
             agent_id=ctx.agent_id,
+            agent_version_id=ctx.agent_version_id,
             session_id=ctx.session_id,
             trace_id=trace_id,
             span_id=span_id,

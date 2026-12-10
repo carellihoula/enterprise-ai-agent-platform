@@ -65,6 +65,39 @@ after reading untrusted content (on by default), and redaction of sensitive data
 
 Editing an agent needs the **builder** role or above (see [roles](administration.md#roles)).
 
+## Versions
+
+An agent is an editable **draft** until you publish it. **Save & publish** freezes the draft into
+an immutable version (v1, v2, …) and serves it to chat users at once. Later saves only change the
+draft: users keep the live version until the next publish.
+
+A version freezes everything that changes how the agent behaves: instructions, model and its
+settings, tools, knowledge sources, policies, run limits, the **content** of its skills, and its
+sub-agents, each **pinned to one of its own versions** (a sub-agent that was never published gets
+its first version at the same time). Credentials, avatar and sharing are not versioned: rotating
+an API key or sharing an agent never needs a release. Knowledge base documents are data, not
+configuration: they keep evolving under every version.
+
+The **Versions** tab of the editor lists every version with its author, release note, usage
+(conversations, runs, failures and cost of the agent's own model calls) and content hash, and
+offers:
+
+| Operation | Effect |
+|---|---|
+| **Make live** | Serves an older version again (rollback), or a newer one after a rollback. The draft is not touched. |
+| **Restore to draft** | Copies a version into the draft to rework it. Users keep the live version. |
+| **Discard draft changes** | Puts the live version back into the draft. |
+| **Compare** | Shows the changed settings and the instructions line by line, between any two versions or a version and the draft. |
+
+In the **Playground**, an editor of a published agent can switch between **Live** and **Draft**
+to try unpublished changes; everyone else always gets the live version. Runs, conversations and
+model calls record the version that produced them (draft runs record none), so
+[Logs & Traces](observability.md) can tell which version gave an answer.
+
+Every version has a UUID, used by runs and the API, and a number for people. The API accepts
+both (`/agents/{id}/versions/3` or `/agents/{id}/versions/{uuid}`). An agent that was never
+published runs its draft, as before versioning existed.
+
 ## Kinds of agents
 
 - **Chat agents** talk to people in the Playground and through the [API](api.md).

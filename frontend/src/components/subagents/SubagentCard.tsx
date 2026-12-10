@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { getAssistantIcon } from "@/components/assistants";
 import { useAuth } from "@/contexts/AuthContext";
 import { DEFAULT_SUBAGENT_SETTINGS, type Agent } from "@/types/agent";
+import { VersionStatusBadge } from "@/components/agent-versions";
 
 interface SubagentCardProps {
   subagent: Agent;
@@ -29,7 +30,13 @@ const BaseSubagentCard: React.FC<SubagentCardProps> = ({ subagent, onEdit, onDel
             {getAssistantIcon(subagent.avatar)}
           </div>
           <div className="min-w-0">
-            <h3 className="truncate text-xs font-semibold text-zinc-900">{subagent.name}</h3>
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="truncate text-xs font-semibold text-zinc-900">{subagent.name}</h3>
+              <VersionStatusBadge
+                activeVersionNumber={subagent.active_version_number}
+                hasUnpublishedChanges={subagent.has_unpublished_changes}
+              />
+            </div>
             <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
               {subagent.model?.provider_id} / {subagent.model?.model_name}
             </p>

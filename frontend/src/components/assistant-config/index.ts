@@ -16,3 +16,5 @@ export * from "./AgentVisibilitySelector";
 export * from "./knowledge";
 export * from "./skills";
 export * from "./subagents";
+export { ConfigFooter } from "./ConfigFooter";
+export { EditorTabs, type EditorTab } from "./EditorTabs";

@@ -92,4 +92,6 @@ export interface AssistantConfigViewProps {
   onOpenSubagents?: () => void;
   /** `subagent` edits a sub-agent instead of a chat agent. */
   kind?: AgentKind;
+  /** Reloads the edited agent after a version change (publish, rollback, restore). */
+  onVersionsChanged?: (agentId: string) => void | Promise<void>;
 }

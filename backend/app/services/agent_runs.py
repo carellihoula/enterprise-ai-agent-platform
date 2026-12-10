@@ -229,6 +229,7 @@ def start_run(
     produce: ProduceEvents,
     finish: FinishTurn,
     timeout_seconds: float,
+    agent_version_id: str | None = None,
 ) -> str:
     """Creates a run and starts executing it in the background.
 
@@ -240,6 +241,8 @@ def start_run(
         produce (ProduceEvents): Produces the client events of the turn.
         finish (FinishTurn): Saves the turn at the end.
         timeout_seconds (float): Wall-clock limit.
+        agent_version_id (str | None, optional): Published agent version; None for a draft.
+            Defaults to None.
 
     Returns:
         str: Run UUID.
@@ -250,6 +253,7 @@ def start_run(
             user_id=user_id,
             session_id=session_id,
             agent_id=agent_id,
+            agent_version_id=agent_version_id,
             status=RUNNING,
         )
         db.add(run)
