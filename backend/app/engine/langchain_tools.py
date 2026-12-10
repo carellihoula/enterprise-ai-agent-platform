@@ -1173,6 +1173,7 @@ async def run_agent_tool_loop(
                     "arguments": {},
                     "call_id": review_id,
                 }
+                review_started = time.perf_counter()
                 complete, issues, review_tokens = await _review_draft(
                     bound_model, turn_messages, draft
                 )
@@ -1181,7 +1182,7 @@ async def run_agent_tool_loop(
                     "type": "tool_end",
                     "tool_name": REVIEW_TOOL,
                     "ok": complete,
-                    "latency_ms": 0,
+                    "latency_ms": int((time.perf_counter() - review_started) * 1000),
                     "output": "Complete" if complete else "Gaps found: " + "; ".join(issues),
                     "call_id": review_id,
                 }

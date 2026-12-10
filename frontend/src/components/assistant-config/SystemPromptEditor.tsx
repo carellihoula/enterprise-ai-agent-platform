@@ -18,7 +18,7 @@ export const SystemPromptEditor: React.FC<SystemPromptEditorProps> = ({
     <div className="space-y-3 pb-6">
       <div className="flex items-center justify-between">
         <Label className="text-xs font-semibold text-zinc-900 tracking-tight">
-          5. Agent Instructions (Prompt Persona)
+          Agent Instructions (Prompt Persona)
         </Label>
         <span className="text-[11px] font-mono text-zinc-400">
           Core behavioral instructions

@@ -38,7 +38,7 @@ export const ModelListManager: React.FC<ModelListManagerProps> = ({
       <div className="flex items-center justify-between">
         <div>
           <Label className="text-xs font-semibold text-zinc-900 tracking-tight">
-            3. Models for {currentProviderDef.name} ({currentModelList.length})
+            Models for {currentProviderDef.name} ({currentModelList.length})
           </Label>
           <p className="text-[11px] text-zinc-500 mt-0.5">
             Configure your active model catalog. Click any model to activate it.

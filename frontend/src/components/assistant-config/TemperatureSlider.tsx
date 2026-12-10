@@ -21,7 +21,7 @@ export const TemperatureSlider: React.FC<TemperatureSliderProps> = ({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Label className="text-xs font-semibold text-zinc-900 tracking-tight flex items-center gap-2">
-            <span>4. Sampling Temperature</span>
+            <span>Sampling Temperature</span>
             <span className="font-mono text-[11px] bg-zinc-100 text-zinc-800 border border-zinc-200 px-2 py-0.5 rounded-md font-medium">
               {temperature.toFixed(2)}
             </span>

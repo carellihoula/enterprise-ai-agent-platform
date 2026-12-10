@@ -22,6 +22,26 @@ import { cn } from "@/lib/utils";
 import { AssistantCardProps } from "./types";
 
 /**
+ * Lists what an agent can use, for the card footer: tools, skills and sub-agents.
+ *
+ * Args:
+ *   assistant (Assistant): Agent shown on the card.
+ *
+ * Returns:
+ *   string[]: Tags such as "2 tools", "1 skill", "3 sub-agents"; empty counts are left out.
+ */
+function capabilityTags(assistant: AssistantCardProps["assistant"]): string[] {
+  const counts: Array<[number, string, string]> = [
+    [assistant.tools?.length ?? 0, "tool", "tools"],
+    [assistant.skill_ids?.length ?? 0, "skill", "skills"],
+    [assistant.subagent_ids?.length ?? 0, "sub-agent", "sub-agents"],
+  ];
+  return counts
+    .filter(([count]) => count > 0)
+    .map(([count, one, many]) => `${count} ${count === 1 ? one : many}`);
+}
+
+/**
  * Maps avatar string identifiers to Lucide React SVG components.
  */
 export function getAssistantIcon(avatar?: string | null) {
@@ -122,6 +142,34 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
               </p>
             </div>
           </div>
+
+          {(canEdit || (canDelete && !assistant.is_default)) && (
+            <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+              {canEdit && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onEdit?.(assistant)}
+                  title="Edit assistant"
+                  className="h-6 w-6 p-0 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-md"
+                >
+                  <Pencil className="w-3 h-3" />
+                </Button>
+              )}
+
+              {canDelete && !assistant.is_default && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onDelete?.(assistant)}
+                  title="Delete assistant"
+                  className="h-6 w-6 p-0 text-zinc-400 hover:text-rose-600 hover:bg-zinc-100 rounded-md"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </Button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Description & System Prompt Snippet */}
@@ -130,47 +178,23 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
         </p>
       </div>
 
-      {/* Footer: Metadata Tags & Action Buttons */}
+      {/* Footer: Metadata Tags & Chat Button */}
       <div className="pt-2.5 border-t border-zinc-100 flex items-center justify-between gap-2 mt-auto">
         <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
           <span>T: {assistant.model?.temperature ?? assistant.temperature ?? 0.7}</span>
-          {assistant.tools && assistant.tools.length > 0 && (
-            <span className="px-1.5 py-0.2 bg-zinc-100 rounded text-zinc-600">
-              {assistant.tools.length} tools
+          {capabilityTags(assistant).map((tag) => (
+            <span key={tag} className="px-1.5 py-0.2 bg-zinc-100 rounded text-zinc-600">
+              {tag}
             </span>
-          )}
+          ))}
         </div>
 
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-          {canEdit && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onEdit?.(assistant)}
-              title="Edit assistant"
-              className="h-6 w-6 p-0 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-md"
-            >
-              <Pencil className="w-3 h-3" />
-            </Button>
-          )}
-
-          {canDelete && !assistant.is_default && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onDelete?.(assistant)}
-              title="Delete assistant"
-              className="h-6 w-6 p-0 text-zinc-400 hover:text-rose-600 hover:bg-zinc-100 rounded-md"
-            >
-              <Trash2 className="w-3 h-3" />
-            </Button>
-          )}
-
           {canChat && (
             <Button
               size="sm"
               onClick={() => onChatWithAssistant?.(assistant)}
-              className="h-6 px-2.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium rounded-md gap-1 transition-colors ml-1"
+              className="h-6 px-2.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium rounded-md gap-1 transition-colors"
             >
               <MessageSquare className="w-3 h-3 text-white" />
               <span>Chat</span>

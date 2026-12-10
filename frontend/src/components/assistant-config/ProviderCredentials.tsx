@@ -64,7 +64,7 @@ export const ProviderCredentials: React.FC<ProviderCredentialsProps> = ({
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2">
           <Label className="text-xs font-semibold text-zinc-900">
-            2. Credentials: {currentProviderDef.name}
+            Credentials: {currentProviderDef.name}
           </Label>
         </div>
 
