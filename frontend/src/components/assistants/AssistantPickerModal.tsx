@@ -164,13 +164,13 @@ export const AssistantPickerModal: React.FC<AssistantPickerModalProps> = ({
                           {assistant.name}
                         </span>
                         {isActive && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium px-1.5 py-0.2 rounded-full bg-zinc-300 text-zinc-900 border border-zinc-400">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium px-1.5 py-0.2 rounded-full bg-zinc-300 text-zinc-900 border border-zinc-400">
                             <Check className="w-2.5 h-2.5 text-zinc-900" />
                             Active
                           </span>
                         )}
                       </div>
-                      <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border truncate max-w-[120px] ${
+                      <span className={`text-[11px] font-mono px-1.5 py-0.5 rounded border truncate max-w-[120px] ${
                         isActive
                           ? "bg-white text-zinc-900 border-zinc-300"
                           : "text-zinc-500 bg-zinc-100 border-zinc-200"
@@ -179,7 +179,7 @@ export const AssistantPickerModal: React.FC<AssistantPickerModalProps> = ({
                       </span>
                     </div>
 
-                    <p className="text-[11px] text-zinc-500 line-clamp-1 mt-1 leading-relaxed">
+                    <p className="text-[12px] text-zinc-500 line-clamp-1 mt-1 leading-relaxed">
                       {assistant.description || assistant.system_prompt || "No custom instructions."}
                     </p>
                   </div>

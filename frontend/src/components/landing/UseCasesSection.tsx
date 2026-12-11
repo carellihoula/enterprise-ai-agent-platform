@@ -52,16 +52,16 @@ export const UseCasesSection: React.FC = () => {
           </h3>
           <div className="mt-6 space-y-4">
             <div>
-              <p className="font-mono text-[11px] text-(--lp-subtle)">request</p>
+              <p className="font-mono text-[12px] text-(--lp-subtle)">request</p>
               <p className="mt-1 text-[15px]">“{active.prompt}”</p>
             </div>
             <div>
-              <p className="font-mono text-[11px] text-(--lp-subtle)">tools</p>
+              <p className="font-mono text-[12px] text-(--lp-subtle)">tools</p>
               <ul className="mt-1.5 flex flex-wrap gap-2">
                 {active.tools.map((tool) => (
                   <li
                     key={tool}
-                    className="rounded border border-(--lp-border) bg-(--lp-bg-alt) px-2 py-0.5 font-mono text-[12px]"
+                    className="rounded border border-(--lp-border) bg-(--lp-bg-alt) px-2 py-0.5 font-mono text-xs"
                   >
                     {tool}
                   </li>
@@ -69,7 +69,7 @@ export const UseCasesSection: React.FC = () => {
               </ul>
             </div>
             <div>
-              <p className="font-mono text-[11px] text-(--lp-subtle)">result</p>
+              <p className="font-mono text-[12px] text-(--lp-subtle)">result</p>
               <p className="mt-1 text-[15px] leading-relaxed text-(--lp-muted)">{active.outcome}</p>
             </div>
           </div>

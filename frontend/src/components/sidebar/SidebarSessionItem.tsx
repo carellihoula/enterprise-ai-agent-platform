@@ -33,7 +33,7 @@ const BaseSidebarSessionItem: React.FC<SidebarSessionItemProps> = ({
           isSelected ? "text-zinc-900" : "text-zinc-400",
         )}
       />
-      <span className="truncate flex-1 pr-4 text-[11px]">{session.title}</span>
+      <span className="truncate flex-1 pr-4 text-[12px]">{session.title}</span>
       <Button
         variant="ghost"
         size="icon"

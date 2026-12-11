@@ -31,14 +31,14 @@ function NestedToolRow({ step }: { step: ToolExecutionBadge }) {
   return (
     <li className="flex items-center gap-2 py-1">
       <Wrench className="h-3 w-3 shrink-0 text-zinc-400" />
-      <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+      <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600">
         {server}
       </span>
       <span className="truncate font-mono text-xs text-zinc-800">{fn}</span>
       <span className="ml-auto flex shrink-0 items-center gap-2">
         <StatusIcon status={step.status} />
         {step.status !== "running" && step.latencyMs !== undefined && (
-          <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+          <span className="font-mono text-[12px] tabular-nums text-zinc-400">
             {formatDuration(step.latencyMs)}
           </span>
         )}
@@ -95,16 +95,16 @@ export const SubagentTraceStep: React.FC<SubagentTraceStepProps> = ({
               expanded && "rotate-90",
             )}
           />
-          <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600">
+          <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[12px] font-medium text-zinc-600">
             Sub-agent
           </span>
-          <span className="truncate text-[13px] font-medium text-zinc-900">{subagent}</span>
+          <span className="truncate text-sm font-medium text-zinc-900">{subagent}</span>
           {!expanded && task && (
             <span className="hidden flex-1 truncate text-xs text-zinc-400 sm:inline">{task}</span>
           )}
           <span className="ml-auto flex shrink-0 items-center gap-2">
             {children.length > 0 && (
-              <span className="font-mono text-[11px] text-zinc-400">
+              <span className="font-mono text-[12px] text-zinc-400">
                 {children.length} tool{children.length === 1 ? "" : "s"}
               </span>
             )}
@@ -121,7 +121,7 @@ export const SubagentTraceStep: React.FC<SubagentTraceStepProps> = ({
           <div className="space-y-2.5 border-t border-zinc-200 bg-zinc-50/40 px-3 py-2.5">
             {task && (
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                   Task
                 </p>
                 <p className="mt-0.5 whitespace-pre-wrap text-xs text-zinc-700">{task}</p>
@@ -152,7 +152,7 @@ export const SubagentTraceStep: React.FC<SubagentTraceStepProps> = ({
               <div>
                 <p
                   className={cn(
-                    "text-[10px] font-semibold uppercase tracking-wider",
+                    "text-[11px] font-semibold uppercase tracking-wider",
                     isError ? "text-red-600" : "text-zinc-500",
                   )}
                 >

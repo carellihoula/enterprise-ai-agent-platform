@@ -65,14 +65,14 @@ const AgentCapabilities: React.FC<{ agent: CardAgent }> = ({ agent }) => {
   ].filter((item) => item.count > 0);
 
   if (items.length === 0) {
-    return <span className="text-[11px] text-zinc-400">No tools</span>;
+    return <span className="text-[12px] text-zinc-400">No tools</span>;
   }
   return (
     <div className="flex items-center gap-1.5 min-w-0">
       {items.map(({ icon: Icon, count, label }) => (
         <Tooltip key={label}>
           <TooltipTrigger asChild>
-            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-zinc-50 ring-1 ring-inset ring-zinc-200 text-[11px] font-medium text-zinc-700 cursor-default">
+            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-zinc-50 ring-1 ring-inset ring-zinc-200 text-[12px] font-medium text-zinc-700 cursor-default">
               <Icon className="w-3 h-3 text-zinc-500" />
               <span className="tabular-nums">{count}</span>
             </span>
@@ -159,7 +159,7 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
               hasUnpublishedChanges={assistant.has_unpublished_changes}
             />
             <SimpleTooltip content={`${provider} / ${modelName}`}>
-              <span className="text-[11px] text-zinc-500 truncate">{modelName}</span>
+              <span className="text-[12px] text-zinc-500 truncate">{modelName}</span>
             </SimpleTooltip>
           </div>
         </div>
@@ -205,7 +205,7 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
         )}
       </div>
 
-      <p className="text-[13px] text-zinc-600 line-clamp-2 leading-relaxed min-h-[2.6rem]">
+      <p className="text-sm text-zinc-600 line-clamp-2 leading-relaxed min-h-[2.6rem]">
         {assistant.description ||
           assistant.instructions ||
           assistant.system_prompt ||
@@ -218,7 +218,7 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
           {!isPersonalWorkspace && <VisibilityIcon visibility={assistant.visibility} />}
           <AgentCapabilities agent={assistant} />
           {!isPersonalWorkspace && creator && (
-            <span className="text-[11px] text-zinc-400 truncate">by {creator}</span>
+            <span className="text-[12px] text-zinc-400 truncate">by {creator}</span>
           )}
         </div>
         {canChat && (

@@ -22,7 +22,7 @@ export const CapabilitiesSection: React.FC = () => (
           key={capability.title}
           className="border-b border-r border-(--lp-border) p-6 transition-colors hover:bg-(--lp-bg-alt) sm:p-7"
         >
-          <p className="font-mono text-[11px] text-(--lp-subtle)">{String(index + 1).padStart(2, "0")}</p>
+          <p className="font-mono text-[12px] text-(--lp-subtle)">{String(index + 1).padStart(2, "0")}</p>
           <h3 className="mt-6 text-lg font-semibold tracking-tight">{capability.title}</h3>
           <p className="mt-2 text-[15px] leading-relaxed text-(--lp-muted)">{capability.description}</p>
         </article>

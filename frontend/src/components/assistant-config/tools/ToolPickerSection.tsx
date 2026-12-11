@@ -59,7 +59,7 @@ export const ToolPickerSection: React.FC<ToolPickerSectionProps> = ({
         <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
           <Icon className="h-3.5 w-3.5 text-zinc-500" />
           <span>{title}</span>
-          <Badge variant="secondary" className="text-[10px]">
+          <Badge variant="secondary" className="text-[11px]">
             {selected.size}/{items.length}
           </Badge>
         </div>
@@ -97,7 +97,7 @@ export const ToolPickerSection: React.FC<ToolPickerSectionProps> = ({
             <Badge
               key={name}
               variant="secondary"
-              className="gap-1 pr-1.5 font-mono text-[11px] font-medium"
+              className="gap-1 pr-1.5 font-mono text-[12px] font-medium"
             >
               <span>{name}</span>
               <button

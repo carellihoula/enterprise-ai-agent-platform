@@ -59,7 +59,7 @@ export const DeleteSkillDialog: React.FC<DeleteSkillDialogProps> = ({ skill, onC
           ? ` ${skill.agent_count} agent${skill.agent_count === 1 ? "" : "s"} will no longer be able to use it.`
           : " No agent uses it."}
       </p>
-      {error && <p className="mt-2 text-[11px] text-red-600">{error}</p>}
+      {error && <p className="mt-2 text-[12px] text-red-600">{error}</p>}
     </GenericModal>
   );
 };

@@ -59,7 +59,7 @@ export const SubagentSettingsEditor: React.FC<SubagentSettingsEditorProps> = ({
           }
           className="h-8 text-xs"
         />
-        <p className="text-[11px] text-zinc-500">Tool-calling rounds per task (1 to 25).</p>
+        <p className="text-[12px] text-zinc-500">Tool-calling rounds per task (1 to 25).</p>
       </div>
       <div className="space-y-1">
         <Label htmlFor="subagent-timeout" className="text-xs font-medium text-zinc-700">
@@ -79,7 +79,7 @@ export const SubagentSettingsEditor: React.FC<SubagentSettingsEditorProps> = ({
           }
           className="h-8 text-xs"
         />
-        <p className="text-[11px] text-zinc-500">Stops the task after this time (10 to 600).</p>
+        <p className="text-[12px] text-zinc-500">Stops the task after this time (10 to 600).</p>
       </div>
     </div>
 

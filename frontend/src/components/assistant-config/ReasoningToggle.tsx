@@ -38,7 +38,7 @@ export const ReasoningToggle: React.FC<ReasoningToggleProps> = ({
             <Brain className="w-3.5 h-3.5 text-zinc-600" />
             <span>Native Reasoning / Thinking Tokens</span>
           </Label>
-          <p className="text-[11px] text-zinc-500">
+          <p className="text-[12px] text-zinc-500">
             Enable only for reasoning-capable models to request provider thinking blocks without model-name heuristics.
           </p>
         </div>
@@ -55,7 +55,7 @@ export const ReasoningToggle: React.FC<ReasoningToggleProps> = ({
             <Label className="text-xs font-medium text-zinc-800">
               Default Reasoning Effort
             </Label>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12px] text-zinc-500">
               Default thinking depth used in conversations (can be overridden per message).
             </p>
           </div>

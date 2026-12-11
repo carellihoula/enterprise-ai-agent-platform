@@ -32,7 +32,7 @@ export const ApprovalPromptCard: React.FC<ApprovalPromptCardProps> = ({
             <div className="min-w-0 space-y-1">
               <div className="text-xs font-semibold text-amber-950">
                 Human approval required for{" "}
-                <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px]">
+                <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[12px]">
                   {approval.toolName}
                 </code>
               </div>
@@ -42,7 +42,7 @@ export const ApprovalPromptCard: React.FC<ApprovalPromptCardProps> = ({
                 </p>
               )}
               {formattedArgs && (
-                <pre className="mt-1.5 max-h-28 overflow-auto rounded-lg border border-amber-200/80 bg-white/80 p-2 font-mono text-[11px] text-zinc-800">
+                <pre className="mt-1.5 max-h-28 overflow-auto rounded-lg border border-amber-200/80 bg-white/80 p-2 font-mono text-[12px] text-zinc-800">
                   {formattedArgs}
                 </pre>
               )}

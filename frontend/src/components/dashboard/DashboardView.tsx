@@ -87,7 +87,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-xl font-bold text-zinc-900">{agents.length}</span>
-              <span className="text-[11px] font-mono text-zinc-400">
+              <span className="text-[12px] font-mono text-zinc-400">
                 +{recentAgentsCount} active this week
               </span>
             </div>
@@ -104,7 +104,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-xl font-bold text-zinc-900">0</span>
-              <span className="text-[11px] font-mono text-zinc-400">Pipelines</span>
+              <span className="text-[12px] font-mono text-zinc-400">Pipelines</span>
             </div>
           </div>
 
@@ -119,7 +119,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-xl font-bold text-zinc-900">{knowledgeCount}</span>
-              <span className="text-[11px] font-mono text-zinc-400">RAG Sources</span>
+              <span className="text-[12px] font-mono text-zinc-400">RAG Sources</span>
             </div>
           </div>
 
@@ -134,7 +134,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-xl font-bold text-zinc-900">{connectedProvidersCount}</span>
-              <span className="text-[11px] font-mono text-zinc-400">
+              <span className="text-[12px] font-mono text-zinc-400">
                 {totalModelsCount} models configured
               </span>
             </div>
@@ -151,7 +151,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <h4 className="text-xs font-semibold text-zinc-900">
                 Enterprise Infrastructure Sovereignty
               </h4>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
+              <p className="text-[12px] text-zinc-500 mt-0.5">
                 API credentials, custom LLMs, and vector databases reside securely in your VPC or local host.
               </p>
             </div>

@@ -28,7 +28,7 @@ export const PriceConversionPreview: React.FC<PriceConversionPreviewProps> = ({
 
   return (
     <div className="rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-600">
+      <div className="flex items-center gap-1.5 text-[12px] font-medium text-zinc-600">
         <ArrowRight className="w-3 h-3" />
         Saved as price per 1M tokens
       </div>

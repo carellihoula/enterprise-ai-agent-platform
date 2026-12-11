@@ -83,7 +83,7 @@ export const KnowledgeBaseSettings: React.FC<KnowledgeBaseSettingsProps> = ({
             ))}
           </SelectContent>
         </Select>
-        <p className="font-mono text-[11px] text-zinc-500">
+        <p className="font-mono text-[12px] text-zinc-500">
           {base.embedding_provider} · {base.embedding_model} · {base.embedding_dim}d
         </p>
       </div>
@@ -97,11 +97,11 @@ export const KnowledgeBaseSettings: React.FC<KnowledgeBaseSettingsProps> = ({
           onChange={(value) => void save(visionSettingsFor(value, visionOptions))}
         />
         {documentCount > 0 && (
-          <p className="text-[11px] text-zinc-500">Applies to new files; reindex to apply it to all.</p>
+          <p className="text-[12px] text-zinc-500">Applies to new files; reindex to apply it to all.</p>
         )}
       </div>
       {!base.embedding_provider_config_id && (
-        <p className="text-[11px] text-red-600 sm:col-span-2">
+        <p className="text-[12px] text-red-600 sm:col-span-2">
           The embedding model&apos;s provider was removed from Models: pick another embedding model.
         </p>
       )}

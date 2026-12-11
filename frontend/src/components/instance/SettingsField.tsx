@@ -24,6 +24,6 @@ export const SettingsField: React.FC<SettingsFieldProps> = ({ label, hint, child
   <div className="space-y-1.5">
     <Label className="text-xs text-zinc-700">{label}</Label>
     {children}
-    {hint && <p className="text-[11px] text-zinc-500">{hint}</p>}
+    {hint && <p className="text-[12px] text-zinc-500">{hint}</p>}
   </div>
 );

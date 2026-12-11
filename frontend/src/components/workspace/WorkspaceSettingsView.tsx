@@ -44,7 +44,7 @@ export const WorkspaceSettingsView: React.FC = () => {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Shield className="w-5 h-5 text-zinc-800" />
-            <h1 className="text-lg font-semibold text-zinc-900">{activeWorkspace.name}</h1>
+            <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">{activeWorkspace.name}</h1>
             <Badge variant="secondary" className="text-xs capitalize">
               {activeRole}
             </Badge>

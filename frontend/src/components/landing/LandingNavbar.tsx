@@ -40,7 +40,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
             <a
               key={link.href}
               href={link.href}
-              className="font-mono text-[12px] text-(--lp-muted) transition-colors hover:text-(--lp-fg)"
+              className="font-mono text-xs text-(--lp-muted) transition-colors hover:text-(--lp-fg)"
             >
               {link.label}
             </a>
@@ -60,11 +60,11 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           <button
             type="button"
             onClick={onSignIn}
-            className="hidden h-9 rounded-md px-3 font-mono text-[12px] text-(--lp-muted) hover:text-(--lp-fg) sm:block cursor-pointer"
+            className="hidden h-9 rounded-md px-3 font-mono text-xs text-(--lp-muted) hover:text-(--lp-fg) sm:block cursor-pointer"
           >
             Sign in
           </button>
-          <LandingButton onClick={onGetStarted} className="hidden h-9 px-4 text-[12px] sm:inline-flex">
+          <LandingButton onClick={onGetStarted} className="hidden h-9 px-4 text-xs sm:inline-flex">
             Get started
           </LandingButton>
           <button
@@ -87,7 +87,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
                 key={link.href}
                 href={link.href}
                 onClick={() => setIsOpen(false)}
-                className="border-b border-(--lp-border) py-3 font-mono text-[13px] text-(--lp-muted) hover:text-(--lp-fg)"
+                className="border-b border-(--lp-border) py-3 font-mono text-sm text-(--lp-muted) hover:text-(--lp-fg)"
               >
                 {link.label}
               </a>

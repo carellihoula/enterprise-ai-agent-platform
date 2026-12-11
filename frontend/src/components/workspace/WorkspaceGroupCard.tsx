@@ -59,7 +59,7 @@ export const WorkspaceGroupCard: React.FC<WorkspaceGroupCardProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           <Users className="w-4 h-4 shrink-0 text-zinc-600" />
           <span className="text-xs font-semibold text-zinc-900 truncate">{group.name}</span>
-          <span className="text-[11px] text-zinc-400 shrink-0">
+          <span className="text-[12px] text-zinc-400 shrink-0">
             {groupMembers.length} {groupMembers.length === 1 ? "member" : "members"}
           </span>
         </div>
@@ -90,7 +90,7 @@ export const WorkspaceGroupCard: React.FC<WorkspaceGroupCardProps> = ({
       )}
 
       {groupMembers.length === 0 ? (
-        <p className="text-[11px] text-zinc-400">No members yet.</p>
+        <p className="text-[12px] text-zinc-400">No members yet.</p>
       ) : (
         <ul className="divide-y divide-zinc-100 rounded-md border border-zinc-100">
           {groupMembers.map((member) => (

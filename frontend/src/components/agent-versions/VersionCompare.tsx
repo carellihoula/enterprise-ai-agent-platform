@@ -31,7 +31,7 @@ const RefSelect: React.FC<{
   versions: AgentVersionSummary[];
   onChange: (ref: string) => void;
 }> = ({ label, value, versions, onChange }) => (
-  <label className="flex items-center gap-2 text-[11px] text-zinc-500">
+  <label className="flex items-center gap-2 text-[12px] text-zinc-500">
     {label}
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger className="h-7 w-44 text-xs">
@@ -79,18 +79,18 @@ export const VersionCompare: React.FC<VersionCompareProps> = ({
         <RefSelect label="To" value={targetRef} versions={versions} onChange={onChangeTarget} />
       </div>
       {base.error || target.error ? (
-        <p className="text-[11px] text-rose-600">
+        <p className="text-[12px] text-rose-600">
           {(base.error ?? target.error)?.message || "Could not load the versions."}
         </p>
       ) : !base.data || !target.data ? (
-        <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+        <div className="flex items-center gap-2 text-[12px] text-zinc-500">
           <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
         </div>
       ) : (
         <>
           <ConfigChangesList changes={changes} />
           <div className="space-y-1.5">
-            <h4 className="text-[11px] font-medium text-zinc-700">Instructions</h4>
+            <h4 className="text-[12px] font-medium text-zinc-700">Instructions</h4>
             <PromptDiff
               before={String(base.data.config.instructions ?? "")}
               after={String(target.data.config.instructions ?? "")}

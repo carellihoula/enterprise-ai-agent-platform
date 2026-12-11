@@ -60,19 +60,19 @@ export const McpCatalogFields: React.FC<McpCatalogFieldsProps> = ({
             ))}
           </SelectContent>
         </Select>
-        <p className="text-[11px] text-zinc-500">
+        <p className="text-[12px] text-zinc-500">
           Approved servers, installed at a fixed version by the platform. Custom commands are not
           available on this platform.
         </p>
         {errors.command && !selected && (
-          <p className="text-[11px] text-red-600">Choose a server from the catalog.</p>
+          <p className="text-[12px] text-red-600">Choose a server from the catalog.</p>
         )}
       </div>
 
       {selected && (
         <div className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 space-y-2">
           <p className="text-xs text-zinc-700">{selected.description}</p>
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-zinc-500">
             <span className="flex items-center gap-1 font-mono">
               <Package className="h-3 w-3" />
               {selected.package}

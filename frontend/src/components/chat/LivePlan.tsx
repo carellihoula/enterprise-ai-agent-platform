@@ -62,11 +62,11 @@ export const LivePlan: React.FC<LivePlanProps> = ({ steps, isActive }) => {
   return (
     <div className="mb-3 rounded-lg border border-zinc-200 bg-white px-3.5 py-3 shadow-2xs">
       <div className="mb-2 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[13px] font-medium text-zinc-900">
+        <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-900">
           <ListChecks className="h-3.5 w-3.5 text-zinc-500" />
           Plan
         </span>
-        <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+        <span className="font-mono text-[12px] tabular-nums text-zinc-400">
           {done}/{tasks.length}
         </span>
       </div>
@@ -74,7 +74,7 @@ export const LivePlan: React.FC<LivePlanProps> = ({ steps, isActive }) => {
         {tasks.map((task, index) => (
           <li
             key={`${index}-${task.title}`}
-            className="flex items-start gap-2.5 text-[13px] leading-5 transition-colors duration-300"
+            className="flex items-start gap-2.5 text-sm leading-5 transition-colors duration-300"
           >
             <span className="mt-0.5">
               <TaskMark status={task.status} isActive={isActive} />

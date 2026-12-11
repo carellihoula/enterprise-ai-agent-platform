@@ -19,7 +19,7 @@ export const CustomToolList: React.FC<CustomToolListProps> = ({ tools, onRemove 
         <div className="flex items-center gap-2">
           <Wrench className="h-3.5 w-3.5 text-zinc-500" />
           <span className="font-mono font-medium text-zinc-900">{String(tool.name)}</span>
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="outline" className="text-[11px]">
             {String(tool.type)}
           </Badge>
         </div>

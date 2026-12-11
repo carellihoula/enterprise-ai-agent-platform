@@ -55,7 +55,7 @@ export const SkillResourcesEditor: React.FC<SkillResourcesEditorProps> = ({ reso
               size="sm"
               disabled={resources.length >= MAX_FILES}
               onClick={() => fileInputRef.current?.click()}
-              className="h-7 gap-1.5 text-[11px]"
+              className="h-7 gap-1.5 text-[12px]"
             >
               <Upload className="h-3 w-3" />
               Upload text file
@@ -66,7 +66,7 @@ export const SkillResourcesEditor: React.FC<SkillResourcesEditorProps> = ({ reso
               size="sm"
               disabled={resources.length >= MAX_FILES}
               onClick={() => onChange([...resources, { filename: `file-${resources.length + 1}.md`, content: "" }])}
-              className="h-7 gap-1.5 text-[11px]"
+              className="h-7 gap-1.5 text-[12px]"
             >
               <Plus className="h-3 w-3" />
               Add file
@@ -74,7 +74,7 @@ export const SkillResourcesEditor: React.FC<SkillResourcesEditorProps> = ({ reso
           </div>
         )}
       </div>
-      <p className="text-[11px] text-zinc-500">
+      <p className="text-[12px] text-zinc-500">
         Optional templates, examples or reference sheets. The agent reads a file only when the instructions need it.
       </p>
 

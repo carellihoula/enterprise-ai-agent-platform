@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { FileUp, Loader2, Plus, Sparkles } from "lucide-react";
+import { FileUp, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSkills } from "@/hooks/useSkills";
 import type { Skill, SkillPayload } from "@/types/skill";
@@ -56,10 +56,7 @@ export const SkillsView: React.FC = () => {
       <div className="mx-auto max-w-5xl space-y-6">
         <header className="flex flex-col gap-4 border-b border-zinc-200 pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-zinc-900">
-              <Sparkles className="h-4 w-4" />
-              Skills
-            </h1>
+            <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">Skills</h1>
             <p className="mt-1 max-w-2xl text-xs text-zinc-500">
               Reusable instructions for specific tasks. An agent only sees each skill&apos;s name and description,
               and loads the full instructions when a request needs them. Attach skills in an agent&apos;s configuration.
@@ -98,8 +95,8 @@ export const SkillsView: React.FC = () => {
           </div>
         </header>
 
-        {importError && <p className="text-[11px] text-red-600">{importError}</p>}
-        {error && <p className="text-[11px] text-red-600">{error}</p>}
+        {importError && <p className="text-[12px] text-red-600">{importError}</p>}
+        {error && <p className="text-[12px] text-red-600">{error}</p>}
 
         {isLoading ? (
           <div className="flex justify-center py-12">

@@ -26,7 +26,7 @@ export const McpToolbar: React.FC<McpToolbarProps> = ({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 border-b border-zinc-200 bg-zinc-50/80">
-      <span className="text-[13px] text-zinc-500">
+      <span className="text-sm text-zinc-500">
         {totalCount} {totalCount === 1 ? "server" : "servers"} · {activeCount}{" "}
         {activeCount === 1 ? "active" : "active"}
       </span>

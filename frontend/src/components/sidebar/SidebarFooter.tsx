@@ -40,13 +40,13 @@ export const SidebarFooter: React.FC<SidebarFooterProps> = ({
             : "bg-white border-zinc-200 hover:bg-zinc-100 text-zinc-800"
         )}
       >
-        <div className="w-6 h-6 rounded-full bg-zinc-900 text-white flex items-center justify-center font-medium text-[11px] shrink-0">
+        <div className="w-6 h-6 rounded-full bg-zinc-900 text-white flex items-center justify-center font-medium text-[12px] shrink-0">
           {initials || "U"}
         </div>
         <span className="text-xs font-medium truncate">{displayName}</span>
       </button>
 
-      <div className="text-[10px] text-zinc-400 px-1 flex items-center justify-between gap-2">
+      <div className="text-[11px] text-zinc-400 px-1 flex items-center justify-between gap-2">
         <span className="truncate">{activeWorkspace?.name || "Enterprise Cloud"}</span>
         <span className="font-mono text-zinc-500 shrink-0">v0.2.0</span>
       </div>

@@ -24,7 +24,7 @@ export const VisualPagesSummary: React.FC<VisualPagesSummaryProps> = ({ pages })
   const unavailable = pages.some((page) => page.vision === "unavailable");
   const reason = pages.find((page) => page.vision_error)?.vision_error;
   return (
-    <div className="mt-1 flex items-start gap-1.5 text-[11px] text-zinc-500">
+    <div className="mt-1 flex items-start gap-1.5 text-[12px] text-zinc-500">
       <ScanEye className="mt-0.5 h-3 w-3 shrink-0" />
       <p className="leading-relaxed">
         {pages.length} visual page{pages.length > 1 ? "s" : ""}:{" "}

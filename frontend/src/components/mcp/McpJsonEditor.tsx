@@ -167,7 +167,7 @@ export const McpJsonEditor: React.FC<McpJsonEditorProps> = ({
     <div role="tabpanel" aria-labelledby="tab-json">
       {/* File Header */}
       <div className="flex items-center justify-between gap-2 pl-4 pr-2 py-2 border-b border-zinc-200 bg-zinc-50/80">
-        <div className="flex items-center gap-2 min-w-0 font-mono text-[13px] font-medium text-zinc-900">
+        <div className="flex items-center gap-2 min-w-0 font-mono text-sm font-medium text-zinc-900">
           <FileCode className="w-4 h-4 text-zinc-500 shrink-0" />
           <span>mcp.json</span>
           <span className="font-sans text-xs font-normal text-zinc-500 whitespace-nowrap">
@@ -205,7 +205,7 @@ export const McpJsonEditor: React.FC<McpJsonEditorProps> = ({
         <div
           ref={gutterRef}
           aria-hidden="true"
-          className="overflow-hidden min-w-[48px] pt-3 px-3 pb-9 border-r border-zinc-200 bg-zinc-50/80 font-mono text-[13px] leading-5 text-right text-zinc-400 select-none"
+          className="overflow-hidden min-w-[48px] pt-3 px-3 pb-9 border-r border-zinc-200 bg-zinc-50/80 font-mono text-sm leading-5 text-right text-zinc-400 select-none"
         >
           {lines.map((_, idx) => {
             const lineNum = idx + 1;
@@ -228,7 +228,7 @@ export const McpJsonEditor: React.FC<McpJsonEditorProps> = ({
           <pre
             ref={preRef}
             aria-hidden="true"
-            className="absolute inset-0 w-full h-full m-0 pt-3 pr-9 pb-9 pl-4 border-0 font-mono text-[13px] leading-5 tab-2 whitespace-pre overflow-hidden pointer-events-none text-zinc-900"
+            className="absolute inset-0 w-full h-full m-0 pt-3 pr-9 pb-9 pl-4 border-0 font-mono text-sm leading-5 tab-2 whitespace-pre overflow-hidden pointer-events-none text-zinc-900"
           >
             {lines.map((line, idx) => {
               const lineNum = idx + 1;
@@ -259,7 +259,7 @@ export const McpJsonEditor: React.FC<McpJsonEditorProps> = ({
             autoComplete="off"
             autoCapitalize="off"
             aria-label="Contents of mcp.json"
-            className="absolute inset-0 w-full h-full m-0 pt-3 pr-9 pb-9 pl-4 border-0 font-mono text-[13px] leading-5 tab-2 whitespace-pre overflow-auto resize-none outline-none bg-transparent text-transparent caret-zinc-900 selection:bg-blue-600/20 selection:text-transparent"
+            className="absolute inset-0 w-full h-full m-0 pt-3 pr-9 pb-9 pl-4 border-0 font-mono text-sm leading-5 tab-2 whitespace-pre overflow-auto resize-none outline-none bg-transparent text-transparent caret-zinc-900 selection:bg-blue-600/20 selection:text-transparent"
           />
         </div>
       </div>

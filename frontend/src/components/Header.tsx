@@ -81,7 +81,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Building2 className="w-3.5 h-3.5 text-zinc-500" />
             <span className="max-w-[140px] truncate">{activeWorkspace.name}</span>
             {activeRole && (
-              <span className="text-[10px] text-zinc-400 capitalize">· {activeRole}</span>
+              <span className="text-[11px] text-zinc-400 capitalize">· {activeRole}</span>
             )}
           </Button>
         )}

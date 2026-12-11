@@ -42,7 +42,7 @@ export const WorkspaceAuditTab: React.FC<WorkspaceAuditTabProps> = ({ workspaceI
             <div key={log.id} className="p-3 flex items-center justify-between gap-3 text-xs">
               <div className="space-y-0.5 min-w-0">
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="font-mono text-[11px]">
+                  <Badge variant="outline" className="font-mono text-[12px]">
                     {log.action}
                   </Badge>
                   {log.resource_type && (
@@ -52,11 +52,11 @@ export const WorkspaceAuditTab: React.FC<WorkspaceAuditTabProps> = ({ workspaceI
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-zinc-400 font-mono truncate">
+                <div className="text-[12px] text-zinc-400 font-mono truncate">
                   actor={log.actor_user_id?.slice(0, 8) || "system"} · ip={log.ip_address || "n/a"}
                 </div>
               </div>
-              <div className="text-[11px] text-zinc-400 shrink-0">
+              <div className="text-[12px] text-zinc-400 shrink-0">
                 {new Date(log.created_at).toLocaleString()}
               </div>
             </div>

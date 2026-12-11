@@ -77,7 +77,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({ instanceLabel, below, chil
         </div>
 
         {instanceLabel && (
-          <span className="self-center px-[10px] py-[2px] border border-[#d1d9e0] rounded-full bg-white font-mono text-[12px] leading-[20px] text-[#59636e]">
+          <span className="self-center px-[10px] py-[2px] border border-[#d1d9e0] rounded-full bg-white font-mono text-xs leading-[20px] text-[#59636e]">
             {instanceLabel}
           </span>
         )}
@@ -87,12 +87,12 @@ export const AuthShell: React.FC<AuthShellProps> = ({ instanceLabel, below, chil
         </main>
 
         {below && (
-          <div className="px-4 py-[14px] border border-[#d1d9e0] rounded-[12px] text-center text-[13px] text-[#59636e]">
+          <div className="px-4 py-[14px] border border-[#d1d9e0] rounded-[12px] text-center text-sm text-[#59636e]">
             {below}
           </div>
         )}
 
-        <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[12px] text-[#59636e]">
+        <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[#59636e]">
           <button type="button" onClick={() => setTopic("terms")} className="hover:underline cursor-pointer">
             Terms
           </button>
@@ -130,7 +130,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({ instanceLabel, below, chil
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-[13px] text-[#59636e] leading-relaxed">
+            <p className="text-sm text-[#59636e] leading-relaxed">
               {topic === "status"
                 ? loadingHealth
                   ? "Checking API status…"

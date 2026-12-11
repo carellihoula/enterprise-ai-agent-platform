@@ -77,14 +77,14 @@ export const CallsTable: React.FC<CallsTableProps> = ({
                 <td className="px-4 py-2.5 whitespace-nowrap text-zinc-600">
                   {formatTimestamp(call.started_at)}
                 </td>
-                <td className="px-4 py-2.5">
+                <td className="px-4 py-2.5 whitespace-nowrap">
                   <div className="font-medium text-zinc-900">{call.model}</div>
-                  <div className="text-[11px] text-zinc-400">{call.provider_name}</div>
+                  <div className="text-[12px] text-zinc-400">{call.provider_name}</div>
                 </td>
                 <td className="px-4 py-2.5 text-zinc-600 truncate max-w-40">
                   {call.user_name ?? "None"}
                 </td>
-                <td className="px-4 py-2.5 text-zinc-600">{call.agent_name ?? "None"}</td>
+                <td className="px-4 py-2.5 text-zinc-600 truncate max-w-40">{call.agent_name ?? "None"}</td>
                 <td className="px-4 py-2.5 text-zinc-600">{formatCallKind(call.kind)}</td>
                 <td className="px-4 py-2.5">
                   <Badge

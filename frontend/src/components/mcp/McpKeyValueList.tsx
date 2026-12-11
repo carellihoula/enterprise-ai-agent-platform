@@ -53,7 +53,7 @@ export const McpKeyValueList: React.FC<McpKeyValueListProps> = ({
               className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-1.5 items-center"
             >
               <Input
-                className="font-mono text-[13px] h-9"
+                className="font-mono text-sm h-9"
                 placeholder={keyPlaceholder}
                 aria-label="Name"
                 value={row.k}
@@ -65,7 +65,7 @@ export const McpKeyValueList: React.FC<McpKeyValueListProps> = ({
               <div className="relative flex items-center min-w-0">
                 <Input
                   type={row.show ? "text" : "password"}
-                  className="font-mono text-[13px] h-9 pr-9"
+                  className="font-mono text-sm h-9 pr-9"
                   placeholder={valuePlaceholder}
                   aria-label="Value"
                   value={row.v}
@@ -99,7 +99,7 @@ export const McpKeyValueList: React.FC<McpKeyValueListProps> = ({
           ))}
         </div>
       ) : (
-        <p className="m-0 p-3 border border-dashed border-zinc-200 rounded-lg text-[13px] text-zinc-500">
+        <p className="m-0 p-3 border border-dashed border-zinc-200 rounded-lg text-sm text-zinc-500">
           {emptyText}
         </p>
       )}

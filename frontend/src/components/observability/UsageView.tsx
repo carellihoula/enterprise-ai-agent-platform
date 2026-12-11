@@ -58,7 +58,7 @@ export function UsageView() {
           <ScopeSelector scope={scope} users={users} groups={groups} onChange={setScope} />
         )}
         {scope.kind === "group" && (
-          <p className="text-[11px] text-zinc-400">
+          <p className="text-[12px] text-zinc-400">
             Group figures cover the current members&apos; usage. A member of several groups is
             counted in each of them.
           </p>
@@ -66,7 +66,7 @@ export function UsageView() {
         {error && <ErrorBanner message={error} />}
         <KpiGrid summary={summary} />
         {summary && summary.estimated_calls > 0 && (
-          <p className="text-[11px] text-zinc-400">
+          <p className="text-[12px] text-zinc-400">
             {summary.estimated_calls} calls have estimated token counts because their provider
             did not report usage.
           </p>

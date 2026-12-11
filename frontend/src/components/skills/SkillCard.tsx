@@ -29,7 +29,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({ skill, onOpen, onDelete })
       </div>
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-zinc-100 pt-2.5">
-        <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-400">
+        <div className="flex items-center gap-2 font-mono text-[12px] text-zinc-400">
           <span>
             {skill.agent_count === 0
               ? "Not used yet"

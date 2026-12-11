@@ -24,13 +24,13 @@ export const ObservabilityMock: React.FC = () => (
     <div className="grid grid-cols-4 border-b border-(--lp-border)">
       {KPIS.map(([label, value], index) => (
         <div key={label} className={index > 0 ? "border-l border-(--lp-border) p-3" : "p-3"}>
-          <p className="font-mono text-[11px] text-(--lp-subtle)">{label}</p>
+          <p className="font-mono text-[12px] text-(--lp-subtle)">{label}</p>
           <p className="mt-1 text-[15px] font-semibold sm:text-base">{value}</p>
         </div>
       ))}
     </div>
     <div className="border-b border-(--lp-border) p-4">
-      <p className="font-mono text-[11px] text-(--lp-subtle)">cost · last 12 weeks</p>
+      <p className="font-mono text-[12px] text-(--lp-subtle)">cost · last 12 weeks</p>
       <div className="mt-3 flex h-24 items-end gap-1.5" aria-hidden="true">
         {BARS.map((height, index) => (
           <div
@@ -42,11 +42,11 @@ export const ObservabilityMock: React.FC = () => (
       </div>
     </div>
     <div className="p-4">
-      <p className="font-mono text-[11px] text-(--lp-subtle)">by agent</p>
+      <p className="font-mono text-[12px] text-(--lp-subtle)">by agent</p>
       <ul className="mt-2 space-y-2.5">
         {BY_AGENT.map(([name, cost, width]) => (
           <li key={name}>
-            <div className="flex justify-between font-mono text-[12px]">
+            <div className="flex justify-between font-mono text-xs">
               <span>{name}</span>
               <span className="text-(--lp-muted)">{cost}</span>
             </div>

@@ -65,7 +65,7 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
 
       <DocumentUploadZone onUpload={upload} />
 
-      {error && <p className="text-[11px] text-red-600">{error}</p>}
+      {error && <p className="text-[12px] text-red-600">{error}</p>}
       {isLoading ? (
         <div className="flex justify-center py-4">
           <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
@@ -91,7 +91,7 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
           size="sm"
           disabled={busy !== null || documents.length === 0}
           onClick={() => void run("reindex")}
-          className="h-7 gap-1.5 text-[11px]"
+          className="h-7 gap-1.5 text-[12px]"
         >
           {busy === "reindex" ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
           Reindex all files
@@ -101,7 +101,7 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
           size="sm"
           disabled={busy !== null}
           onClick={() => setConfirmDelete(true)}
-          className="h-7 gap-1.5 text-[11px] text-red-600 hover:text-red-700"
+          className="h-7 gap-1.5 text-[12px] text-red-600 hover:text-red-700"
         >
           <Trash2 className="h-3 w-3" />
           Remove all files

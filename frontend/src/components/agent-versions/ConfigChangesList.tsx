@@ -11,12 +11,12 @@ interface ConfigChangesListProps {
  */
 export const ConfigChangesList: React.FC<ConfigChangesListProps> = ({ changes }) => {
   if (changes.length === 0) {
-    return <p className="text-[11px] text-zinc-500">No other setting changed.</p>;
+    return <p className="text-[12px] text-zinc-500">No other setting changed.</p>;
   }
   return (
     <ul className="divide-y divide-zinc-100 rounded-md border border-zinc-200">
       {changes.map((change) => (
-        <li key={change.label} className="grid grid-cols-[9rem_1fr] gap-3 px-3 py-2 text-[11px]">
+        <li key={change.label} className="grid grid-cols-[9rem_1fr] gap-3 px-3 py-2 text-[12px]">
           <span className="font-medium text-zinc-700">{change.label}</span>
           <span className="flex flex-wrap items-center gap-1.5 min-w-0">
             <span className="font-mono text-rose-700 break-all">{change.before}</span>

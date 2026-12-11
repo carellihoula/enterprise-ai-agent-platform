@@ -57,7 +57,7 @@ export const VerifyEmailTokenView: React.FC<VerifyEmailTokenViewProps> = ({
       <button
         type="button"
         onClick={onBack}
-        className="self-start inline-flex items-center gap-1 text-[13px] text-[#59636e] hover:text-[#1f2328] cursor-pointer"
+        className="self-start inline-flex items-center gap-1 text-sm text-[#59636e] hover:text-[#1f2328] cursor-pointer"
       >
         <ChevronLeft className="w-[14px] h-[14px]" />
         <span>Back to sign in</span>
@@ -75,14 +75,14 @@ export const VerifyEmailTokenView: React.FC<VerifyEmailTokenViewProps> = ({
       </div>
 
       {status === "verifying" ? (
-        <div className="flex items-center gap-3 px-3 py-3 border border-[#d1d9e0] rounded-[8px] bg-[#f6f8fa] text-[13px] text-[#1f2328]">
+        <div className="flex items-center gap-3 px-3 py-3 border border-[#d1d9e0] rounded-[8px] bg-[#f6f8fa] text-sm text-[#1f2328]">
           <span className="inline-block w-[14px] h-[14px] border-2 border-[#1f2328] border-t-transparent rounded-full animate-spin shrink-0" />
           <span>Activating your account…</span>
         </div>
       ) : (
         <div
           role="alert"
-          className="flex gap-[10px] items-start px-3 py-[10px] border border-[#cf222e] rounded-[8px] bg-[#ffebe9] text-[13px]"
+          className="flex gap-[10px] items-start px-3 py-[10px] border border-[#cf222e] rounded-[8px] bg-[#ffebe9] text-sm"
         >
           <AlertCircle className="w-4 h-4 text-[#cf222e] shrink-0 mt-0.5" />
           <span className="text-[#1f2328]">{errorMsg}</span>
@@ -131,7 +131,7 @@ export const VerifyEmailPendingView: React.FC<VerifyEmailPendingViewProps> = ({
         </p>
       </div>
 
-      <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-[13px]">
+      <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-sm">
         <Mail className="w-4 h-4 text-[#0550ae] shrink-0 mt-0.5" />
         <span className="text-[#1f2328]">
           Click the link in the email to activate your account and sign in.
@@ -139,7 +139,7 @@ export const VerifyEmailPendingView: React.FC<VerifyEmailPendingViewProps> = ({
       </div>
 
       {resent && (
-        <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#1a7f37] rounded-[8px] bg-[#dafbe1] text-[13px]">
+        <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#1a7f37] rounded-[8px] bg-[#dafbe1] text-sm">
           <Check className="w-4 h-4 text-[#1a7f37] shrink-0 mt-0.5" />
           <span className="text-[#1f2328]">A new verification email has been sent.</span>
         </div>
@@ -149,7 +149,7 @@ export const VerifyEmailPendingView: React.FC<VerifyEmailPendingViewProps> = ({
         type="button"
         disabled={resending}
         onClick={handleResend}
-        className="w-full h-[36px] px-[14px] inline-flex items-center justify-center border border-[#d1d9e0] rounded-[6px] bg-white text-[13px] font-medium text-[#1f2328] hover:bg-[#f6f8fa] disabled:opacity-60 cursor-pointer"
+        className="w-full h-[36px] px-[14px] inline-flex items-center justify-center border border-[#d1d9e0] rounded-[6px] bg-white text-sm font-medium text-[#1f2328] hover:bg-[#f6f8fa] disabled:opacity-60 cursor-pointer"
       >
         {resending ? "Sending…" : "Resend verification email"}
       </button>
@@ -157,7 +157,7 @@ export const VerifyEmailPendingView: React.FC<VerifyEmailPendingViewProps> = ({
       <button
         type="button"
         onClick={onBackToSignIn}
-        className="w-full h-[36px] px-[14px] inline-flex items-center justify-center border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-[13px] font-medium hover:opacity-88 cursor-pointer"
+        className="w-full h-[36px] px-[14px] inline-flex items-center justify-center border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-sm font-medium hover:opacity-88 cursor-pointer"
       >
         Back to sign in
       </button>

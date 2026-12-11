@@ -115,7 +115,7 @@ export const SetupView: React.FC = () => {
         <div className="space-y-1.5">
           <Label htmlFor="setup-password" className="text-xs">Password</Label>
           <Input id="setup-password" type="password" value={fields.password} onChange={update("password")} autoComplete="new-password" />
-          <p className="text-[11px] text-zinc-500">At least {MIN_PASSWORD} characters.</p>
+          <p className="text-[12px] text-zinc-500">At least {MIN_PASSWORD} characters.</p>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="setup-confirm" className="text-xs">Confirm password</Label>

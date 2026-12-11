@@ -103,7 +103,7 @@ export const BreakdownTable: React.FC<BreakdownTableProps> = ({
                   <td className="px-4 py-2.5">
                     <div className="font-medium text-zinc-900 truncate max-w-xs">{label}</div>
                     {row.sublabel && (
-                      <div className="text-[11px] text-zinc-400">{row.sublabel}</div>
+                      <div className="text-[12px] text-zinc-400">{row.sublabel}</div>
                     )}
                     <div className="mt-1 h-1 w-full max-w-xs rounded-full bg-zinc-100">
                       <div

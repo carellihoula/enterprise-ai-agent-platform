@@ -23,7 +23,7 @@ export const ProviderSelector: React.FC<ProviderSelectorProps> = ({
         <Label className="text-xs font-semibold text-zinc-900">
           Model Provider
         </Label>
-        <span className="text-[11px] font-mono text-zinc-400">
+        <span className="text-[12px] font-mono text-zinc-400">
           Native LangChain Connectors
         </span>
       </div>

@@ -25,7 +25,7 @@ const POLICY_STYLE: Record<string, string> = {
  */
 export const ToolsMock: React.FC = () => (
   <div className="overflow-hidden rounded-xl border border-(--lp-border-strong) bg-(--lp-surface) font-mono text-[12.5px]">
-    <div className="flex justify-between border-b border-(--lp-border) px-4 py-2.5 text-[11px] text-(--lp-subtle)">
+    <div className="flex justify-between border-b border-(--lp-border) px-4 py-2.5 text-[12px] text-(--lp-subtle)">
       <span>tool</span>
       <span>policy</span>
     </div>
@@ -36,7 +36,7 @@ export const ToolsMock: React.FC = () => (
       </div>
     ))}
     <div className="bg-(--lp-bg-alt) px-4 py-3">
-      <p className="text-[11px] text-(--lp-subtle)">mcp servers</p>
+      <p className="text-[12px] text-(--lp-subtle)">mcp servers</p>
       {SERVERS.map(([name, transport, tools]) => (
         <div key={name} className="mt-2 flex items-center gap-3">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />

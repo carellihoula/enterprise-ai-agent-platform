@@ -80,7 +80,7 @@ export const CodePreBlock: React.FC<CodePreBlockProps> = ({ children, node }) =>
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              "font-mono text-[11px] uppercase tracking-wider font-semibold",
+              "font-mono text-[12px] uppercase tracking-wider font-semibold",
               isDark ? "text-zinc-400" : "text-zinc-700",
             )}
           >
@@ -140,7 +140,7 @@ export const CodePreBlock: React.FC<CodePreBlockProps> = ({ children, node }) =>
       <pre
         ref={preRef}
         className={cn(
-          "p-4 overflow-x-auto text-[13px] font-mono leading-relaxed transition-colors",
+          "p-4 overflow-x-auto text-sm font-mono leading-relaxed transition-colors",
           isDark
             ? "bg-[#0d1117] text-zinc-100 hljs [&_code]:!bg-transparent [&_.hljs]:!bg-transparent"
             : "!bg-[#f4f4f5] !text-zinc-900 border-t border-zinc-200/80 [&_code]:!bg-transparent [&_.hljs]:!bg-transparent [&_.hljs]:!text-zinc-900 [&_.hljs-keyword]:!text-rose-600 [&_.hljs-keyword]:!font-semibold [&_.hljs-string]:!text-blue-700 [&_.hljs-comment]:!text-zinc-500 [&_.hljs-comment]:!italic [&_.hljs-title]:!text-purple-600 [&_.hljs-number]:!text-blue-600 [&_.hljs-built_in]:!text-amber-700",

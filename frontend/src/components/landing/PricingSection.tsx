@@ -28,15 +28,15 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ onGetStarted }) 
           )}
         >
           <div className="flex items-center justify-between">
-            <h3 className="font-mono text-[12px] uppercase tracking-[0.14em]">{plan.name}</h3>
+            <h3 className="font-mono text-xs uppercase tracking-[0.14em]">{plan.name}</h3>
             {plan.highlighted && (
-              <span className="rounded-full bg-(--lp-accent) px-2.5 py-0.5 font-mono text-[10px] text-(--lp-accent-fg)">
+              <span className="rounded-full bg-(--lp-accent) px-2.5 py-0.5 font-mono text-[11px] text-(--lp-accent-fg)">
                 for teams
               </span>
             )}
           </div>
           <p className="mt-6 whitespace-nowrap text-4xl font-semibold tracking-tight">{plan.price}</p>
-          <p className="mt-1 font-mono text-[12px] opacity-60">{plan.cadence}</p>
+          <p className="mt-1 font-mono text-xs opacity-60">{plan.cadence}</p>
           <p className="mt-5 text-[15px] opacity-80">{plan.description}</p>
           <ul className="mt-6 flex-1 space-y-2.5 text-[14px]">
             {plan.features.map((feature) => (

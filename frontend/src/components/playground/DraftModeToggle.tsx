@@ -26,14 +26,14 @@ export const DraftModeToggle: React.FC<DraftModeToggleProps> = ({
         <TabsTrigger
           active={!testDraft}
           onClick={() => onChange(false)}
-          className="h-6 text-[11px] px-2 gap-1"
+          className="h-6 text-[12px] px-2 gap-1"
         >
           <Radio className="w-3 h-3" /> Live v{liveVersionNumber}
         </TabsTrigger>
         <TabsTrigger
           active={testDraft}
           onClick={() => onChange(true)}
-          className="h-6 text-[11px] px-2 gap-1"
+          className="h-6 text-[12px] px-2 gap-1"
         >
           <PencilLine className="w-3 h-3" /> Draft
           {hasUnpublishedChanges && (

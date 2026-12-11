@@ -22,7 +22,7 @@ export const SidebarSearchBar: React.FC<SidebarSearchBarProps> = ({
           <Search className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-700 shrink-0" />
           <span className="text-zinc-500 font-sans text-xs truncate">Search...</span>
         </div>
-        <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.2 text-[10px] font-mono text-zinc-400 bg-zinc-50 border border-zinc-200 rounded shrink-0">
+        <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.2 text-[11px] font-mono text-zinc-400 bg-zinc-50 border border-zinc-200 rounded shrink-0">
           <span>⌘</span>K
         </kbd>
       </button>

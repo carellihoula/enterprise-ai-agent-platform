@@ -38,7 +38,7 @@ export const SkillPickerList: React.FC<SkillPickerListProps> = ({ skills, select
           >
             <div className="min-w-0 space-y-0.5">
               <span className="block truncate font-mono text-xs font-medium text-zinc-900">{skill.name}</span>
-              <p className="line-clamp-1 text-[11px] text-zinc-500">{skill.description}</p>
+              <p className="line-clamp-1 text-[12px] text-zinc-500">{skill.description}</p>
             </div>
             <span
               className={cn(

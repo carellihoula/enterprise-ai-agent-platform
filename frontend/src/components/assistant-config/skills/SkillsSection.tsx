@@ -82,7 +82,7 @@ export const SkillsSection: React.FC<SkillsSectionProps> = ({ skillIds, onChange
             <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
               <Sparkles className="h-3.5 w-3.5 text-zinc-500" />
               <span>Workspace Skills</span>
-              <Badge variant="secondary" className="text-[10px]">
+              <Badge variant="secondary" className="text-[11px]">
                 {chosen.length}/{skills.length}
               </Badge>
             </div>
@@ -115,7 +115,7 @@ export const SkillsSection: React.FC<SkillsSectionProps> = ({ skillIds, onChange
           {chosen.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {chosen.map((skill) => (
-                <Badge key={skill.id} variant="secondary" className="gap-1 pr-1.5 font-mono text-[11px] font-medium">
+                <Badge key={skill.id} variant="secondary" className="gap-1 pr-1.5 font-mono text-[12px] font-medium">
                   <span>{skill.name}</span>
                   <button
                     type="button"

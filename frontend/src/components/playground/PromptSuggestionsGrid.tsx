@@ -73,7 +73,7 @@ export const PromptSuggestionsGrid: React.FC<PromptSuggestionsGridProps> = ({
                 </span>
                 <Icon className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-700 transition-colors" />
               </div>
-              <span className="text-[11px] text-zinc-500 line-clamp-2">
+              <span className="text-[12px] text-zinc-500 line-clamp-2">
                 {item.subtitle}
               </span>
             </button>

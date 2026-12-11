@@ -92,7 +92,7 @@ export const WorkspaceApiKeysTab: React.FC<WorkspaceApiKeysTabProps> = ({ worksp
         </div>
         {rawSecret && (
           <div className="p-2.5 rounded bg-amber-50 border border-amber-200 space-y-1.5">
-            <div className="text-[11px] font-medium text-amber-800">
+            <div className="text-[12px] font-medium text-amber-800">
               Copy this API key now — it will never be shown again.
             </div>
             <div className="flex items-center justify-between gap-2 bg-white p-2 rounded border border-amber-200 text-xs">
@@ -115,11 +115,11 @@ export const WorkspaceApiKeysTab: React.FC<WorkspaceApiKeysTabProps> = ({ worksp
                 <div className="text-sm font-medium text-zinc-900 flex items-center gap-2">
                   <span>{k.name}</span>
                   {k.revoked_at ? (
-                    <Badge variant="destructive" className="text-[10px]">
+                    <Badge variant="destructive" className="text-[11px]">
                       Revoked
                     </Badge>
                   ) : (
-                    <Badge variant="secondary" className="text-[10px]">
+                    <Badge variant="secondary" className="text-[11px]">
                       Active
                     </Badge>
                   )}

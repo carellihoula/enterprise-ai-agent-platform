@@ -41,7 +41,7 @@ export const McpStdioFields: React.FC<McpStdioFieldsProps> = ({
       <div className="flex flex-col gap-4 pt-6 border-t border-zinc-200">
         <div>
           <h3 className="m-0 text-sm font-semibold text-zinc-900">Launch</h3>
-          <p className="mt-0.5 text-[13px] text-zinc-500">
+          <p className="mt-0.5 text-sm text-zinc-500">
             Command executed when starting the agent.
           </p>
         </div>
@@ -49,7 +49,7 @@ export const McpStdioFields: React.FC<McpStdioFieldsProps> = ({
         <div className="flex flex-col gap-1.5 max-w-[440px] min-w-0">
           <Label
             htmlFor={`c-${server.id}`}
-            className="text-[13px] font-medium text-zinc-900"
+            className="text-sm font-medium text-zinc-900"
           >
             Command
           </Label>
@@ -60,7 +60,7 @@ export const McpStdioFields: React.FC<McpStdioFieldsProps> = ({
             onChange={(e) => onUpdate({ command: e.target.value })}
             placeholder="npx"
             aria-invalid={Boolean(errors.command)}
-            className="font-mono text-[13px] h-9"
+            className="font-mono text-sm h-9"
             autoComplete="off"
             spellCheck={false}
           />
@@ -71,7 +71,7 @@ export const McpStdioFields: React.FC<McpStdioFieldsProps> = ({
 
         <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-zinc-900">
+            <span className="text-sm font-medium text-zinc-900">
               Arguments
             </span>
             <Button
@@ -94,7 +94,7 @@ export const McpStdioFields: React.FC<McpStdioFieldsProps> = ({
                     aria-label={`Argument ${idx + 1}`}
                     value={arg}
                     onChange={(e) => handleUpdateArg(idx, e.target.value)}
-                    className="flex-1 min-w-0 font-mono text-[13px] h-9"
+                    className="flex-1 min-w-0 font-mono text-sm h-9"
                     autoComplete="off"
                     spellCheck={false}
                   />
@@ -110,7 +110,7 @@ export const McpStdioFields: React.FC<McpStdioFieldsProps> = ({
               ))}
             </div>
           ) : (
-            <p className="m-0 p-3 border border-dashed border-zinc-200 rounded-lg text-[13px] text-zinc-500">
+            <p className="m-0 p-3 border border-dashed border-zinc-200 rounded-lg text-sm text-zinc-500">
               No arguments.
             </p>
           )}
@@ -123,9 +123,9 @@ export const McpStdioFields: React.FC<McpStdioFieldsProps> = ({
           <h3 className="m-0 text-sm font-semibold text-zinc-900">
             Environment Variables
           </h3>
-          <p className="mt-0.5 text-[13px] text-zinc-500">
+          <p className="mt-0.5 text-sm text-zinc-500">
             Values are masked. Write{" "}
-            <span className="font-mono text-[13px]">{"${NAME}"}</span> to read a
+            <span className="font-mono text-sm">{"${NAME}"}</span> to read a
             secret from the environment rather than storing it here.
           </p>
         </div>

@@ -99,7 +99,7 @@ export const McpToolsDialog: React.FC<McpToolsDialogProps> = ({
                 key={tool.name}
                 className="px-5 py-3 hover:bg-zinc-50/80 transition-colors"
               >
-                <div className="font-mono text-[13px] font-medium text-zinc-900">
+                <div className="font-mono text-sm font-medium text-zinc-900">
                   {tool.name}
                 </div>
                 {tool.description && (

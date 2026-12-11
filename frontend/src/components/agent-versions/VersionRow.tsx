@@ -34,17 +34,17 @@ export const VersionRow: React.FC<VersionRowProps> = ({
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold font-mono text-zinc-900">v{version.number}</span>
           {version.is_active && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
               <Radio className="w-2.5 h-2.5" /> Live
             </span>
           )}
-          <span className="text-[11px] text-zinc-500 truncate">
+          <span className="text-[12px] text-zinc-500 truncate">
             {dateFormat.format(new Date(version.created_at))}
             {version.created_by_name ? ` · ${version.created_by_name}` : ""}
           </span>
         </div>
-        <p className="text-[11px] text-zinc-700 truncate">{version.note || "No release note"}</p>
-        <p className="text-[11px] font-mono text-zinc-500">
+        <p className="text-[12px] text-zinc-700 truncate">{version.note || "No release note"}</p>
+        <p className="text-[12px] font-mono text-zinc-500">
           <SimpleTooltip content="Usage of this version; sub-agent costs are counted on each sub-agent">
             <span>
               {metrics.conversations} conversations · {metrics.runs} runs · {formatCost(metrics.cost_usd)}
@@ -57,15 +57,15 @@ export const VersionRow: React.FC<VersionRowProps> = ({
         </p>
       </div>
       <div className="flex items-center gap-1.5 shrink-0">
-        <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1" disabled={disabled} onClick={() => onCompare(version)}>
+        <Button variant="outline" size="sm" className="h-7 text-[12px] gap-1" disabled={disabled} onClick={() => onCompare(version)}>
           <GitCompareArrows className="w-3 h-3" /> Compare
         </Button>
         {!version.is_active && (
-          <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1" disabled={disabled} onClick={() => onMakeLive(version)}>
+          <Button variant="outline" size="sm" className="h-7 text-[12px] gap-1" disabled={disabled} onClick={() => onMakeLive(version)}>
             <Radio className="w-3 h-3" /> Make live
           </Button>
         )}
-        <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1" disabled={disabled} onClick={() => onRestore(version)}>
+        <Button variant="outline" size="sm" className="h-7 text-[12px] gap-1" disabled={disabled} onClick={() => onRestore(version)}>
           <Undo2 className="w-3 h-3" /> Restore to draft
         </Button>
       </div>

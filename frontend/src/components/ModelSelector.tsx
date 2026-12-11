@@ -174,7 +174,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
               <Label htmlFor="temperature-slider" className="font-semibold text-zinc-700">
                 Temperature: <span className="text-zinc-900 font-mono font-bold">{config.temperature}</span>
               </Label>
-              <span className="text-[10px] text-zinc-400">0.0 (Deterministic) - 2.0 (Creative)</span>
+              <span className="text-[11px] text-zinc-400">0.0 (Deterministic) - 2.0 (Creative)</span>
             </div>
             <Slider
               id="temperature-slider"

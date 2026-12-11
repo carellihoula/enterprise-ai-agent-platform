@@ -48,7 +48,7 @@ export const QuickStartSection: React.FC = () => {
               aria-selected={tab.id === activeId}
               onClick={() => setActiveId(tab.id)}
               className={cn(
-                "-mb-px border-b-2 px-5 py-3 font-mono text-[12px] transition-colors cursor-pointer",
+                "-mb-px border-b-2 px-5 py-3 font-mono text-xs transition-colors cursor-pointer",
                 tab.id === activeId
                   ? "border-(--lp-accent) text-(--lp-fg)"
                   : "border-transparent text-(--lp-subtle) hover:text-(--lp-fg)",

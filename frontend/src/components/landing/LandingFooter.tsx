@@ -25,7 +25,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ dark, onSignIn, on
       </div>
       {FOOTER_COLUMNS.map((column) => (
         <div key={column.title}>
-          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-(--lp-subtle)">
+          <p className="font-mono text-[12px] uppercase tracking-[0.16em] text-(--lp-subtle)">
             {column.title}
           </p>
           <ul className="mt-4 space-y-2.5">
@@ -40,7 +40,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ dark, onSignIn, on
         </div>
       ))}
       <div>
-        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-(--lp-subtle)">Account</p>
+        <p className="font-mono text-[12px] uppercase tracking-[0.16em] text-(--lp-subtle)">Account</p>
         <ul className="mt-4 space-y-2.5">
           <li>
             <button type="button" onClick={onSignIn} className="text-[14px] text-(--lp-muted) hover:text-(--lp-fg) cursor-pointer">
@@ -56,7 +56,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ dark, onSignIn, on
       </div>
     </div>
     <div className="border-t border-(--lp-border)">
-      <p className="mx-auto max-w-6xl px-4 py-6 font-mono text-[11px] text-(--lp-subtle) sm:px-6">
+      <p className="mx-auto max-w-6xl px-4 py-6 font-mono text-[12px] text-(--lp-subtle) sm:px-6">
         © {new Date().getFullYear()} {BRAND_NAME}
       </p>
     </div>

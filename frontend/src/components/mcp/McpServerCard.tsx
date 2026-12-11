@@ -144,7 +144,7 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
 
           <Badge
             variant="outline"
-            className="px-1.5 py-0 font-mono text-[11px] leading-[18px] font-normal text-zinc-500 border-zinc-200"
+            className="px-1.5 py-0 font-mono text-[12px] leading-[18px] font-normal text-zinc-500 border-zinc-200"
           >
             {server.type}
           </Badge>
@@ -264,7 +264,7 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
             <div className="flex flex-col gap-1.5 max-w-[440px] min-w-0">
               <Label
                 htmlFor={`n-${server.id}`}
-                className="text-[13px] font-medium text-zinc-900"
+                className="text-sm font-medium text-zinc-900"
               >
                 Name
               </Label>
@@ -273,7 +273,7 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
                 value={server.name}
                 onChange={(e) => onUpdate({ name: e.target.value })}
                 aria-invalid={Boolean(errors.name)}
-                className="font-mono text-[13px] h-9"
+                className="font-mono text-sm h-9"
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -289,7 +289,7 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
             <div className="flex flex-col gap-1.5 min-w-0">
               <span
                 id={`tr-${server.id}`}
-                className="text-[13px] font-medium text-zinc-900"
+                className="text-sm font-medium text-zinc-900"
               >
                 Transport
               </span>
@@ -314,7 +314,7 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
                           : "border-zinc-200 bg-white hover:bg-zinc-50"
                       )}
                     >
-                      <b className="text-[13px] font-semibold text-zinc-900">
+                      <b className="text-sm font-semibold text-zinc-900">
                         {opt.title}
                       </b>
                       <span className="text-xs text-zinc-500">

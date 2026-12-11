@@ -23,7 +23,7 @@ const KpiCard: React.FC<KpiCardProps> = ({ label, value, hint, icon: Icon }) => 
     </div>
     <div className="mt-2 flex items-baseline gap-2 min-w-0">
       <span className="text-xl font-bold text-zinc-900">{value}</span>
-      {hint && <span className="text-[11px] font-mono text-zinc-400 truncate">{hint}</span>}
+      {hint && <span className="text-[12px] font-mono text-zinc-400 truncate">{hint}</span>}
     </div>
   </div>
 );

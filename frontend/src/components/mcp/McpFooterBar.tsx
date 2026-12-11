@@ -32,7 +32,7 @@ export const McpFooterBar: React.FC<McpFooterBarProps> = ({
 
   return (
     <footer className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-zinc-200 bg-zinc-50/80">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-zinc-500">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-zinc-500">
         <span className="inline-flex items-center">
           <span
             className={cn(
@@ -73,7 +73,7 @@ export const McpFooterBar: React.FC<McpFooterBarProps> = ({
           size="sm"
           disabled={!isDirty || isSaving}
           onClick={onRevert}
-          className="h-8 px-3 text-[13px] bg-white border-zinc-200 text-zinc-900 hover:bg-zinc-50 shadow-2xs"
+          className="h-8 px-3 text-sm bg-white border-zinc-200 text-zinc-900 hover:bg-zinc-50 shadow-2xs"
         >
           Discard
         </Button>
@@ -83,7 +83,7 @@ export const McpFooterBar: React.FC<McpFooterBarProps> = ({
           size="sm"
           disabled={!canSave}
           onClick={onSave}
-          className="h-8 px-3 text-[13px] bg-zinc-900 hover:bg-zinc-800 text-white shadow-2xs"
+          className="h-8 px-3 text-sm bg-zinc-900 hover:bg-zinc-800 text-white shadow-2xs"
         >
           {isSaving ? "Saving..." : "Save"}
         </Button>

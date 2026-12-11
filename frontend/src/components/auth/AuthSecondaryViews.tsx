@@ -82,7 +82,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
       <button
         type="button"
         onClick={onBack}
-        className="self-start inline-flex items-center gap-1 text-[13px] text-[#59636e] hover:text-[#1f2328] cursor-pointer"
+        className="self-start inline-flex items-center gap-1 text-sm text-[#59636e] hover:text-[#1f2328] cursor-pointer"
       >
         <ChevronLeft className="w-[14px] h-[14px]" />
         <span>Back to sign in</span>
@@ -106,7 +106,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
       {errMsg && (
         <div
           role="alert"
-          className="flex gap-[10px] items-start px-3 py-[10px] border border-[#cf222e] rounded-[8px] bg-[#ffebe9] text-[13px]"
+          className="flex gap-[10px] items-start px-3 py-[10px] border border-[#cf222e] rounded-[8px] bg-[#ffebe9] text-sm"
         >
           <AlertCircle className="w-4 h-4 text-[#cf222e] shrink-0 mt-0.5" />
           <span className="text-[#1f2328]">{errMsg}</span>
@@ -116,7 +116,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
       {step === "request" && (
         <form onSubmit={handleRequest} className="flex flex-col gap-4 m-0">
           <div className="flex flex-col gap-[6px]">
-            <label htmlFor="forgot-email" className="text-[13px] font-medium text-[#1f2328]">
+            <label htmlFor="forgot-email" className="text-sm font-medium text-[#1f2328]">
               Email address
             </label>
             <input
@@ -132,7 +132,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
           <button
             type="submit"
             disabled={busy}
-            className="w-full h-[36px] px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-[13px] font-medium hover:opacity-88 disabled:opacity-50 cursor-pointer"
+            className="w-full h-[36px] px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-sm font-medium hover:opacity-88 disabled:opacity-50 cursor-pointer"
           >
             {busy ? "Sending…" : "Send reset link"}
           </button>
@@ -143,7 +143,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
         <>
           <div
             role="status"
-            className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-[13px]"
+            className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-sm"
           >
             <Info className="w-4 h-4 text-[#0550ae] shrink-0 mt-0.5" />
             <span className="text-[#1f2328]">
@@ -154,7 +154,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
           <button
             type="button"
             onClick={onBack}
-            className="w-full h-[36px] px-[14px] border border-[#d1d9e0] rounded-[6px] bg-white text-[13px] font-medium hover:bg-[#f6f8fa] cursor-pointer"
+            className="w-full h-[36px] px-[14px] border border-[#d1d9e0] rounded-[6px] bg-white text-sm font-medium hover:bg-[#f6f8fa] cursor-pointer"
           >
             Back to sign in
           </button>
@@ -164,7 +164,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
       {step === "reset" && (
         <form onSubmit={handleConfirm} className="flex flex-col gap-4 m-0">
           <div className="flex flex-col gap-[6px]">
-            <label htmlFor="reset-pw" className="text-[13px] font-medium text-[#1f2328]">
+            <label htmlFor="reset-pw" className="text-sm font-medium text-[#1f2328]">
               New password
             </label>
             <div className="relative">
@@ -191,7 +191,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
           <button
             type="submit"
             disabled={busy}
-            className="w-full h-[36px] px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-[13px] font-medium hover:opacity-88 disabled:opacity-50 cursor-pointer"
+            className="w-full h-[36px] px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-sm font-medium hover:opacity-88 disabled:opacity-50 cursor-pointer"
           >
             {busy ? "Updating…" : "Reset password"}
           </button>
@@ -202,7 +202,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
         <>
           <div
             role="status"
-            className="flex gap-[10px] items-start px-3 py-[10px] border border-[#1a7f37] rounded-[8px] bg-[#dafbe1] text-[13px]"
+            className="flex gap-[10px] items-start px-3 py-[10px] border border-[#1a7f37] rounded-[8px] bg-[#dafbe1] text-sm"
           >
             <Check className="w-4 h-4 text-[#1a7f37] shrink-0 mt-0.5" />
             <span className="text-[#1f2328]">Password updated successfully.</span>
@@ -210,7 +210,7 @@ export const ForgotPasswordView: React.FC<SecondaryViewProps> = ({ onBack, initi
           <button
             type="button"
             onClick={onBack}
-            className="w-full h-[36px] px-[14px] border border-[#d1d9e0] rounded-[6px] bg-white text-[13px] font-medium hover:bg-[#f6f8fa] cursor-pointer"
+            className="w-full h-[36px] px-[14px] border border-[#d1d9e0] rounded-[6px] bg-white text-sm font-medium hover:bg-[#f6f8fa] cursor-pointer"
           >
             Back to sign in
           </button>
@@ -249,7 +249,7 @@ export const SsoLookupView: React.FC<SecondaryViewProps> = ({ onBack }) => {
       <button
         type="button"
         onClick={onBack}
-        className="self-start inline-flex items-center gap-1 text-[13px] text-[#59636e] hover:text-[#1f2328] cursor-pointer"
+        className="self-start inline-flex items-center gap-1 text-sm text-[#59636e] hover:text-[#1f2328] cursor-pointer"
       >
         <ChevronLeft className="w-[14px] h-[14px]" />
         <span>Back to sign in</span>
@@ -265,7 +265,7 @@ export const SsoLookupView: React.FC<SecondaryViewProps> = ({ onBack }) => {
       </div>
 
       {infoMsg && (
-        <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-[13px]">
+        <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-sm">
           <Info className="w-4 h-4 text-[#0550ae] shrink-0 mt-0.5" />
           <span className="text-[#1f2328]">{infoMsg}</span>
         </div>
@@ -273,7 +273,7 @@ export const SsoLookupView: React.FC<SecondaryViewProps> = ({ onBack }) => {
 
       <form onSubmit={handleSso} className="flex flex-col gap-4 m-0">
         <div className="flex flex-col gap-[6px]">
-          <label htmlFor="sso-email" className="text-[13px] font-medium text-[#1f2328]">
+          <label htmlFor="sso-email" className="text-sm font-medium text-[#1f2328]">
             Work email address
           </label>
           <input
@@ -293,7 +293,7 @@ export const SsoLookupView: React.FC<SecondaryViewProps> = ({ onBack }) => {
         <button
           type="submit"
           disabled={busy}
-          className="w-full h-[36px] px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-[13px] font-medium hover:opacity-88 disabled:opacity-50 cursor-pointer"
+          className="w-full h-[36px] px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-sm font-medium hover:opacity-88 disabled:opacity-50 cursor-pointer"
         >
           {busy ? "Redirecting…" : "Continue with SSO"}
         </button>

@@ -69,12 +69,12 @@ export const ProviderCredentials: React.FC<ProviderCredentialsProps> = ({
         </div>
 
         {hasApiKey ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-zinc-800 bg-zinc-100 px-2 py-0.5 rounded-full border border-zinc-200">
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-mono text-zinc-800 bg-zinc-100 px-2 py-0.5 rounded-full border border-zinc-200">
             <CheckCircle2 className="w-3 h-3 text-zinc-800" />
             <span>Encrypted in DB ({maskedKey || "Saved"})</span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-zinc-400">
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-mono text-zinc-400">
             <Shield className="w-3 h-3 text-zinc-400" />
             <span>AES-256 Encrypted on Save</span>
           </span>
@@ -84,7 +84,7 @@ export const ProviderCredentials: React.FC<ProviderCredentialsProps> = ({
       <div className={isCustomEndpoint ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "space-y-1.5"}>
         {isCustomEndpoint && setBaseUrl && (
           <div className="space-y-1.5">
-            <Label className="text-[11px] font-mono font-medium text-zinc-700 flex items-center gap-1.5">
+            <Label className="text-[12px] font-mono font-medium text-zinc-700 flex items-center gap-1.5">
               <Link className="w-3 h-3 text-zinc-500" />
               <span>Base URL Endpoint</span>
             </Label>
@@ -99,7 +99,7 @@ export const ProviderCredentials: React.FC<ProviderCredentialsProps> = ({
               onChange={(e) => setBaseUrl(e.target.value)}
               className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-zinc-300 rounded-md focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900 transition-colors"
             />
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[12px] text-zinc-400">
               {currentProviderDef.id === "openrouter"
                 ? "Default: https://openrouter.ai/api/v1"
                 : "Examples: Ollama (http://localhost:11434/v1), vLLM, or custom proxy."}
@@ -108,7 +108,7 @@ export const ProviderCredentials: React.FC<ProviderCredentialsProps> = ({
         )}
 
         <div className="space-y-1.5">
-          <Label className="text-[11px] font-mono font-medium text-zinc-700">
+          <Label className="text-[12px] font-mono font-medium text-zinc-700">
             {currentProviderDef.name} API Key
           </Label>
           <div className="relative flex items-center">
@@ -140,7 +140,7 @@ export const ProviderCredentials: React.FC<ProviderCredentialsProps> = ({
               </button>
             </div>
           </div>
-          <p className="text-[11px] text-zinc-400">
+          <p className="text-[12px] text-zinc-400">
             {hasApiKey
               ? "Key is stored encrypted in database. Type a new key to update, or leave unchanged."
               : "API key will be encrypted and saved in your database."}

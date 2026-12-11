@@ -21,10 +21,10 @@ const MARKERS = { same: " ", added: "+", removed: "-" } as const;
 export const PromptDiff: React.FC<PromptDiffProps> = ({ before, after }) => {
   const rows = useMemo(() => foldUnchanged(diffLines(before, after)), [before, after]);
   if (before === after) {
-    return <p className="text-[11px] text-zinc-500">Instructions are identical.</p>;
+    return <p className="text-[12px] text-zinc-500">Instructions are identical.</p>;
   }
   return (
-    <div className="rounded-md border border-zinc-200 max-h-96 overflow-auto font-mono text-[11px] leading-5">
+    <div className="rounded-md border border-zinc-200 max-h-96 overflow-auto font-mono text-[12px] leading-5">
       {rows.map((row, index) =>
         row.kind === "skip" ? (
           <div key={index} className="px-2 py-0.5 bg-zinc-50 text-zinc-400 select-none">

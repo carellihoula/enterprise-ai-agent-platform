@@ -83,10 +83,10 @@ export const AttachmentBadges: React.FC<AttachmentBadgesProps> = ({
           )}
 
           <div className="min-w-0 flex-1">
-            <div className="truncate font-medium text-[11px] text-zinc-900">
+            <div className="truncate font-medium text-[12px] text-zinc-900">
               {att.filename}
             </div>
-            <div className="text-[10px] text-zinc-500">
+            <div className="text-[11px] text-zinc-500">
               {att.is_pdf ? "PDF" : att.is_image ? "Image" : "File"} · {formatBytes(att.size_bytes)}
             </div>
           </div>

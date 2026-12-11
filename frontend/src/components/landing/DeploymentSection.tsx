@@ -39,7 +39,7 @@ export const DeploymentSection: React.FC = () => (
           <article key={title} className="border-b border-r border-dashed border-(--lp-border-strong) p-6">
             <div className="flex items-center justify-between">
               <Icon className="h-4 w-4 text-(--lp-muted)" />
-              <span className="font-mono text-[10px] uppercase tracking-wider text-(--lp-subtle)">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-(--lp-subtle)">
                 coming soon
               </span>
             </div>

@@ -24,7 +24,7 @@ interface CodeMirrorPaneProps {
 
 // [Look] Light theme matching the app's zinc palette and monospace inputs
 const editorTheme = EditorView.theme({
-  "&": { height: "100%", fontSize: "12px", backgroundColor: "#ffffff" },
+  "&": { height: "100%", fontSize: "13px", backgroundColor: "#ffffff" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--font-geist-mono), ui-monospace, monospace", lineHeight: "1.6" },
   ".cm-content": { padding: "8px 0" },

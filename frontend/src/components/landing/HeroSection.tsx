@@ -29,7 +29,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onGetStarted }) => (
           Give agents your tools and your models. Decide what they may touch, approve what
           matters, and see what every answer cost.
         </p>
-        <p className="mx-auto mt-3 font-mono text-[13px] text-(--lp-subtle)">
+        <p className="mx-auto mt-3 font-mono text-sm text-(--lp-subtle)">
           No lock-in. No black box. Self-host it if you like.
         </p>
 
@@ -39,7 +39,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onGetStarted }) => (
           </LandingButton>
           <a
             href="#quick-start"
-            className="inline-flex h-11 w-full items-center justify-center rounded-md border border-(--lp-border-strong) px-5 font-mono text-[13px] font-medium transition-colors hover:bg-(--lp-bg-alt) sm:w-auto"
+            className="inline-flex h-11 w-full items-center justify-center rounded-md border border-(--lp-border-strong) px-5 font-mono text-sm font-medium transition-colors hover:bg-(--lp-bg-alt) sm:w-auto"
           >
             Self-host it
           </a>

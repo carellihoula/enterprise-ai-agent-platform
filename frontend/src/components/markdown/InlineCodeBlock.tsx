@@ -80,7 +80,7 @@ export const InlineCodeBlock: React.FC<InlineCodeBlockProps> = ({
     return (
       <code
         className={cn(
-          "px-1.5 py-0.5 rounded-md bg-zinc-100 text-zinc-800 font-mono text-[12px] border border-zinc-200/60",
+          "px-1.5 py-0.5 rounded-md bg-zinc-100 text-zinc-800 font-mono text-xs border border-zinc-200/60",
           className
         )}
         {...props}
@@ -94,13 +94,13 @@ export const InlineCodeBlock: React.FC<InlineCodeBlockProps> = ({
   return (
     <div
       className={cn(
-        "my-1.5 text-left rounded-lg overflow-hidden border border-zinc-800 bg-[#0d1117] text-zinc-100 font-mono text-[12px] shadow-2xs",
+        "my-1.5 text-left rounded-lg overflow-hidden border border-zinc-800 bg-[#0d1117] text-zinc-100 font-mono text-xs shadow-2xs",
         className
       )}
       {...props}
     >
       {parsed.lang && (
-        <div className="px-2.5 py-0.5 bg-[#161b22] border-b border-zinc-800 text-[10px] uppercase font-semibold text-zinc-400 select-none">
+        <div className="px-2.5 py-0.5 bg-[#161b22] border-b border-zinc-800 text-[11px] uppercase font-semibold text-zinc-400 select-none">
           {parsed.lang}
         </div>
       )}

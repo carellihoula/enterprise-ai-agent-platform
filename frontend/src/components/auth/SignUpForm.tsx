@@ -185,7 +185,7 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
       </div>
 
       {needsSetup && (
-        <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-[13px]">
+        <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-sm">
           <Info className="w-4 h-4 text-[#0550ae] shrink-0 mt-0.5" />
           <span className="text-[#1f2328]">
             This first account automatically becomes Owner and Super Admin.
@@ -196,7 +196,7 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
       {alertState && (
         <div
           role={alertState.type === "err" ? "alert" : "status"}
-          className={`flex gap-[10px] items-start px-3 py-[10px] border rounded-[8px] text-[13px] ${
+          className={`flex gap-[10px] items-start px-3 py-[10px] border rounded-[8px] text-sm ${
             alertState.type === "err"
               ? "border-[#cf222e] bg-[#ffebe9]"
               : "border-[#0550ae] bg-[#ddf4ff]"
@@ -215,7 +215,7 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
         <>
           <SocialAuthButtons onInfoMessage={(msg) => setAlertState({ type: "info", msg })} />
 
-          <div className="flex items-center gap-3 text-[12px] text-[#59636e] before:content-[''] before:flex-1 before:h-px before:bg-[#d1d9e0] after:content-[''] after:flex-1 after:h-px after:bg-[#d1d9e0]">
+          <div className="flex items-center gap-3 text-xs text-[#59636e] before:content-[''] before:flex-1 before:h-px before:bg-[#d1d9e0] after:content-[''] after:flex-1 after:h-px after:bg-[#d1d9e0]">
             <span>or with your email</span>
           </div>
         </>
@@ -239,8 +239,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
                   onChange={() => setUsage("me")}
                   className="sr-only"
                 />
-                <b className="text-[13px] font-semibold text-[#1f2328]">Personal</b>
-                <span className="text-[12px] text-[#59636e]">A workspace just for you</span>
+                <b className="text-sm font-semibold text-[#1f2328]">Personal</b>
+                <span className="text-xs text-[#59636e]">A workspace just for you</span>
               </label>
 
               <label
@@ -257,14 +257,14 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
                   onChange={() => setUsage("team")}
                   className="sr-only"
                 />
-                <b className="text-[13px] font-semibold text-[#1f2328]">Team</b>
-                <span className="text-[12px] text-[#59636e]">Invite your colleagues</span>
+                <b className="text-sm font-semibold text-[#1f2328]">Team</b>
+                <span className="text-xs text-[#59636e]">Invite your colleagues</span>
               </label>
             </fieldset>
 
             {usage === "team" && (
               <div className="flex flex-col gap-[6px]">
-                <label htmlFor="signup-org" className="text-[13px] font-medium text-[#1f2328]">
+                <label htmlFor="signup-org" className="text-sm font-medium text-[#1f2328]">
                   Organization name
                 </label>
                 <input
@@ -277,14 +277,14 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
                   aria-invalid={Boolean(fieldErrors.org)}
                   className="w-full h-[36px] px-3 border border-[#d1d9e0] rounded-[6px] bg-white text-[#1f2328] placeholder:text-[#59636e]/70 focus:outline-none focus:border-[#0969da] focus:shadow-[0_0_0_3px_rgba(9,105,218,0.25)] aria-[invalid=true]:border-[#cf222e]"
                 />
-                {fieldErrors.org && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.org}</p>}
+                {fieldErrors.org && <p className="m-0 text-xs text-[#cf222e]">{fieldErrors.org}</p>}
               </div>
             )}
           </>
         )}
 
         <div className="flex flex-col gap-[6px]">
-          <label htmlFor="signup-name" className="text-[13px] font-medium text-[#1f2328]">
+          <label htmlFor="signup-name" className="text-sm font-medium text-[#1f2328]">
             Full name
           </label>
           <input
@@ -296,11 +296,11 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
             aria-invalid={Boolean(fieldErrors.name)}
             className="w-full h-[36px] px-3 border border-[#d1d9e0] rounded-[6px] bg-white text-[#1f2328] focus:outline-none focus:border-[#0969da] focus:shadow-[0_0_0_3px_rgba(9,105,218,0.25)] aria-[invalid=true]:border-[#cf222e]"
           />
-          {fieldErrors.name && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.name}</p>}
+          {fieldErrors.name && <p className="m-0 text-xs text-[#cf222e]">{fieldErrors.name}</p>}
         </div>
 
         <div className="flex flex-col gap-[6px]">
-          <label htmlFor="signup-email" className="text-[13px] font-medium text-[#1f2328]">
+          <label htmlFor="signup-email" className="text-sm font-medium text-[#1f2328]">
             Email address
           </label>
           <input
@@ -318,15 +318,15 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
             }`}
           />
           {!isInvitedSignup && usage === "team" && (
-            <p className="m-0 text-[12px] text-[#59636e]">
+            <p className="m-0 text-xs text-[#59636e]">
               Use your work email address so your domain can be linked to your organization.
             </p>
           )}
-          {fieldErrors.email && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.email}</p>}
+          {fieldErrors.email && <p className="m-0 text-xs text-[#cf222e]">{fieldErrors.email}</p>}
         </div>
 
         <div className="flex flex-col gap-[6px]">
-          <label htmlFor="signup-pw" className="text-[13px] font-medium text-[#1f2328]">
+          <label htmlFor="signup-pw" className="text-sm font-medium text-[#1f2328]">
             Password
           </label>
           <div className="relative">
@@ -357,8 +357,8 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
               />
             ))}
           </div>
-          <div className="text-[12px] text-[#59636e]">{strength.label}</div>
-          <ul className="flex flex-col gap-[2px] m-0 p-0 list-none text-[12px] text-[#59636e]">
+          <div className="text-xs text-[#59636e]">{strength.label}</div>
+          <ul className="flex flex-col gap-[2px] m-0 p-0 list-none text-xs text-[#59636e]">
             <li className={`flex items-center gap-[6px] ${password.length >= 12 ? "text-[#1a7f37]" : ""}`}>
               {password.length >= 12 ? <Check className="w-3 h-3" /> : <Circle className="w-2.5 h-2.5" />}
               <span>12 characters recommended (8 minimum)</span>
@@ -374,11 +374,11 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
               <span>Not a common password</span>
             </li>
           </ul>
-          {fieldErrors.pw && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.pw}</p>}
+          {fieldErrors.pw && <p className="m-0 text-xs text-[#cf222e]">{fieldErrors.pw}</p>}
         </div>
 
         {invitationToken && (
-          <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-[13px]">
+          <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-sm">
             <Info className="w-4 h-4 text-[#0550ae] shrink-0 mt-0.5" />
             <span className="text-[#1f2328]">
               {invitePreview ? (
@@ -394,7 +394,7 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
         )}
 
         <div className="flex flex-col gap-[6px]">
-          <label className="flex items-start gap-[10px] text-[13px] font-normal cursor-pointer">
+          <label className="flex items-start gap-[10px] text-sm font-normal cursor-pointer">
             <input
               type="checkbox"
               checked={termsAccepted}
@@ -403,13 +403,13 @@ export const SignUpForm: React.FC<SignUpFormProps> = ({
             />
             <span>I accept the Terms of Service and Privacy Policy.</span>
           </label>
-          {fieldErrors.terms && <p className="m-0 text-[12px] text-[#cf222e]">{fieldErrors.terms}</p>}
+          {fieldErrors.terms && <p className="m-0 text-xs text-[#cf222e]">{fieldErrors.terms}</p>}
         </div>
 
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full h-[36px] inline-flex items-center justify-center gap-2 px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-[13px] font-medium hover:opacity-88 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          className="w-full h-[36px] inline-flex items-center justify-center gap-2 px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-sm font-medium hover:opacity-88 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
           {isSubmitting && (
             <span className="inline-block w-[14px] h-[14px] border-2 border-current border-t-transparent rounded-full animate-spin" />

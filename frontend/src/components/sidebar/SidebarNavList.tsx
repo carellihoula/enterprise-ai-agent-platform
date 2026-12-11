@@ -26,7 +26,7 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
     <div className="space-y-4">
       {/* Workspace Group */}
       <div>
-        <div className="px-2 pb-1.5 text-[10px] font-medium text-zinc-400 uppercase tracking-wider">
+        <div className="px-2 pb-1.5 text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
           Workspace
         </div>
         <nav className="space-y-0.5">
@@ -58,7 +58,7 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
                 {item.badge && (
                   <span
                     className={cn(
-                      "text-[10px] px-1.5 py-0.2 rounded-full font-mono font-medium",
+                      "text-[11px] px-1.5 py-0.2 rounded-full font-mono font-medium",
                       isActive
                         ? "bg-zinc-900 text-white"
                         : "bg-zinc-100 text-zinc-600 border border-zinc-200/60",
@@ -75,7 +75,7 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
 
       {/* Developer Group */}
       <div>
-        <div className="px-2 pb-1.5 text-[10px] font-medium text-zinc-400 uppercase tracking-wider">
+        <div className="px-2 pb-1.5 text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
           Developer
         </div>
         <nav className="space-y-0.5">

@@ -41,25 +41,25 @@ const VisionCheckHint: React.FC<{ agentId: string; value: string; options: Visio
 
   if (check.isLoading) {
     return (
-      <p className="flex items-center gap-1 text-[11px] text-zinc-500">
+      <p className="flex items-center gap-1 text-[12px] text-zinc-500">
         <Loader2 className="h-3 w-3 animate-spin" />
         Testing that the model reads images...
       </p>
     );
   }
   if (check.error) {
-    return <p className="text-[11px] text-zinc-500">{check.error.message}</p>;
+    return <p className="text-[12px] text-zinc-500">{check.error.message}</p>;
   }
   if (check.data?.reads_images) {
     return (
-      <p className="flex items-center gap-1 text-[11px] text-emerald-700">
+      <p className="flex items-center gap-1 text-[12px] text-emerald-700">
         <CheckCircle2 className="h-3 w-3" />
         {check.data.model} reads images.
       </p>
     );
   }
   return (
-    <p className="flex items-start gap-1 text-[11px] leading-relaxed text-amber-700">
+    <p className="flex items-start gap-1 text-[12px] leading-relaxed text-amber-700">
       <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
       <span>
         {check.data?.message ?? "This model could not read a test image."} Charts and scanned pages
@@ -113,12 +113,12 @@ export const VisionModelSelect: React.FC<VisionModelSelectProps> = ({
           ))}
         </SelectContent>
       </Select>
-      <p className="text-[11px] text-zinc-500">
+      <p className="text-[12px] text-zinc-500">
         PDF files only: describes charts, diagrams and scanned pages so the agent can search them.
         Choose a model that reads images.
       </p>
       {missingProvider && (
-        <p className="text-[11px] text-red-600">
+        <p className="text-[12px] text-red-600">
           Its provider was removed from Models: pick another vision model.
         </p>
       )}

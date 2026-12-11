@@ -38,7 +38,7 @@ const BaseSubagentCard: React.FC<SubagentCardProps> = ({ subagent, onEdit, onDel
                 hasUnpublishedChanges={subagent.has_unpublished_changes}
               />
             </div>
-            <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
+            <p className="mt-0.5 truncate font-mono text-[12px] text-zinc-400">
               {subagent.model?.provider_id} / {subagent.model?.model_name}
             </p>
           </div>
@@ -47,7 +47,7 @@ const BaseSubagentCard: React.FC<SubagentCardProps> = ({ subagent, onEdit, onDel
       </div>
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3">
-        <div className="flex items-center gap-3 font-mono text-[11px] text-zinc-500">
+        <div className="flex items-center gap-3 font-mono text-[12px] text-zinc-500">
           <SimpleTooltip content="Tools and skills">
             <span className="flex items-center gap-1">
               <Wrench className="h-3 w-3" />

@@ -109,17 +109,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings }) => {
             {initials || "U"}
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-zinc-900">
+            <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
               {user?.full_name || user?.email || "User Profile"}
             </h1>
             <div className="flex items-center gap-2 text-xs text-zinc-500 mt-0.5">
               <Mail className="w-3.5 h-3.5" />
               <span>{user?.email}</span>
-              <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">
+              <Badge variant="secondary" className="text-[11px] uppercase tracking-wide">
                 {user?.auth_provider || "local"}
               </Badge>
               {user?.is_superadmin && (
-                <Badge className="text-[10px] uppercase tracking-wide gap-1">
+                <Badge className="text-[11px] uppercase tracking-wide gap-1">
                   <ShieldCheck className="w-3 h-3" />
                   Superadmin
                 </Badge>

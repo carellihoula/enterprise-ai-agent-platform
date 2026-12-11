@@ -52,7 +52,7 @@ export const EmbeddingModelsManager: React.FC<EmbeddingModelsManagerProps> = ({
 
   if (!EMBEDDING_PROVIDER_IDS.has(providerId)) {
     return (
-      <p className="border-b border-zinc-200 pb-6 text-[11px] text-zinc-500">
+      <p className="border-b border-zinc-200 pb-6 text-[12px] text-zinc-500">
         {providerName} has no embedding models. Add another provider (OpenAI, Gemini, Mistral or a
         custom endpoint) to index agent files.
       </p>
@@ -73,7 +73,7 @@ export const EmbeddingModelsManager: React.FC<EmbeddingModelsManagerProps> = ({
           <Layers className="h-3.5 w-3.5" />
           Embedding models for {providerName} ({names.length})
         </Label>
-        <p className="mt-0.5 text-[11px] text-zinc-500">
+        <p className="mt-0.5 text-[12px] text-zinc-500">
           Used to index the files of agents (RAG), with this provider&apos;s key. They are not offered as
           chat models. New models are tested when you save the provider.
         </p>
@@ -117,7 +117,7 @@ export const EmbeddingModelsManager: React.FC<EmbeddingModelsManagerProps> = ({
                 className="flex items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 py-1 font-mono text-xs text-zinc-700"
               >
                 <span className="font-medium">{name}</span>
-                <span className="text-[10px] text-zinc-400">{dimension ? `${dimension}d` : "new"}</span>
+                <span className="text-[11px] text-zinc-400">{dimension ? `${dimension}d` : "new"}</span>
                 <button
                   type="button"
                   onClick={() => onChange(names.filter((item) => item !== name))}

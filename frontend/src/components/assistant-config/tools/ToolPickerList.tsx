@@ -52,12 +52,12 @@ export const ToolPickerList: React.FC<ToolPickerListProps> = ({
                   {item.name}
                 </span>
                 {item.badge && (
-                  <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                  <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
                     {item.badge}
                   </Badge>
                 )}
               </div>
-              <p className="line-clamp-1 text-[11px] text-zinc-500">{item.description}</p>
+              <p className="line-clamp-1 text-[12px] text-zinc-500">{item.description}</p>
             </div>
             <span
               className={cn(

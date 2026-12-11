@@ -93,7 +93,7 @@ export const JsonCodeBlock: React.FC<JsonCodeBlockProps> = ({ value }) => {
   }, [formatted]);
 
   return (
-    <pre className="m-0 px-3 py-2 overflow-auto max-h-56 text-[12px] leading-relaxed font-mono text-zinc-800 dark:text-zinc-100 whitespace-pre-wrap break-words">
+    <pre className="m-0 px-3 py-2 overflow-auto max-h-56 text-xs leading-relaxed font-mono text-zinc-800 dark:text-zinc-100 whitespace-pre-wrap break-words">
       {nodes}
     </pre>
   );

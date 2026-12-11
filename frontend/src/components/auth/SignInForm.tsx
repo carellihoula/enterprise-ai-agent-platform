@@ -78,7 +78,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4 m-0">
         <div className="flex flex-col gap-[6px] min-w-0">
           <div className="flex justify-between items-baseline gap-2">
-            <label htmlFor="signin-email" className="text-[13px] font-medium text-[#1f2328]">
+            <label htmlFor="signin-email" className="text-sm font-medium text-[#1f2328]">
               Email address
             </label>
           </div>
@@ -97,19 +97,19 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
             aria-invalid={Boolean(emailErr)}
             className="w-full h-[36px] px-3 border border-[#d1d9e0] rounded-[6px] bg-white text-[#1f2328] placeholder:text-[#59636e]/70 focus:outline-none focus:border-[#0969da] focus:shadow-[0_0_0_3px_rgba(9,105,218,0.25)] aria-[invalid=true]:border-[#cf222e]"
           />
-          {emailErr && <p className="m-0 text-[12px] text-[#cf222e]">{emailErr}</p>}
+          {emailErr && <p className="m-0 text-xs text-[#cf222e]">{emailErr}</p>}
         </div>
 
         <div className="flex flex-col gap-[6px] min-w-0">
           <div className="flex justify-between items-baseline gap-2">
-            <label htmlFor="signin-pw" className="text-[13px] font-medium text-[#1f2328]">
+            <label htmlFor="signin-pw" className="text-sm font-medium text-[#1f2328]">
               Password
             </label>
             {showForgotLink && (
               <button
                 type="button"
                 onClick={() => onNavigate("forgot")}
-                className="text-[13px] font-medium text-[#0969da] hover:underline cursor-pointer"
+                className="text-sm font-medium text-[#0969da] hover:underline cursor-pointer"
               >
                 Forgot password?
               </button>
@@ -141,18 +141,18 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
             </button>
           </div>
           {capsLock && (
-            <p className="m-0 text-[12px] text-[#9a6700] flex items-center gap-1">
+            <p className="m-0 text-xs text-[#9a6700] flex items-center gap-1">
               <AlertCircle className="w-3 h-3" />
               <span>Caps Lock is on</span>
             </p>
           )}
-          {pwErr && <p className="m-0 text-[12px] text-[#cf222e]">{pwErr}</p>}
+          {pwErr && <p className="m-0 text-xs text-[#cf222e]">{pwErr}</p>}
         </div>
 
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full h-[36px] inline-flex items-center justify-center gap-2 px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-[13px] font-medium hover:opacity-88 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          className="w-full h-[36px] inline-flex items-center justify-center gap-2 px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-sm font-medium hover:opacity-88 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
           {isSubmitting && (
             <span className="inline-block w-[14px] h-[14px] border-2 border-current border-t-transparent rounded-full animate-spin" />
@@ -178,13 +178,13 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
         <button
           type="button"
           onClick={() => onNavigate("sso")}
-          className="w-full h-[36px] inline-flex items-center justify-center gap-2 px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-[13px] font-medium hover:opacity-88 cursor-pointer"
+          className="w-full h-[36px] inline-flex items-center justify-center gap-2 px-[14px] border border-[#1f2328] rounded-[6px] bg-[#1f2328] text-white text-sm font-medium hover:opacity-88 cursor-pointer"
         >
           <Building2 className="w-[15px] h-[15px]" />
           <span>Continue with SSO</span>
         </button>
 
-        <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-[13px]">
+        <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#0550ae] rounded-[8px] bg-[#ddf4ff] text-sm">
           <Info className="w-4 h-4 text-[#0550ae] shrink-0 mt-0.5" />
           <span className="text-[#1f2328]">
             Local accounts are disabled by your administrator.
@@ -192,7 +192,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
         </div>
 
         {!breakGlass ? (
-          <p className="m-0 text-center text-[13px]">
+          <p className="m-0 text-center text-sm">
             <button
               type="button"
               onClick={() => setBreakGlass(true)}
@@ -206,7 +206,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
             {alertState && (
               <div
                 role="alert"
-                className="flex gap-[10px] items-start px-3 py-[10px] border border-[#cf222e] rounded-[8px] bg-[#ffebe9] text-[13px]"
+                className="flex gap-[10px] items-start px-3 py-[10px] border border-[#cf222e] rounded-[8px] bg-[#ffebe9] text-sm"
               >
                 <AlertCircle className="w-4 h-4 text-[#cf222e] shrink-0 mt-0.5" />
                 <div className="flex flex-col gap-1.5">
@@ -224,7 +224,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
                     toast.add({ title: "Error", description: msg, variant: "destructive" });
                   }
                 }}
-                className="self-start text-[12px] font-medium text-[#0969da] hover:underline cursor-pointer"
+                className="self-start text-xs font-medium text-[#0969da] hover:underline cursor-pointer"
               >
                 Resend verification email
               </button>
@@ -232,7 +232,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
           </div>
               </div>
             )}
-            <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#9a6700] rounded-[8px] bg-[#fff8c5] text-[13px]">
+            <div className="flex gap-[10px] items-start px-3 py-[10px] border border-[#9a6700] rounded-[8px] bg-[#fff8c5] text-sm">
               <AlertCircle className="w-4 h-4 text-[#9a6700] shrink-0 mt-0.5" />
               <span className="text-[#1f2328]">
                 Emergency access reserved for administrators. Every sign-in is logged.
@@ -257,7 +257,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
       {alertState && (
         <div
           role={alertState.type === "err" ? "alert" : "status"}
-          className={`flex gap-[10px] items-start px-3 py-[10px] border rounded-[8px] text-[13px] ${
+          className={`flex gap-[10px] items-start px-3 py-[10px] border rounded-[8px] text-sm ${
             alertState.type === "err"
               ? "border-[#cf222e] bg-[#ffebe9]"
               : "border-[#0550ae] bg-[#ddf4ff]"
@@ -283,7 +283,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
                     toast.add({ title: "Error", description: msg, variant: "destructive" });
                   }
                 }}
-                className="self-start text-[12px] font-medium text-[#0969da] hover:underline cursor-pointer"
+                className="self-start text-xs font-medium text-[#0969da] hover:underline cursor-pointer"
               >
                 Resend verification email
               </button>
@@ -301,7 +301,7 @@ export const SignInForm: React.FC<SignInFormProps> = ({ authMode, onLogin, onNav
       />
 
       {hasAlternative && (
-        <div className="flex items-center gap-3 text-[12px] text-[#59636e] before:content-[''] before:flex-1 before:h-px before:bg-[#d1d9e0] after:content-[''] after:flex-1 after:h-px after:bg-[#d1d9e0]">
+        <div className="flex items-center gap-3 text-xs text-[#59636e] before:content-[''] before:flex-1 before:h-px before:bg-[#d1d9e0] after:content-[''] after:flex-1 after:h-px after:bg-[#d1d9e0]">
           <span>or with your email</span>
         </div>
       )}

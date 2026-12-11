@@ -97,7 +97,7 @@ export const UsageBarChart: React.FC<UsageBarChartProps> = ({
             {points.map((point, idx) => (
               <div
                 key={point.bucket_start}
-                className="flex-1 text-center text-[10px] font-mono text-zinc-400 truncate"
+                className="flex-1 text-center text-[11px] font-mono text-zinc-400 truncate"
               >
                 {idx % labelEvery === 0 ? formatBucketLabel(point.bucket_start, bucket) : ""}
               </div>

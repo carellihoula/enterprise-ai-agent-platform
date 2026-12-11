@@ -46,7 +46,7 @@ const AgentKnowledge: React.FC<{ agentId: string; onOpenModelsConfig?: () => voi
       </div>
     );
   }
-  if (error) return <p className="text-[11px] text-red-600">{error}</p>;
+  if (error) return <p className="text-[12px] text-red-600">{error}</p>;
 
   if (!base) {
     return (
@@ -84,7 +84,7 @@ export const KnowledgeSection: React.FC<KnowledgeSectionProps> = ({ agentId, onO
     {agentId ? (
       <AgentKnowledge agentId={agentId} onOpenModelsConfig={onOpenModelsConfig} />
     ) : (
-      <p className="rounded-md border border-dashed border-zinc-300 px-4 py-5 text-center text-[11px] text-zinc-500">
+      <p className="rounded-md border border-dashed border-zinc-300 px-4 py-5 text-center text-[12px] text-zinc-500">
         Create the agent first, then attach PDF, Markdown, ODT, CSV or Excel files for it to search.
       </p>
     )}

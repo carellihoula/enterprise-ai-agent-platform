@@ -90,7 +90,7 @@ export const SocialAuthButtons: React.FC<SocialAuthButtonsProps> = ({ onInfoMess
           type="button"
           onClick={() => handleProviderClick(name)}
           aria-label={`Continue with ${name}`}
-          className="h-[36px] px-2 inline-flex items-center justify-center gap-2 border border-[#d1d9e0] rounded-[6px] bg-white text-[13px] font-medium text-[#1f2328] hover:bg-[#f6f8fa] cursor-pointer"
+          className="h-[36px] px-2 inline-flex items-center justify-center gap-2 border border-[#d1d9e0] rounded-[6px] bg-white text-sm font-medium text-[#1f2328] hover:bg-[#f6f8fa] cursor-pointer"
         >
           <Icon />
           <span className="max-[440px]:hidden">{name}</span>

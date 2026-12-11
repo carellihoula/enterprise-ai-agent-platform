@@ -20,7 +20,7 @@ export const VersionStatusBadge: React.FC<VersionStatusBadgeProps> = ({
   className,
 }) => {
   const base =
-    "inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full border shrink-0";
+    "inline-flex items-center gap-1 text-[11px] font-mono px-1.5 py-0.2 rounded-full border shrink-0";
   if (activeVersionNumber == null) {
     return (
       <SimpleTooltip content="Never published: chat users get the draft and every saved edit applies at once.">

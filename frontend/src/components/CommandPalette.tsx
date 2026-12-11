@@ -57,7 +57,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </Command.Empty>
 
             {/* Quick Actions Group */}
-            <Command.Group heading="Quick Actions" className="px-2 py-1 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
+            <Command.Group heading="Quick Actions" className="px-2 py-1 text-[12px] font-semibold text-zinc-400 uppercase tracking-wider">
               <Command.Item
                 onSelect={() => {
                   onClose();
@@ -86,7 +86,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </Command.Group>
 
             {/* Workspace Navigation Group */}
-            <Command.Group heading="Workspace Navigation" className="px-2 py-1 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
+            <Command.Group heading="Workspace Navigation" className="px-2 py-1 text-[12px] font-semibold text-zinc-400 uppercase tracking-wider">
               <Command.Item
                 onSelect={() => {
                   onClose();
@@ -155,7 +155,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </Command.Group>
           </Command.List>
 
-          <div className="px-4 py-2 border-t border-zinc-100 bg-zinc-50 flex items-center justify-between text-[11px] text-zinc-400">
+          <div className="px-4 py-2 border-t border-zinc-100 bg-zinc-50 flex items-center justify-between text-[12px] text-zinc-400">
             <span>Navigation: <kbd className="font-mono bg-white border border-zinc-200 px-1 py-0.5 rounded">↑</kbd> <kbd className="font-mono bg-white border border-zinc-200 px-1 py-0.5 rounded">↓</kbd></span>
             <span>Select: <kbd className="font-mono bg-white border border-zinc-200 px-1.5 py-0.5 rounded">↵ Enter</kbd></span>
           </div>

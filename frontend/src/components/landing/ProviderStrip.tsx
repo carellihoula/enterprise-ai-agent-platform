@@ -17,7 +17,7 @@ const PROVIDERS: { id: string; label: string }[] = [
 export const ProviderStrip: React.FC = () => (
   <section aria-label="Supported model providers" className="border-t border-(--lp-border)">
     <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 py-8 sm:px-6 md:flex-row md:items-center">
-      <p className="shrink-0 font-mono text-[11px] uppercase tracking-[0.16em] text-(--lp-subtle)">
+      <p className="shrink-0 font-mono text-[12px] uppercase tracking-[0.16em] text-(--lp-subtle)">
         Runs on
       </p>
       <ul className="flex flex-wrap items-center gap-x-8 gap-y-4">

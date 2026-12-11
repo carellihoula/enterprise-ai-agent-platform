@@ -42,7 +42,7 @@ export const TabsTrigger = React.forwardRef<
     aria-selected={active}
     tabIndex={active ? 0 : -1}
     className={cn(
-      "inline-flex h-7.5 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 text-[13px] font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
+      "inline-flex h-7.5 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
       active
         ? "bg-white text-zinc-900 shadow-2xs ring-1 ring-zinc-200/80"
         : "text-zinc-500 hover:text-zinc-900",

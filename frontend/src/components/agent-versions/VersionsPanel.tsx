@@ -81,7 +81,7 @@ export const VersionsPanel: React.FC<VersionsPanelProps> = ({
       <div className="rounded-lg border border-dashed border-zinc-300 p-8 text-center space-y-2">
         <History className="w-5 h-5 text-zinc-400 mx-auto" />
         <p className="text-xs font-medium text-zinc-800">No published version yet</p>
-        <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
+        <p className="text-[12px] text-zinc-500 max-w-md mx-auto">
           Until you publish, chat users get the draft and every saved edit applies at once.
           Publish to freeze a version: later edits then stay in the draft until the next publish.
         </p>
@@ -103,12 +103,12 @@ export const VersionsPanel: React.FC<VersionsPanelProps> = ({
             <Button
               variant="outline"
               size="sm"
-              className="h-7 text-[11px] gap-1"
+              className="h-7 text-[12px] gap-1"
               onClick={() => setCompare({ base: data.active_version_id ?? DRAFT_REF, target: DRAFT_REF })}
             >
               Review draft changes
             </Button>
-            <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1" onClick={askDiscard}>
+            <Button variant="outline" size="sm" className="h-7 text-[12px] gap-1" onClick={askDiscard}>
               <Trash2 className="w-3 h-3" /> Discard draft changes
             </Button>
           </>
@@ -116,7 +116,7 @@ export const VersionsPanel: React.FC<VersionsPanelProps> = ({
       </div>
 
       {warnings.length > 0 && (
-        <Alert className="py-2 px-3 text-[11px]">{warnings.join(" ")}</Alert>
+        <Alert className="py-2 px-3 text-[12px]">{warnings.join(" ")}</Alert>
       )}
 
       {compare && (
@@ -142,7 +142,7 @@ export const VersionsPanel: React.FC<VersionsPanelProps> = ({
           />
         ))}
       </ul>
-      <p className="text-[11px] text-zinc-400">
+      <p className="text-[12px] text-zinc-400">
         {entityLabel} versions are immutable. Credentials, avatar and sharing are not versioned.
       </p>
 

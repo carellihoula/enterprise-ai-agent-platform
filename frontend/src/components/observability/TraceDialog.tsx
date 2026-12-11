@@ -28,7 +28,7 @@ export const TraceDialog: React.FC<TraceDialogProps> = ({ traceId, onClose }) =>
       <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-base">Trace</DialogTitle>
-          <DialogDescription className="font-mono text-[11px]">{traceId}</DialogDescription>
+          <DialogDescription className="font-mono text-[12px]">{traceId}</DialogDescription>
         </DialogHeader>
         {isLoading && (
           <div className="flex items-center gap-2 py-8 justify-center text-xs text-zinc-500">

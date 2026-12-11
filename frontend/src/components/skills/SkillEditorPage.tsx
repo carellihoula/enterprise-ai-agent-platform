@@ -101,7 +101,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({ skill, onBack,
               placeholder="meeting-minutes"
               className="font-mono text-xs"
             />
-            <p className="text-[11px] text-zinc-500">Lowercase letters, digits and hyphens. Unique in the workspace.</p>
+            <p className="text-[12px] text-zinc-500">Lowercase letters, digits and hyphens. Unique in the workspace.</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="skill-description" className="text-xs text-zinc-700">Description</Label>
@@ -116,7 +116,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({ skill, onBack,
               placeholder="Write meeting minutes from raw notes, with decisions and action items."
               className="min-h-16 text-xs"
             />
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12px] text-zinc-500">
               Say what the skill does and when to use it: agents only see this line until they load the skill.
               ({description.length}/{DESCRIPTION_MAX})
             </p>
@@ -134,26 +134,26 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({ skill, onBack,
             height="28rem"
           />
           {split.isReading && (
-            <p className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <p className="flex items-center gap-1.5 text-[12px] text-zinc-500">
               <Loader2 className="h-3 w-3 animate-spin" />
               Reading the frontmatter...
             </p>
           )}
           {split.problem ? (
-            <p className="flex items-start gap-1.5 text-[11px] text-amber-700">
+            <p className="flex items-start gap-1.5 text-[12px] text-amber-700">
               <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
               Frontmatter not applied: {split.problem}
             </p>
           ) : (
             split.notice && (
-              <p className="flex items-center gap-1.5 text-[11px] text-zinc-600">
+              <p className="flex items-center gap-1.5 text-[12px] text-zinc-600">
                 <Info className="h-3 w-3 shrink-0" />
                 {split.notice}
               </p>
             )
           )}
           {!split.notice && !split.problem && !readOnly && (
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[12px] text-zinc-500">
               Tip: paste a whole SKILL.md here; its name and description fill the fields above.
             </p>
           )}
@@ -164,7 +164,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({ skill, onBack,
         </section>
 
         <footer className="flex items-center justify-end gap-2.5 pb-12">
-          {error && <p className="mr-auto text-[11px] text-red-600">{error}</p>}
+          {error && <p className="mr-auto text-[12px] text-red-600">{error}</p>}
           <Button variant="outline" size="sm" onClick={onBack} className="text-xs">
             {readOnly ? "Back" : "Cancel"}
           </Button>

@@ -129,7 +129,7 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
     <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-3">
       <div>
         <h3 className="text-xs font-semibold text-zinc-900">Access &amp; Sharing</h3>
-        <p className="text-[11px] text-zinc-500 mt-0.5">
+        <p className="text-[12px] text-zinc-500 mt-0.5">
           Control who inside your organization can view and use this agent.
         </p>
       </div>
@@ -152,7 +152,7 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
                 <Icon className="w-3.5 h-3.5" />
                 <span>{label}</span>
               </div>
-              <span className="text-[11px] text-zinc-500">{description}</span>
+              <span className="text-[12px] text-zinc-500">{description}</span>
             </button>
           );
         })}
@@ -162,7 +162,7 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
         <div className="pt-3 border-t border-zinc-100 grid md:grid-cols-2 gap-4">
           {/* Groups Search & Selection */}
           <div className="space-y-2">
-            <label className="block text-[11px] font-medium text-zinc-700">
+            <label className="block text-[12px] font-medium text-zinc-700">
               Groups ({selectedGroups.length})
             </label>
             <div className="relative">
@@ -189,7 +189,7 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
                         className="w-full px-3 py-1.5 text-left text-xs text-zinc-800 hover:bg-zinc-100 flex items-center justify-between cursor-pointer"
                       >
                         <span className="font-medium">{g.name}</span>
-                        <span className="text-[11px] text-zinc-400">
+                        <span className="text-[12px] text-zinc-400">
                           {g.member_user_ids.length} members
                         </span>
                       </button>
@@ -204,7 +204,7 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
                   <Badge
                     key={g.id}
                     variant="secondary"
-                    className="gap-1 pr-1.5 text-[11px] font-medium"
+                    className="gap-1 pr-1.5 text-[12px] font-medium"
                   >
                     <span>{g.name}</span>
                     <button
@@ -223,7 +223,7 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
 
           {/* Users Search & Selection */}
           <div className="space-y-2">
-            <label className="block text-[11px] font-medium text-zinc-700">
+            <label className="block text-[12px] font-medium text-zinc-700">
               Users ({selectedMembers.length})
             </label>
             <div className="relative">
@@ -251,7 +251,7 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
                       >
                         <span className="font-medium">{m.full_name || m.email}</span>
                         {m.full_name && (
-                          <span className="text-[11px] text-zinc-400">{m.email}</span>
+                          <span className="text-[12px] text-zinc-400">{m.email}</span>
                         )}
                       </button>
                     ))
@@ -265,7 +265,7 @@ export const AgentVisibilitySelector: React.FC<AgentVisibilitySelectorProps> = (
                   <Badge
                     key={m.user_id}
                     variant="secondary"
-                    className="gap-1 pr-1.5 text-[11px] font-medium"
+                    className="gap-1 pr-1.5 text-[12px] font-medium"
                   >
                     <span>{m.full_name || m.email}</span>
                     <button

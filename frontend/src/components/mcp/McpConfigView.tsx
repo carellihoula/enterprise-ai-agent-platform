@@ -118,7 +118,7 @@ export const McpConfigView: React.FC<McpConfigViewProps> = () => {
                     <b className="text-sm font-semibold text-zinc-900">
                       No MCP servers
                     </b>
-                    <p className="mt-1 text-[13px] text-zinc-500">
+                    <p className="mt-1 text-sm text-zinc-500">
                       Add a server to give tools to the agent.
                     </p>
                   </div>

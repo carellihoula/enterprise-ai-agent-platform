@@ -240,7 +240,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       </div>
 
       {/* Compliance & Verification Disclaimer */}
-      <div className="text-[11px] text-center text-zinc-400 mt-2">
+      <div className="text-[12px] text-center text-zinc-400 mt-2">
         Enterprise AI can make mistakes. Verify critical business data and outputs.
       </div>
     </div>

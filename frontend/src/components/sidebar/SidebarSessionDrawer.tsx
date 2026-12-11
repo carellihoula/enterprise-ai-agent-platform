@@ -27,7 +27,7 @@ export const SidebarSessionDrawer: React.FC<SidebarSessionDrawerProps> = ({
   return (
     <div className="pt-2 border-t border-zinc-200">
       <div className="flex items-center justify-between px-2 pb-1">
-        <span className="text-[10px] font-medium text-zinc-400 uppercase tracking-wider">
+        <span className="text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
           Conversations
         </span>
         <Button

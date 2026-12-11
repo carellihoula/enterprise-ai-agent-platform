@@ -88,7 +88,7 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({ spans }) => {
 
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-[10px] font-mono text-zinc-400 pl-[40%]">
+      <div className="flex justify-between text-[11px] font-mono text-zinc-400 pl-[40%]">
         <span>0 ms</span>
         <span>{formatDuration(totalMs)}</span>
       </div>
@@ -107,7 +107,7 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({ spans }) => {
                 <div className={cn("truncate font-medium", isError ? "text-rose-600" : "text-zinc-800")}>
                   {span.name}
                 </div>
-                {details && <div className="truncate text-[11px] text-zinc-400">{details}</div>}
+                {details && <div className="truncate text-[12px] text-zinc-400">{details}</div>}
               </div>
             </div>
             <div className="relative flex-1 h-5 rounded bg-zinc-50">

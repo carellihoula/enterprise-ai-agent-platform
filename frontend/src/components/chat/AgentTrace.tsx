@@ -104,7 +104,7 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps: allSteps, isStrea
                           thinkOpen && "rotate-90",
                         )}
                       />
-                      <span className="text-[13px] font-medium text-zinc-600 group-hover:text-zinc-900">
+                      <span className="text-sm font-medium text-zinc-600 group-hover:text-zinc-900">
                         {isThinkRunning ? "Thinking..." : "Reasoning"}
                       </span>
                       {!thinkOpen && step.text && (
@@ -112,7 +112,7 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps: allSteps, isStrea
                       )}
                     </button>
                     {thinkOpen && step.text && (
-                      <p className="mt-1.5 pl-3 border-l-2 border-zinc-200 text-[13px] leading-relaxed text-zinc-600 whitespace-pre-wrap">
+                      <p className="mt-1.5 pl-3 border-l-2 border-zinc-200 text-sm leading-relaxed text-zinc-600 whitespace-pre-wrap">
                         {step.text}
                         {isThinkRunning && (
                           <span className="inline-block w-1.5 h-3.5 ml-1 align-middle bg-blue-600 animate-pulse" />
@@ -172,14 +172,14 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps: allSteps, isStrea
                         isOpen && "rotate-90",
                       )}
                     />
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-[11px] font-mono font-medium text-zinc-600 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-[12px] font-mono font-medium text-zinc-600 shrink-0">
                       {server}
                     </span>
-                    <span className="text-[13px] font-mono font-medium text-zinc-900 truncate">
+                    <span className="text-sm font-mono font-medium text-zinc-900 truncate">
                       {fn}
                     </span>
                     {isPreparing && (
-                      <span className="shrink-0 text-[11px] text-blue-600">preparing…</span>
+                      <span className="shrink-0 text-[12px] text-blue-600">preparing…</span>
                     )}
                     {inlineArgs && (
                       <span className="hidden sm:inline text-xs font-mono text-zinc-400 truncate flex-1">
@@ -205,7 +205,7 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps: allSteps, isStrea
                   {isOpen && !isRunning && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-zinc-200 divide-y sm:divide-y-0 sm:divide-x divide-zinc-200 bg-zinc-50/40">
                       <div className="min-w-0">
-                        <div className="px-3 pt-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                        <div className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                           Input
                         </div>
                         <JsonCodeBlock value={step.arguments ?? {}} />
@@ -213,7 +213,7 @@ export const AgentTrace: React.FC<AgentTraceProps> = ({ steps: allSteps, isStrea
                       <div className="min-w-0">
                         <div
                           className={cn(
-                            "px-3 pt-2 text-[10px] font-semibold uppercase tracking-wider",
+                            "px-3 pt-2 text-[11px] font-semibold uppercase tracking-wider",
                             isError ? "text-red-600" : "text-zinc-500",
                           )}
                         >

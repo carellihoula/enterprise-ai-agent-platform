@@ -28,7 +28,7 @@ export const McpRemoteFields: React.FC<McpRemoteFieldsProps> = ({
           <h3 className="m-0 text-sm font-semibold text-zinc-900">
             Connection
           </h3>
-          <p className="mt-0.5 text-[13px] text-zinc-500">
+          <p className="mt-0.5 text-sm text-zinc-500">
             Remote server endpoint address.
           </p>
         </div>
@@ -36,7 +36,7 @@ export const McpRemoteFields: React.FC<McpRemoteFieldsProps> = ({
         <div className="flex flex-col gap-1.5 min-w-0">
           <Label
             htmlFor={`u-${server.id}`}
-            className="text-[13px] font-medium text-zinc-900"
+            className="text-sm font-medium text-zinc-900"
           >
             URL
           </Label>
@@ -48,7 +48,7 @@ export const McpRemoteFields: React.FC<McpRemoteFieldsProps> = ({
             onChange={(e) => onUpdate({ url: e.target.value })}
             placeholder="https://mcp.example.com/mcp"
             aria-invalid={Boolean(errors.url)}
-            className="font-mono text-[13px] h-9"
+            className="font-mono text-sm h-9"
             autoComplete="off"
             spellCheck={false}
           />
@@ -64,7 +64,7 @@ export const McpRemoteFields: React.FC<McpRemoteFieldsProps> = ({
           <h3 className="m-0 text-sm font-semibold text-zinc-900">
             HTTP Headers
           </h3>
-          <p className="mt-0.5 text-[13px] text-zinc-500">
+          <p className="mt-0.5 text-sm text-zinc-500">
             Sent with every request, for example for authentication. Values are
             masked.
           </p>

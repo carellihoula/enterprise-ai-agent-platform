@@ -125,11 +125,10 @@ export function BuiltinToolsView() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <Wrench className="h-5 w-5 text-primary" />
-              <h1 className="text-xl font-semibold tracking-tight">Native Built-in Tools</h1>
+              <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">Native Built-in Tools</h1>
               <Badge variant="secondary">{tools.length}</Badge>
             </div>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs text-zinc-500">
               Zero-dependency Python tools executed directly inside the backend runtime.
             </p>
           </div>

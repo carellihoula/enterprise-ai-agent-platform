@@ -105,7 +105,7 @@ export const NewKnowledgeSetup: React.FC<NewKnowledgeSetupProps> = ({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-[11px] text-zinc-500">
+          <p className="text-[12px] text-zinc-500">
             Independent from the agent&apos;s chat model. Files are indexed and searched with it.
           </p>
         </div>

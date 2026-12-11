@@ -20,7 +20,7 @@ export const MonoLabel: React.FC<{ children: React.ReactNode; className?: string
   children,
   className,
 }) => (
-  <p className={cn("font-mono text-[11px] uppercase tracking-[0.16em] text-(--lp-accent)", className)}>
+  <p className={cn("font-mono text-[12px] uppercase tracking-[0.16em] text-(--lp-accent)", className)}>
     {children}
   </p>
 );
@@ -92,7 +92,7 @@ export const LandingButton: React.FC<LandingButtonProps> = ({
 }) => (
   <Button
     className={cn(
-      "h-11 rounded-md px-5 font-mono text-[13px] font-medium shadow-none",
+      "h-11 rounded-md px-5 font-mono text-sm font-medium shadow-none",
       tone === "primary"
         ? "bg-(--lp-accent) text-(--lp-accent-fg) hover:opacity-90"
         : "border border-(--lp-border-strong) bg-transparent text-(--lp-fg) hover:bg-(--lp-bg-alt)",

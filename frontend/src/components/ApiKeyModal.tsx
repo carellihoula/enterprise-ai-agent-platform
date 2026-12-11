@@ -146,7 +146,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                   variant="ghost"
                   size="sm"
                   onClick={() => setIsCustomModelMode(!isCustomModelMode)}
-                  className="h-5 px-1.5 text-[10px] text-zinc-500 hover:text-zinc-900"
+                  className="h-5 px-1.5 text-[11px] text-zinc-500 hover:text-zinc-900"
                 >
                   <Edit3 className="w-3 h-3 mr-1" />
                   {isCustomModelMode ? 'Presets' : 'Custom'}
@@ -199,7 +199,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
               <Label htmlFor="modal-temperature" className="font-semibold text-zinc-700">
                 Temperature: <span className="text-zinc-900 font-mono font-bold">{localConfig.temperature}</span>
               </Label>
-              <span className="text-[10px] text-zinc-400">0.0 (Deterministic) - 2.0 (Creative)</span>
+              <span className="text-[11px] text-zinc-400">0.0 (Deterministic) - 2.0 (Creative)</span>
             </div>
             <Slider
               id="modal-temperature"
@@ -262,7 +262,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
 
           <div className="space-y-2.5">
             <div className="space-y-1">
-              <Label className="text-[11px] font-medium text-zinc-700">Google Gemini API Key</Label>
+              <Label className="text-[12px] font-medium text-zinc-700">Google Gemini API Key</Label>
               <input
                 type="password"
                 placeholder="AIzaSy..."
@@ -270,7 +270,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                 onChange={(e) => setGeminiKey(e.target.value)}
                 className="w-full px-3 py-1.5 text-xs bg-white border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-950"
               />
-              <p className="text-[10px] text-zinc-400">
+              <p className="text-[11px] text-zinc-400">
                 Your key is stored securely in your browser localStorage and sent directly to Google Gemini.
               </p>
             </div>

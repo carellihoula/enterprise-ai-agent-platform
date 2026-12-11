@@ -53,7 +53,7 @@ export const RunLimitsEditor: React.FC<RunLimitsEditorProps> = ({ limits, onChan
           }
           className="h-8 text-xs"
         />
-        <p className="text-[11px] text-zinc-500">Tool-calling rounds (1 to 50).</p>
+        <p className="text-[12px] text-zinc-500">Tool-calling rounds (1 to 50).</p>
       </div>
       <div className="space-y-1">
         <Label htmlFor="run-max-tokens" className="text-xs font-medium text-zinc-700">
@@ -75,7 +75,7 @@ export const RunLimitsEditor: React.FC<RunLimitsEditorProps> = ({ limits, onChan
           }
           className="h-8 text-xs"
         />
-        <p className="text-[11px] text-zinc-500">Prompt and completion tokens, all steps.</p>
+        <p className="text-[12px] text-zinc-500">Prompt and completion tokens, all steps.</p>
       </div>
       <div className="space-y-1">
         <Label htmlFor="run-timeout" className="text-xs font-medium text-zinc-700">
@@ -96,7 +96,7 @@ export const RunLimitsEditor: React.FC<RunLimitsEditorProps> = ({ limits, onChan
           }
           className="h-8 text-xs"
         />
-        <p className="text-[11px] text-zinc-500">Stops the answer after this time.</p>
+        <p className="text-[12px] text-zinc-500">Stops the answer after this time.</p>
       </div>
     </div>
   </div>

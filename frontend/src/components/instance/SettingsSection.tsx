@@ -42,7 +42,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         <p className="text-xs text-zinc-500">{description}</p>
       </div>
       {source === "env" && (
-        <Badge variant="outline" className="text-[10px] shrink-0">
+        <Badge variant="outline" className="text-[11px] shrink-0">
           From .env
         </Badge>
       )}

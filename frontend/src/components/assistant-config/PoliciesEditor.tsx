@@ -160,7 +160,7 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
                 <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
                 <span>Mandatory Human-in-the-Loop Approval</span>
               </div>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
+              <p className="text-[12px] text-zinc-500 mt-0.5">
                 Pauses execution and displays an Approve / Reject card before running high-impact actions (writes, deletions, SQL mutations, or external executions).
               </p>
             </div>
@@ -178,7 +178,7 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
                 <Database className="w-3.5 h-3.5 text-blue-600" />
                 <span>Read-Only SQL Enforcement</span>
               </div>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
+              <p className="text-[12px] text-zinc-500 mt-0.5">
                 Unconditionally blocks mutating SQL statements (DELETE, TRUNCATE, DROP, UPDATE, INSERT, ALTER) locally before reaching database or MCP tools.
               </p>
             </div>
@@ -196,7 +196,7 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                 <span>Automated DLP & Sensitive Data Redaction</span>
               </div>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
+              <p className="text-[12px] text-zinc-500 mt-0.5">
                 Automatically masks credentials, API keys, bearer tokens, and email addresses before persisting chat turns.
               </p>
             </div>
@@ -214,7 +214,7 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
                 <ShieldX className="w-3.5 h-3.5 text-red-600" />
                 <span>Untrusted Content Guard</span>
               </div>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
+              <p className="text-[12px] text-zinc-500 mt-0.5">
                 After the agent reads web pages or other outside content, actions that can send data to outside systems wait for your approval. Blocks prompt injections that try to leak data.
               </p>
             </div>
@@ -223,14 +223,14 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
           <div className="p-3.5 border border-zinc-200 rounded-lg bg-white space-y-3">
             <div>
               <div className="text-xs font-medium text-zinc-900">Tool Access Lists</div>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
+              <p className="text-[12px] text-zinc-500 mt-0.5">
                 Comma-separated tool names or patterns. Supports exact names and <code className="font-mono">*</code> wildcards (e.g. <code className="font-mono">server__*, *__tool, *delete*</code>).
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-zinc-700">
+                <label className="text-[12px] font-medium text-zinc-700">
                   Blocked Tools
                 </label>
                 <Input
@@ -242,7 +242,7 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-zinc-700">
+                <label className="text-[12px] font-medium text-zinc-700">
                   Require Approval Tools
                 </label>
                 <Input
@@ -256,7 +256,7 @@ export const PoliciesEditor: React.FC<PoliciesEditorProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-zinc-700">
+                <label className="text-[12px] font-medium text-zinc-700">
                   Allowed Tools (Allowlist)
                 </label>
                 <Input

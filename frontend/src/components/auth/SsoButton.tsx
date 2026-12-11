@@ -35,7 +35,7 @@ export const SsoButton: React.FC<SsoButtonProps> = ({ label, onInfoMessage }) =>
       type="button"
       onClick={start}
       disabled={isRedirecting}
-      className="w-full h-[36px] inline-flex items-center justify-center gap-2 px-[14px] border border-[#d1d9e0] rounded-[6px] bg-white text-[13px] font-medium text-[#1f2328] hover:bg-[#f6f8fa] disabled:opacity-60 cursor-pointer"
+      className="w-full h-[36px] inline-flex items-center justify-center gap-2 px-[14px] border border-[#d1d9e0] rounded-[6px] bg-white text-sm font-medium text-[#1f2328] hover:bg-[#f6f8fa] disabled:opacity-60 cursor-pointer"
     >
       {isRedirecting ? (
         <Loader2 className="w-[15px] h-[15px] animate-spin" />

@@ -122,7 +122,7 @@ export const PolicyJsonEditor: React.FC<PolicyJsonEditorProps> = ({
     >
       {/* File Header */}
       <div className="flex items-center justify-between gap-2 pl-4 pr-2 py-2 border-b border-zinc-200 bg-zinc-50/80">
-        <div className="flex items-center gap-2 min-w-0 font-mono text-[13px] font-medium text-zinc-900">
+        <div className="flex items-center gap-2 min-w-0 font-mono text-sm font-medium text-zinc-900">
           <FileCode className="w-4 h-4 text-zinc-500 shrink-0" />
           <span>policies.json</span>
           <span className="font-sans text-xs font-normal text-zinc-500 whitespace-nowrap">
@@ -164,7 +164,7 @@ export const PolicyJsonEditor: React.FC<PolicyJsonEditorProps> = ({
         <div
           ref={gutterRef}
           aria-hidden="true"
-          className="overflow-hidden min-w-[44px] pt-3 px-3 pb-6 border-r border-zinc-200 bg-zinc-50/80 font-mono text-[13px] leading-5 text-right text-zinc-400 select-none"
+          className="overflow-hidden min-w-[44px] pt-3 px-3 pb-6 border-r border-zinc-200 bg-zinc-50/80 font-mono text-sm leading-5 text-right text-zinc-400 select-none"
         >
           {lines.map((_, idx) => (
             <div key={idx + 1} className="h-5">
@@ -177,7 +177,7 @@ export const PolicyJsonEditor: React.FC<PolicyJsonEditorProps> = ({
           <pre
             ref={preRef}
             aria-hidden="true"
-            className="absolute inset-0 w-full h-full m-0 pt-3 pr-6 pb-6 pl-4 border-0 font-mono text-[13px] leading-5 tab-2 whitespace-pre overflow-hidden pointer-events-none text-zinc-900"
+            className="absolute inset-0 w-full h-full m-0 pt-3 pr-6 pb-6 pl-4 border-0 font-mono text-sm leading-5 tab-2 whitespace-pre overflow-hidden pointer-events-none text-zinc-900"
           >
             {lines.map((line, idx) => (
               <span key={idx + 1} className="block min-h-[20px]">
@@ -196,7 +196,7 @@ export const PolicyJsonEditor: React.FC<PolicyJsonEditorProps> = ({
             autoComplete="off"
             autoCapitalize="off"
             aria-label="Contents of policies.json"
-            className="absolute inset-0 w-full h-full m-0 pt-3 pr-6 pb-6 pl-4 border-0 font-mono text-[13px] leading-5 tab-2 whitespace-pre overflow-auto resize-none outline-none bg-transparent text-transparent caret-zinc-900 selection:bg-blue-600/20 selection:text-transparent"
+            className="absolute inset-0 w-full h-full m-0 pt-3 pr-6 pb-6 pl-4 border-0 font-mono text-sm leading-5 tab-2 whitespace-pre overflow-auto resize-none outline-none bg-transparent text-transparent caret-zinc-900 selection:bg-blue-600/20 selection:text-transparent"
           />
         </div>
       </div>

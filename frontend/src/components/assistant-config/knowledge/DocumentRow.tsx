@@ -58,14 +58,14 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({ document, onRetry, onD
           </span>
           <DocumentStatusBadge document={document} />
         </div>
-        <p className="mt-0.5 text-[11px] text-zinc-500">
+        <p className="mt-0.5 text-[12px] text-zinc-500">
           {TYPE_LABELS[document.file_type] ?? document.file_type} · {formatSize(document.size_bytes)}
         </p>
         {document.status !== "pending" && document.status !== "processing" && (
           <VisualPagesSummary pages={document.visual_pages} />
         )}
         {document.status === "failed" && document.error_message && (
-          <p className="mt-1 text-[11px] leading-relaxed text-red-600">{document.error_message}</p>
+          <p className="mt-1 text-[12px] leading-relaxed text-red-600">{document.error_message}</p>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1">

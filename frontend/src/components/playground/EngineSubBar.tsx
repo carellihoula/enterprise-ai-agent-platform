@@ -23,7 +23,7 @@ export const EngineSubBar: React.FC<EngineSubBarProps> = ({
         type="button"
         onClick={onToggleViewMode}
         title="Click to view assistant configuration"
-        className="text-[11px] text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 px-2.5 py-0.5 rounded-md border border-zinc-200 transition-colors flex items-center gap-1.5 shadow-none cursor-pointer"
+        className="text-[12px] text-zinc-600 hover:text-zinc-900 bg-zinc-50 hover:bg-zinc-100 px-2.5 py-0.5 rounded-md border border-zinc-200 transition-colors flex items-center gap-1.5 shadow-none cursor-pointer"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-zinc-900" />
         <span className="text-zinc-400 font-sans">Engine:</span>

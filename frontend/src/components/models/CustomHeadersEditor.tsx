@@ -48,7 +48,7 @@ export const CustomHeadersEditor: React.FC<CustomHeadersEditorProps> = ({
             <Lock className="w-3.5 h-3.5 text-zinc-500" />
             <span>Gateway Custom Headers (optional, encrypted at rest)</span>
           </Label>
-          <p className="text-[11px] text-zinc-500 mt-0.5">
+          <p className="text-[12px] text-zinc-500 mt-0.5">
             Add custom HTTP headers required by your enterprise API gateway (e.g., x-api-key, Ocp-Apim-Subscription-Key).
           </p>
         </div>
@@ -56,7 +56,7 @@ export const CustomHeadersEditor: React.FC<CustomHeadersEditorProps> = ({
           <button
             type="button"
             onClick={onClearExisting}
-            className="text-[11px] text-rose-600 hover:underline cursor-pointer"
+            className="text-[12px] text-rose-600 hover:underline cursor-pointer"
           >
             Clear saved headers
           </button>
@@ -66,7 +66,7 @@ export const CustomHeadersEditor: React.FC<CustomHeadersEditorProps> = ({
       {existingHeaderKeys.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {existingHeaderKeys.map((k) => (
-            <Badge key={k} variant="secondary" className="text-[11px] font-mono">
+            <Badge key={k} variant="secondary" className="text-[12px] font-mono">
               {k}: ••••••
             </Badge>
           ))}

@@ -51,8 +51,8 @@ export const InstanceUsersList: React.FC = () => {
               <div className="text-xs text-zinc-500 truncate">{user.email}</div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {user.is_admin && <Badge variant="secondary" className="text-[10px]">Admin</Badge>}
-              {!user.is_active && <Badge variant="outline" className="text-[10px]">Disabled</Badge>}
+              {user.is_admin && <Badge variant="secondary" className="text-[11px]">Admin</Badge>}
+              {!user.is_active && <Badge variant="outline" className="text-[11px]">Disabled</Badge>}
               {user.auth_provider === "local" ? (
                 <Button
                   variant="outline"
@@ -65,7 +65,7 @@ export const InstanceUsersList: React.FC = () => {
                   {copiedFor === user.id ? "Link copied" : "Copy reset link"}
                 </Button>
               ) : (
-                <Badge variant="outline" className="text-[10px] capitalize">{user.auth_provider}</Badge>
+                <Badge variant="outline" className="text-[11px] capitalize">{user.auth_provider}</Badge>
               )}
             </div>
           </div>

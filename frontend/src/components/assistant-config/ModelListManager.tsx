@@ -40,7 +40,7 @@ export const ModelListManager: React.FC<ModelListManagerProps> = ({
           <Label className="text-xs font-semibold text-zinc-900 tracking-tight">
             Models for {currentProviderDef.name} ({currentModelList.length})
           </Label>
-          <p className="text-[11px] text-zinc-500 mt-0.5">
+          <p className="text-[12px] text-zinc-500 mt-0.5">
             Configure your active model catalog. Click any model to activate it.
           </p>
         </div>
@@ -50,7 +50,7 @@ export const ModelListManager: React.FC<ModelListManagerProps> = ({
           size="sm"
           onClick={onResetProviderModels}
           title="Clear model list"
-          className="text-[11px] font-mono text-zinc-400 hover:text-zinc-900 h-6 px-2 gap-1 rounded"
+          className="text-[12px] font-mono text-zinc-400 hover:text-zinc-900 h-6 px-2 gap-1 rounded"
         >
           <RotateCcw className="w-3 h-3 text-zinc-400" />
           <span>Clear List</span>
@@ -99,7 +99,7 @@ export const ModelListManager: React.FC<ModelListManagerProps> = ({
                 <span className="font-medium">{modelName}</span>
 
                 {isActive && (
-                  <span className="text-[10px] font-mono font-medium px-1.5 py-0.2 rounded bg-zinc-100 text-zinc-800 border border-zinc-200">
+                  <span className="text-[11px] font-mono font-medium px-1.5 py-0.2 rounded bg-zinc-100 text-zinc-800 border border-zinc-200">
                     Active
                   </span>
                 )}

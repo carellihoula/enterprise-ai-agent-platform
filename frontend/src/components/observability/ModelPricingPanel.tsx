@@ -44,7 +44,7 @@ export const ModelPricingPanel: React.FC<ModelPricingPanelProps> = ({
       <div className="flex items-center justify-between gap-3 p-4 pb-3">
         <div>
           <h2 className="text-sm font-semibold text-zinc-900">Model pricing</h2>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
+          <p className="mt-0.5 text-[12px] text-zinc-500">
             USD per million tokens. Costs are only computed for models priced here.
           </p>
         </div>
@@ -85,7 +85,7 @@ export const ModelPricingPanel: React.FC<ModelPricingPanelProps> = ({
                   </Button>
                 )}
                 {!m.can_price && (
-                  <span className="shrink-0 text-[11px] text-amber-700">Provider deleted</span>
+                  <span className="shrink-0 text-[12px] text-amber-700">Provider deleted</span>
                 )}
               </li>
             ))}
@@ -117,7 +117,7 @@ export const ModelPricingPanel: React.FC<ModelPricingPanelProps> = ({
               <tr key={price.id} className="border-b border-zinc-50 last:border-0">
                 <td className="px-4 py-2.5">
                   <div className="font-medium text-zinc-900">{price.model}</div>
-                  <div className="text-[11px] text-zinc-400">
+                  <div className="text-[12px] text-zinc-400">
                     {price.provider_name} · v{price.version}
                   </div>
                 </td>

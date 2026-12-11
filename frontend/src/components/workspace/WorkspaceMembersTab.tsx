@@ -204,7 +204,7 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
               <div className="text-sm font-medium text-zinc-900 truncate">
                 {m.full_name || m.email}
                 {m.user_id === currentUserId && (
-                  <span className="ml-2 text-[11px] text-zinc-400">(you)</span>
+                  <span className="ml-2 text-[12px] text-zinc-400">(you)</span>
                 )}
               </div>
               <div className="text-xs text-zinc-500 truncate">{m.email}</div>

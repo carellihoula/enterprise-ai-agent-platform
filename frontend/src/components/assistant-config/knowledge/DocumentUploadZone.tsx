@@ -88,7 +88,7 @@ export const DocumentUploadZone: React.FC<DocumentUploadZoneProps> = ({ onUpload
         <p className="text-xs font-medium text-zinc-800">
           {uploadingName ? `Uploading ${uploadingName}…` : "Drop files here or click to browse"}
         </p>
-        <p className="text-[11px] text-zinc-500">PDF, Markdown, ODT, CSV or Excel, up to 25 MB each</p>
+        <p className="text-[12px] text-zinc-500">PDF, Markdown, ODT, CSV or Excel, up to 25 MB each</p>
         <input
           ref={inputRef}
           type="file"
@@ -106,7 +106,7 @@ export const DocumentUploadZone: React.FC<DocumentUploadZoneProps> = ({ onUpload
           {notices.map((notice) => (
             <li
               key={`${notice.filename}-${notice.message}`}
-              className={cn("text-[11px]", notice.tone === "error" ? "text-red-600" : "text-zinc-500")}
+              className={cn("text-[12px]", notice.tone === "error" ? "text-red-600" : "text-zinc-500")}
             >
               <span className="font-medium">{notice.filename}</span>: {notice.message}
             </li>
