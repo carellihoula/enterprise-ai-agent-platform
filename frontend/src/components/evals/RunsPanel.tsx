@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { GitCompare } from "lucide-react";
+import { GitCompare, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useEvalRunMutations, useEvalRuns } from "@/hooks/useEvals";
@@ -18,12 +18,12 @@ interface RunsPanelProps {
 }
 
 /**
- * Run history of a dataset; ticking two finished runs compares them.
+ * Run history of a dataset; ticked runs can be compared (2 to 4) or deleted together.
  */
 export const RunsPanel: React.FC<RunsPanelProps> = ({ datasetId, canEdit, onOpenRun, onCompare }) => {
   const runs = useEvalRuns(datasetId);
   const [selected, setSelected] = useState<string[]>([]);
-  const { remove } = useEvalRunMutations();
+  const { remove, removeMany } = useEvalRunMutations();
   const confirm = useConfirmDialog();
   const list = runs.data ?? [];
   const askDelete = (run: EvalRunBrief) =>
@@ -36,15 +36,21 @@ export const RunsPanel: React.FC<RunsPanelProps> = ({ datasetId, canEdit, onOpen
       },
     });
 
-  // [Explicit Limit] Past the maximum, other boxes are disabled instead of unticking one silently
   const toggle = (runId: string) =>
-    setSelected((prev) =>
-      prev.includes(runId)
-        ? prev.filter((id) => id !== runId)
-        : prev.length < MAX_COMPARED
-          ? [...prev, runId]
-          : prev,
-    );
+    setSelected((prev) => (prev.includes(runId) ? prev.filter((id) => id !== runId) : [...prev, runId]));
+  const toggleAll = (checked: boolean) =>
+    setSelected(checked ? list.filter((run) => run.status !== "queued" && run.status !== "running").map((run) => run.id) : []);
+  const askDeleteSelected = () =>
+    confirm.ask({
+      title: `Delete ${selected.length} run${selected.length === 1 ? "" : "s"}?`,
+      description: "Their results and scores are removed. The cost history in Usage is kept. This cannot be undone.",
+      confirmLabel: `Delete ${selected.length} run${selected.length === 1 ? "" : "s"}`,
+      onConfirm: async () => {
+        await removeMany.mutateAsync(selected);
+        setSelected([]);
+      },
+    });
+  const canCompare = selected.length >= 2 && selected.length <= MAX_COMPARED;
   const compare = () => {
     // [Chronology] The oldest run is the reference, so changes read as before → after
     const ids = list.filter((run) => selected.includes(run.id)).reverse().map((run) => run.id);
@@ -55,11 +61,25 @@ export const RunsPanel: React.FC<RunsPanelProps> = ({ datasetId, canEdit, onOpen
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-zinc-500">
-          Tick 2 to {MAX_COMPARED} finished runs to compare them case by case; the oldest is the reference.
+          {selected.length > MAX_COMPARED
+            ? `${selected.length} runs selected. Compare works with ${MAX_COMPARED} runs at most.`
+            : `Tick 2 to ${MAX_COMPARED} runs to compare them case by case; the oldest is the reference.`}
         </p>
-        <Button variant="outline" size="sm" className="text-xs gap-1.5" disabled={selected.length < 2} onClick={compare}>
-          <GitCompare className="w-3.5 h-3.5" /> Compare{selected.length >= 2 ? ` (${selected.length})` : ""}
-        </Button>
+        <div className="flex shrink-0 gap-2">
+          {canEdit && selected.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs gap-1.5 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+              onClick={askDeleteSelected}
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete ({selected.length})
+            </Button>
+          )}
+          <Button variant="outline" size="sm" className="text-xs gap-1.5" disabled={!canCompare} onClick={compare}>
+            <GitCompare className="w-3.5 h-3.5" /> Compare{canCompare ? ` (${selected.length})` : ""}
+          </Button>
+        </div>
       </div>
       {runs.error ? (
         <p className="text-xs text-rose-600">{runs.error.message}</p>
@@ -68,7 +88,7 @@ export const RunsPanel: React.FC<RunsPanelProps> = ({ datasetId, canEdit, onOpen
           runs={list}
           selected={selected}
           onToggleSelect={toggle}
-          selectionFull={selected.length >= MAX_COMPARED}
+          onToggleAll={toggleAll}
           onOpen={onOpenRun}
           onDelete={canEdit ? askDelete : undefined}
           emptyText={runs.isLoading ? "Loading runs…" : "No run yet. Start one with Run."}

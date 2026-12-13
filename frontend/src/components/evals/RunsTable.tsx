@@ -10,8 +10,8 @@ interface RunsTableProps {
   /** Runs ticked for comparison. */
   selected?: string[];
   onToggleSelect?: (runId: string) => void;
-  /** Whether no more run can be ticked; unticked boxes are then disabled. */
-  selectionFull?: boolean;
+  /** Ticks or unticks every finished run at once. */
+  onToggleAll?: (checked: boolean) => void;
   onOpen: (runId: string) => void;
   emptyText?: string;
   /** Names by dataset id; adds a Dataset column when runs of several datasets are mixed. */
@@ -23,7 +23,9 @@ interface RunsTableProps {
 /**
  * Lists runs with their target, pass rate, first-try rate and cost.
  */
-export const RunsTable: React.FC<RunsTableProps> = ({ runs, selected, onToggleSelect, selectionFull = false, onOpen, emptyText, datasetNames, onDelete }) => {
+export const RunsTable: React.FC<RunsTableProps> = ({ runs, selected, onToggleSelect, onToggleAll, onOpen, emptyText, datasetNames, onDelete }) => {
+  const selectable = runs.filter((run) => run.status !== "queued" && run.status !== "running");
+  const ticked = selectable.filter((run) => selected?.includes(run.id)).length;
   if (runs.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-zinc-300 px-4 py-8 text-center text-xs text-zinc-500">
@@ -36,7 +38,23 @@ export const RunsTable: React.FC<RunsTableProps> = ({ runs, selected, onToggleSe
       <table className="w-full text-xs">
         <thead className="border-b border-zinc-100 text-left text-zinc-500">
           <tr>
-            {onToggleSelect && <th className="w-8 px-3 py-2" aria-label="Compare" />}
+            {onToggleSelect && (
+              <th className="w-8 px-3 py-2">
+                {onToggleAll && (
+                  <input
+                    type="checkbox"
+                    aria-label="Select all runs"
+                    disabled={selectable.length === 0}
+                    checked={selectable.length > 0 && ticked === selectable.length}
+                    ref={(box) => {
+                      if (box) box.indeterminate = ticked > 0 && ticked < selectable.length;
+                    }}
+                    onChange={(e) => onToggleAll(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-zinc-900 cursor-pointer"
+                  />
+                )}
+              </th>
+            )}
             {datasetNames && <th className="px-3 py-2 font-medium">Dataset</th>}
             <th className="px-3 py-2 font-medium">Target</th>
             <th className="px-3 py-2 font-medium">Status</th>
@@ -56,8 +74,8 @@ export const RunsTable: React.FC<RunsTableProps> = ({ runs, selected, onToggleSe
                   <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                     <input
                       type="checkbox"
-                      aria-label="Select for comparison"
-                      disabled={!finished || (selectionFull && !selected?.includes(run.id))}
+                      aria-label="Select run"
+                      disabled={run.status === "queued" || run.status === "running"}
                       checked={selected?.includes(run.id) ?? false}
                       onChange={() => onToggleSelect(run.id)}
                       className="h-3.5 w-3.5 accent-zinc-900 cursor-pointer"

@@ -228,5 +228,15 @@ export function useEvalRunMutations() {
       return refreshAll();
     },
   });
-  return { launch, cancel, remove };
+  const removeMany = useMutation({
+    mutationFn: async (runIds: string[]) => {
+      await Promise.all(runIds.map((runId) => deleteEvalRun(runId)));
+    },
+    onSettled: (_data, _error, runIds) => {
+      // [Partial Failure] Refresh even when one deletion failed, so the list shows what is left
+      for (const runId of runIds) queryClient.removeQueries({ queryKey: queryKeys.evalRun(activeWorkspaceId, runId) });
+      return refreshAll();
+    },
+  });
+  return { launch, cancel, remove, removeMany };
 }
