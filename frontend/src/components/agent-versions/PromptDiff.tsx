@@ -1,42 +1,63 @@
-import React, { useMemo } from "react";
+import React, { useState } from "react";
+import { UnfoldVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { diffLines, foldUnchanged } from "./versionDiff";
+import { GUTTER_BG, LINE_BG, MARKERS } from "./diffStyles";
+import type { DiffLine, DiffRow } from "./versionDiff";
 
 interface PromptDiffProps {
-  before: string;
-  after: string;
+  rows: DiffRow[];
 }
 
-const LINE_STYLES = {
-  same: "text-zinc-600",
-  added: "bg-emerald-50 text-emerald-900",
-  removed: "bg-rose-50 text-rose-900",
-} as const;
-
-const MARKERS = { same: " ", added: "+", removed: "-" } as const;
+/**
+ * One diff line with the old and new line numbers in the gutter, as on GitHub.
+ */
+const CodeLine: React.FC<{ line: DiffLine }> = ({ line }) => (
+  <tr className={LINE_BG[line.kind]}>
+    <td className={cn("w-10 px-2 text-right align-top select-none text-[#6e7781]", GUTTER_BG[line.kind])}>
+      {line.oldNo ?? ""}
+    </td>
+    <td className={cn("w-10 px-2 text-right align-top select-none text-[#6e7781]", GUTTER_BG[line.kind])}>
+      {line.newNo ?? ""}
+    </td>
+    <td className="w-5 pl-2 align-top select-none text-zinc-500">{MARKERS[line.kind]}</td>
+    <td className="pr-4 whitespace-pre-wrap break-words text-[#1f2328]">{line.text || " "}</td>
+  </tr>
+);
 
 /**
- * Line-by-line diff of two instruction texts.
+ * Unified, line-numbered diff of the instructions; folded unchanged lines expand on click.
  */
-export const PromptDiff: React.FC<PromptDiffProps> = ({ before, after }) => {
-  const rows = useMemo(() => foldUnchanged(diffLines(before, after)), [before, after]);
-  if (before === after) {
-    return <p className="text-[12px] text-zinc-500">Instructions are identical.</p>;
-  }
+export const PromptDiff: React.FC<PromptDiffProps> = ({ rows }) => {
+  const [expanded, setExpanded] = useState<Set<number>>(new Set());
   return (
-    <div className="rounded-md border border-zinc-200 max-h-96 overflow-auto font-mono text-[12px] leading-5">
-      {rows.map((row, index) =>
-        row.kind === "skip" ? (
-          <div key={index} className="px-2 py-0.5 bg-zinc-50 text-zinc-400 select-none">
-            ⋯ {row.count} unchanged line{row.count === 1 ? "" : "s"}
-          </div>
-        ) : (
-          <div key={index} className={cn("flex px-2 whitespace-pre-wrap", LINE_STYLES[row.kind])}>
-            <span className="w-4 shrink-0 select-none text-zinc-400">{MARKERS[row.kind]}</span>
-            <span className="min-w-0 break-words">{row.text || " "}</span>
-          </div>
-        )
-      )}
-    </div>
+    <table className="w-full border-collapse font-mono text-[12px] leading-5">
+      <tbody>
+        {rows.map((row, index) => {
+          if (row.kind !== "skip") return <CodeLine key={index} line={row} />;
+          if (expanded.has(index)) {
+            return row.lines.map((line, k) => <CodeLine key={`${index}-${k}`} line={line} />);
+          }
+          const first = row.lines[0];
+          return (
+            <tr key={index} className="bg-[#ddf4ff] text-[#57606a]">
+              <td colSpan={2} className="bg-[#b6e3ff] p-0">
+                <button
+                  type="button"
+                  onClick={() => setExpanded(new Set(expanded).add(index))}
+                  aria-label={`Show ${row.lines.length} hidden lines`}
+                  className="flex w-full justify-center py-1 hover:bg-[#54aeff] hover:text-white"
+                >
+                  <UnfoldVertical className="w-3.5 h-3.5" />
+                </button>
+              </td>
+              <td colSpan={2} className="px-2 py-1">
+                @@ -{first.oldNo} +{first.newNo} @@ {row.lines.length} unchanged line
+                {row.lines.length === 1 ? "" : "s"}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 };

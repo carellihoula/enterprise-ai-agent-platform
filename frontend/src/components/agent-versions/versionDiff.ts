@@ -10,10 +10,14 @@ export type DiffLineKind = "same" | "added" | "removed";
 export interface DiffLine {
   kind: DiffLineKind;
   text: string;
+  /** Line number in the "from" text; absent on added lines. */
+  oldNo?: number;
+  /** Line number in the "to" text; absent on removed lines. */
+  newNo?: number;
 }
 
-/** A diff line, or a placeholder for a run of unchanged lines that is folded away. */
-export type DiffRow = DiffLine | { kind: "skip"; count: number };
+/** A diff line, or a run of unchanged lines folded away that the reader can expand. */
+export type DiffRow = DiffLine | { kind: "skip"; lines: DiffLine[] };
 
 export interface FieldChange {
   label: string;
@@ -25,46 +29,45 @@ export interface FieldChange {
 const MAX_DIFF_CELLS = 4_000_000;
 
 /**
- * Computes a line diff with a longest-common-subsequence table.
+ * Computes a numbered line diff with a longest-common-subsequence table.
  */
 export function diffLines(before: string, after: string): DiffLine[] {
   const a = before.split("\n");
   const b = after.split("\n");
-  if (a.length * b.length > MAX_DIFF_CELLS) {
-    return [
-      ...a.map((text) => ({ kind: "removed" as const, text })),
-      ...b.map((text) => ({ kind: "added" as const, text })),
-    ];
-  }
-  const lcs: number[][] = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-    }
-  }
   const lines: DiffLine[] = [];
   let i = 0;
   let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      lines.push({ kind: "same", text: a[i] });
-      i++;
-      j++;
-    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
-      lines.push({ kind: "removed", text: a[i++] });
-    } else {
-      lines.push({ kind: "added", text: b[j++] });
+  const removed = () => lines.push({ kind: "removed", text: a[i], oldNo: ++i });
+  const added = () => lines.push({ kind: "added", text: b[j], newNo: ++j });
+  if (a.length * b.length > MAX_DIFF_CELLS) {
+    while (i < a.length) removed();
+    while (j < b.length) added();
+    return lines;
+  }
+  const lcs: number[][] = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let x = a.length - 1; x >= 0; x--) {
+    for (let y = b.length - 1; y >= 0; y--) {
+      lcs[x][y] = a[x] === b[y] ? lcs[x + 1][y + 1] + 1 : Math.max(lcs[x + 1][y], lcs[x][y + 1]);
     }
   }
-  while (i < a.length) lines.push({ kind: "removed", text: a[i++] });
-  while (j < b.length) lines.push({ kind: "added", text: b[j++] });
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      lines.push({ kind: "same", text: a[i], oldNo: ++i, newNo: ++j });
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+      removed();
+    } else {
+      added();
+    }
+  }
+  while (i < a.length) removed();
+  while (j < b.length) added();
   return lines;
 }
 
 /**
  * Folds unchanged lines far from any change, keeping `context` lines around each change.
  */
-export function foldUnchanged(lines: DiffLine[], context = 2): DiffRow[] {
+export function foldUnchanged(lines: DiffLine[], context = 3): DiffRow[] {
   const keep = lines.map((line) => line.kind !== "same");
   lines.forEach((line, index) => {
     if (line.kind === "same") return;
@@ -73,18 +76,42 @@ export function foldUnchanged(lines: DiffLine[], context = 2): DiffRow[] {
     }
   });
   const rows: DiffRow[] = [];
-  let skipped = 0;
+  let hidden: DiffLine[] = [];
   lines.forEach((line, index) => {
     if (keep[index]) {
-      if (skipped) rows.push({ kind: "skip", count: skipped });
-      skipped = 0;
+      if (hidden.length) rows.push({ kind: "skip", lines: hidden });
+      hidden = [];
       rows.push(line);
     } else {
-      skipped++;
+      hidden.push(line);
     }
   });
-  if (skipped) rows.push({ kind: "skip", count: skipped });
+  if (hidden.length) rows.push({ kind: "skip", lines: hidden });
   return rows;
+}
+
+/**
+ * Counts added and removed lines, as shown in a diff header.
+ */
+export function diffStat(lines: DiffLine[]): { added: number; removed: number } {
+  return {
+    added: lines.filter((line) => line.kind === "added").length,
+    removed: lines.filter((line) => line.kind === "removed").length,
+  };
+}
+
+/**
+ * Turns setting changes into diff lines: the old value removed, the new one added.
+ */
+export function settingLines(changes: FieldChange[]): Array<DiffLine & { label: string }> {
+  return changes.flatMap((change) => [
+    ...(change.before !== "—"
+      ? [{ kind: "removed" as const, text: change.before, label: change.label }]
+      : []),
+    ...(change.after !== "—"
+      ? [{ kind: "added" as const, text: change.after, label: change.label }]
+      : []),
+  ]);
 }
 
 const SCALAR_FIELDS: Array<[string, string]> = [

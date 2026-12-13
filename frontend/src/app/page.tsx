@@ -137,6 +137,15 @@ function AuthenticatedAppShell({
 
   const draftTesting = useDraftTesting(activeAgent);
 
+  /**
+   * Navigates from the sidebar. Choosing "Agents" always lands on the catalog, even from
+   * the agent editor, since the editor has no other way back except its own button.
+   */
+  const handleSelectTab = (tab: NavTabId) => {
+    if (tab === "agents") setAgentsViewMode("list");
+    setActiveTab(tab);
+  };
+
   const handleOpenConfigForNew = () => {
     setAgentToEdit(null);
     setActiveTab("agents");
@@ -216,7 +225,7 @@ function AuthenticatedAppShell({
       {isSidebarOpen && (
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={handleSelectTab}
           sessions={sessions}
           currentSessionId={currentSessionId}
           onSelectSession={handleSelectSession}
