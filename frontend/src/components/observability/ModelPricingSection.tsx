@@ -7,6 +7,7 @@ import { useModelPricing } from "@/hooks/useModelPricing";
 import { ModelPriceItem } from "@/types/observability";
 import { ModelPricingPanel } from "./ModelPricingPanel";
 import { PriceFormDialog, PriceFormInitial } from "./PriceFormDialog";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 
 /**
  * Container wiring the pricing panel, the price form dialog, and pricing mutations.
@@ -30,6 +31,7 @@ export function ModelPricingSection() {
       lockIdentity: false,
     });
 
+  const confirm = useConfirmDialog();
   const deletePrice = async (price: ModelPriceItem) => {
     try {
       await removePrice(price.id);
@@ -60,7 +62,13 @@ export function ModelPricingSection() {
             lockIdentity: true,
           })
         }
-        onDelete={(price) => void deletePrice(price)}
+        onDelete={(price) =>
+          confirm.ask({
+            title: `Delete the price of ${price.model}?`,
+            description: "Its calls show no cost until a new price is set; past costs keep their value.",
+            onConfirm: () => deletePrice(price),
+          })
+        }
       />
       <PriceFormDialog
         initial={formInitial}
@@ -70,6 +78,7 @@ export function ModelPricingSection() {
           await savePrice(payload);
         }}
       />
+      {confirm.dialog}
     </>
   );
 }

@@ -1,13 +1,5 @@
 import React, { memo } from "react";
 import {
-  Bot,
-  Code2,
-  Sparkles,
-  Cpu,
-  Zap,
-  Brain,
-  Compass,
-  Terminal,
   MessageSquare,
   Pencil,
   Trash2,
@@ -20,6 +12,7 @@ import {
   Network,
 } from "lucide-react";
 import { VersionStatusBadge } from "@/components/agent-versions";
+import { AgentAvatar } from "@/components/agent-avatar";
 import { Button } from "@/components/ui/button";
 import { SimpleTooltip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from "@/contexts/AuthContext";
@@ -27,31 +20,6 @@ import { cn } from "@/lib/utils";
 import { AssistantCardProps } from "./types";
 
 type CardAgent = AssistantCardProps["assistant"];
-
-/**
- * Maps avatar string identifiers to Lucide React SVG components.
- */
-export function getAssistantIcon(avatar?: string | null) {
-  switch (avatar?.toLowerCase()) {
-    case "code":
-    case "code2":
-      return <Code2 className="w-4 h-4 text-zinc-800" />;
-    case "sparkles":
-      return <Sparkles className="w-4 h-4 text-zinc-800" />;
-    case "cpu":
-      return <Cpu className="w-4 h-4 text-zinc-800" />;
-    case "zap":
-      return <Zap className="w-4 h-4 text-zinc-800" />;
-    case "brain":
-      return <Brain className="w-4 h-4 text-zinc-800" />;
-    case "terminal":
-      return <Terminal className="w-4 h-4 text-zinc-800" />;
-    case "compass":
-      return <Compass className="w-4 h-4 text-zinc-800" />;
-    default:
-      return <Bot className="w-4 h-4 text-zinc-800" />;
-  }
-}
 
 /**
  * Icon and count for each kind of thing the agent can use (tools, skills, sub-agents); the
@@ -140,9 +108,7 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
     >
       {/* Header: icon, name with status, model; edit and delete on the right */}
       <div className="flex items-start gap-3">
-        <div className="flex items-center justify-center w-10 h-10 rounded-lg border border-zinc-200 bg-zinc-50 shrink-0">
-          {getAssistantIcon(assistant.avatar)}
-        </div>
+        <AgentAvatar avatar={assistant.avatar} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <h3 className="text-sm font-semibold text-zinc-900 truncate">{assistant.name}</h3>

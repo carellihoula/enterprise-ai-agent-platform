@@ -193,7 +193,8 @@ async def _tool_calculator(args: dict[str, Any]) -> dict[str, Any]:
     if not expr:
         raise ValueError("Parameter 'expression' is required.")
     try:
-        parsed = ast.parse(expr, mode="eval")
+        # [Math Notation] Models write powers as `^`; in Python that is XOR, so read it as `**`
+        parsed = ast.parse(expr.replace("^", "**"), mode="eval")
     except SyntaxError as exc:
         raise ValueError(f"Invalid math syntax: {exc.msg}") from exc
 

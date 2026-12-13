@@ -20,7 +20,7 @@ export interface GenericModalProps {
   title: string;
   description?: string;
   icon?: React.ReactNode;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   footer?: React.ReactNode;
   maxWidthClassName?: string;
 }
@@ -50,7 +50,8 @@ export const GenericModal: React.FC<GenericModalProps> = ({
           )}
         </DialogHeader>
 
-        <div className="py-2">{children}</div>
+        {/* [Layout] Confirmations have no body; skip the empty block so the footer stays tight */}
+        {children ? <div className="py-2">{children}</div> : null}
 
         {footer && <DialogFooter className="pt-2 border-t border-zinc-100">{footer}</DialogFooter>}
       </DialogContent>

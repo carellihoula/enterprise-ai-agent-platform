@@ -11,6 +11,7 @@ import { checkVisionModel } from "@/lib/knowledgeApi";
 import { queryKeys } from "@/lib/queryKeys";
 import type { WorkspaceProviderConfigDto } from "@/types/agent";
 import type { EmbeddingOption, VisionOption } from "@/types/knowledge";
+import type { EvalJudgeConfig } from "@/types/eval";
 
 const NO_CONFIGS: WorkspaceProviderConfigDto[] = [];
 const PROVIDER_NAMES: Record<string, string> = {
@@ -102,3 +103,38 @@ export function useVisionCheck(
     retry: false,
   });
 }
+
+export interface JudgeModelOption {
+  value: string;
+  label: string;
+  judge: EvalJudgeConfig;
+}
+
+/**
+ * Lists the chat models declared in Models, which can score evaluations as an LLM judge.
+ */
+export function useJudgeModelOptions() {
+  const { configs, isLoading } = useProviderConfigs();
+  const options = useMemo<JudgeModelOption[]>(
+    () =>
+      configs.flatMap((config) =>
+        (config.models ?? []).map((model) => {
+          const judge: EvalJudgeConfig = {
+            provider_id: config.provider_id,
+            // [Agents Parity] Only custom endpoints are told apart by their configuration
+            provider_config_id: config.provider_id === "custom" ? config.id : null,
+            model_name: model,
+          };
+          return { value: judgeOptionValue(judge), label: `${configLabel(config)} · ${model}`, judge };
+        }),
+      ),
+    [configs],
+  );
+  return { options, isLoading };
+}
+
+/**
+ * Stable select value of a judge model.
+ */
+export const judgeOptionValue = (judge: EvalJudgeConfig): string =>
+  `${judge.provider_id}::${judge.provider_config_id ?? ""}::${judge.model_name}`;

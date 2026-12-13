@@ -26,6 +26,8 @@ class TelemetryContext:
         agent_version_id (str | None, optional): Published version of that agent; None for a
             draft. Defaults to None.
         session_id (str | None, optional): Conversation session UUID. Defaults to None.
+        eval_result_id (str | None, optional): Evaluation attempt the calls belong to.
+            Defaults to None.
         kind (str, optional): Purpose of the LLM calls made in this scope. Defaults to "chat".
         provider_config_id (str | None, optional): Workspace provider configuration used for
             the calls; the stable key for prices. Defaults to None (environment keys).
@@ -40,6 +42,7 @@ class TelemetryContext:
     agent_id: str | None = None
     agent_version_id: str | None = None
     session_id: str | None = None
+    eval_result_id: str | None = None
     kind: str = "chat"
     provider_config_id: str | None = None
     provider_name: str | None = None

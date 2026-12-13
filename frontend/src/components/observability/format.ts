@@ -59,6 +59,8 @@ export function formatCallKind(kind: string): string {
   if (kind === "chat") return "Chat";
   if (kind === "memory_maintenance") return "Memory";
   if (kind === "subagent") return "Sub-agent";
+  if (kind === "eval") return "Evaluation";
+  if (kind === "eval_judge") return "Evaluation judge";
   if (kind === "connection_test") return "Connection test";
   return kind.replace(/_/g, " ");
 }

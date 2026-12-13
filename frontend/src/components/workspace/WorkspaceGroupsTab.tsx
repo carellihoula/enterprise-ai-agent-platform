@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { useWorkspaceGroups, useWorkspaceMembers } from "@/hooks/useWorkspaceDirectory";
@@ -75,6 +76,7 @@ export const WorkspaceGroupsTab: React.FC<WorkspaceGroupsTabProps> = ({
     }
   };
 
+  const confirm = useConfirmDialog();
   const handleDelete = async (groupId: string) => {
     try {
       await deleteWorkspaceGroup(workspaceId, groupId);
@@ -138,11 +140,18 @@ export const WorkspaceGroupsTab: React.FC<WorkspaceGroupsTabProps> = ({
                   group.member_user_ids.filter((id) => id !== userId),
                 )
               }
-              onDelete={() => handleDelete(group.id)}
+              onDelete={() =>
+                confirm.ask({
+                  title: `Delete the group ${group.name}?`,
+                  description: "Agents shared with this group are no longer shared with its members. This cannot be undone.",
+                  onConfirm: () => handleDelete(group.id),
+                })
+              }
             />
           ))}
         </div>
       )}
+      {confirm.dialog}
     </div>
   );
 };

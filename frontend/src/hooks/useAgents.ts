@@ -180,7 +180,6 @@ export function useAgents({ onSyncModelConfig }: UseAgentsProps = {}) {
           syncAgentToModelConfig(next);
         }
       }
-      toast.success("Agent removed permanently.", "Agent Deleted");
     } catch (err: any) {
       toast.error(err.message || "Failed to delete agent.", "Deletion Failed");
     }

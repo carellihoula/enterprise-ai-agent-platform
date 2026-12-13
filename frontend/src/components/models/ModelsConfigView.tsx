@@ -7,6 +7,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { useViewState } from "@/lib/viewStateStore";
 import { Activity, AlertCircle, Check, CheckCircle2, ChevronLeft, Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/toast";
@@ -324,6 +325,15 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
     }
   };
 
+  const confirm = useConfirmDialog();
+  const requestDeleteActiveProvider = () =>
+    confirm.ask({
+      title: `Delete ${activeConfig?.custom_name || "this provider"}?`,
+      description:
+        "Its key and model list are removed. Agents using its models stop working until you pick another model. This cannot be undone.",
+      onConfirm: handleDeleteActiveProvider,
+    });
+
   const handleDeleteActiveProvider = async () => {
     if (!activeConfig) return;
     setIsSaving(true);
@@ -335,11 +345,6 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("provider-configs-updated"));
       }
-      toast.add({
-        title: "Provider removed",
-        description: "The provider configuration has been removed.",
-        variant: "success",
-      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to remove provider.";
       toast.add({ title: "Remove failed", description: msg, variant: "destructive" });
@@ -458,7 +463,7 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
                       variant="outline"
                       size="sm"
                       disabled={isSaving}
-                      onClick={handleDeleteActiveProvider}
+                      onClick={requestDeleteActiveProvider}
                       className="h-9 text-xs text-rose-600 border-rose-200 hover:bg-rose-50 gap-1.5 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

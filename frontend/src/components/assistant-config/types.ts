@@ -94,4 +94,6 @@ export interface AssistantConfigViewProps {
   kind?: AgentKind;
   /** Reloads the edited agent after a version change (publish, rollback, restore). */
   onVersionsChanged?: (agentId: string) => void | Promise<void>;
+  /** Opens the Evaluations page; the editor then offers an Evaluations tab. */
+  onOpenEvaluations?: () => void;
 }

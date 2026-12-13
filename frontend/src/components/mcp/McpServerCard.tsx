@@ -53,7 +53,6 @@ export interface McpServerCardProps {
   server: McpServerFormState;
   errors: McpValidationErrors;
   testState: McpTestState;
-  isConfirmingDelete: boolean;
   onToggleOpen: () => void;
   onToggleEnabled: () => void;
   onDuplicate: () => void;
@@ -74,7 +73,6 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
   server,
   errors,
   testState,
-  isConfirmingDelete,
   onToggleOpen,
   onToggleEnabled,
   onDuplicate,
@@ -223,18 +221,7 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
             <Copy className="w-4 h-4 shrink-0" />
           </button>
 
-          {isConfirmingDelete ? (
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={onDelete}
-              className="h-7 px-2.5 text-xs bg-rose-600 hover:bg-rose-700 text-white"
-            >
-              Confirm
-            </Button>
-          ) : (
-            <button
+          <button
               type="button"
               onClick={onDelete}
               aria-label="Delete server"
@@ -243,7 +230,6 @@ export const McpServerCard: React.FC<McpServerCardProps> = ({
             >
               <Trash2 className="w-4 h-4 shrink-0" />
             </button>
-          )}
         </div>
       </div>
 

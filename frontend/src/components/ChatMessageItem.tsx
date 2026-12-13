@@ -16,6 +16,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   RotateCcw,
+  FlaskConical,
 } from 'lucide-react';
 import { AgentTrace, LivePlan, RunStatusLine } from '@/components/chat';
 import { AttachmentBadges } from '@/components/playground/AttachmentBadges';
@@ -26,12 +27,15 @@ interface ChatMessageItemProps {
   message: Message;
   isStreaming?: boolean;
   onRetry?: () => void;
+  /** Saves this answer and its question as an evaluation case. */
+  onAddToDataset?: () => void;
 }
 
 const BaseChatMessageItem: React.FC<ChatMessageItemProps> = ({
   message,
   isStreaming = false,
   onRetry,
+  onAddToDataset,
 }) => {
   const isUser = message.role === 'user';
   const [copied, setCopied] = useState(false);
@@ -149,6 +153,19 @@ const BaseChatMessageItem: React.FC<ChatMessageItemProps> = ({
                   <ThumbsDown className="w-3.5 h-3.5" />
                 </Button>
 
+                {onAddToDataset && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={onAddToDataset}
+                    title="Add to an evaluation dataset"
+                    aria-label="Add to an evaluation dataset"
+                    className="h-7 w-7 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-md"
+                  >
+                    <FlaskConical className="w-3.5 h-3.5" />
+                  </Button>
+                )}
+
                 {/* Retry / Regenerate */}
                 {onRetry && (
                   <Button
@@ -177,6 +194,8 @@ export const ChatMessageItem = memo(BaseChatMessageItem, (prev, next) => {
     prev.message.content === next.message.content &&
     // [Live Trace] Tool, thinking and plan updates change the steps, not the text
     prev.message.toolCalls === next.message.toolCalls &&
-    prev.isStreaming === next.isStreaming
+    prev.isStreaming === next.isStreaming &&
+    // [Callbacks] Only its presence changes the toolbar; a new closure each render is ignored
+    Boolean(prev.onAddToDataset) === Boolean(next.onAddToDataset)
   );
 });

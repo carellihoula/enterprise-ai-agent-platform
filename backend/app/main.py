@@ -16,6 +16,8 @@ from app.api.v1.agents import router as agents_router
 from app.api.v1.attachments import router as attachments_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.chat import router as chat_router
+from app.api.v1.eval_runs import router as eval_runs_router
+from app.api.v1.evals import router as evals_router
 from app.api.v1.instance_admin import router as instance_admin_router
 from app.api.v1.knowledge import router as knowledge_router
 from app.api.v1.mcp import router as mcp_router
@@ -34,6 +36,7 @@ from app.core.database import init_db
 from app.core.errors import register_exception_handlers
 from app.core.observability import setup_telemetry, shutdown_telemetry
 from app.core.rate_limit import limiter
+from app.services.evals.runner import bind_event_loop, fail_interrupted_runs
 from app.services.knowledge.ingestion import (
     purge_vision_cache_periodically,
     resume_pending_ingestions,
@@ -56,6 +59,9 @@ async def lifespan(app: FastAPI) -> Any:
     setup_telemetry()
     # [Knowledge] Re-queue document ingestions interrupted by the previous shutdown
     await resume_pending_ingestions()
+    # [Evaluations] Runs live in the process that started them; a restart ends them
+    fail_interrupted_runs()
+    bind_event_loop(asyncio.get_running_loop())
     # [Knowledge] Cached page descriptions expire after a period without use
     cache_purge = asyncio.create_task(purge_vision_cache_periodically())
     yield
@@ -96,6 +102,8 @@ app.include_router(instance_admin_router, prefix=settings.api_v1_prefix)
 app.include_router(sessions_router, prefix=settings.api_v1_prefix)
 app.include_router(agents_router, prefix=settings.api_v1_prefix)
 app.include_router(agent_versions_router, prefix=settings.api_v1_prefix)
+app.include_router(evals_router, prefix=settings.api_v1_prefix)
+app.include_router(eval_runs_router, prefix=settings.api_v1_prefix)
 app.include_router(mcp_router, prefix=settings.api_v1_prefix)
 app.include_router(memories_router, prefix=settings.api_v1_prefix)
 app.include_router(models_router, prefix=settings.api_v1_prefix)

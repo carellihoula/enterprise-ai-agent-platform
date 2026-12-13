@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { UserPlus, Trash2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -90,6 +91,7 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
     }
   };
 
+  const confirm = useConfirmDialog();
   const handleRemove = async (userId: string) => {
     setError(null);
     try {
@@ -233,7 +235,15 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => handleRemove(m.user_id)}
+                  onClick={() =>
+                    confirm.ask({
+                      title: `Remove ${m.full_name || m.email}?`,
+                      description: "They lose access to this workspace and its agents. You can invite them again later.",
+                      confirmLabel: "Remove",
+                      onConfirm: () => handleRemove(m.user_id),
+                    })
+                  }
+                  aria-label={`Remove ${m.full_name || m.email}`}
                   className="h-8 w-8 p-0 text-zinc-400 hover:text-red-600 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -243,6 +253,7 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
           </div>
         ))}
       </div>
+      {confirm.dialog}
     </div>
   );
 };

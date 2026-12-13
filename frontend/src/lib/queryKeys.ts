@@ -49,6 +49,19 @@ export const queryKeys = {
     [...ws(workspaceId), "knowledge", "visionCheck", agentId, choice] as const,
   knowledgeDocuments: (workspaceId: string | null, kbId: string) =>
     [...ws(workspaceId), "knowledge", "documents", kbId] as const,
+  evals: (workspaceId: string | null) => [...ws(workspaceId), "evals"] as const,
+  evalDatasets: (workspaceId: string | null, agentId: string | null) =>
+    [...ws(workspaceId), "evals", "datasets", agentId ?? "all"] as const,
+  evalDataset: (workspaceId: string | null, datasetId: string) =>
+    [...ws(workspaceId), "evals", "dataset", datasetId] as const,
+  evalRuns: (workspaceId: string | null, datasetId: string | null) =>
+    [...ws(workspaceId), "evals", "runs", datasetId ?? "all"] as const,
+  evalRun: (workspaceId: string | null, runId: string) =>
+    [...ws(workspaceId), "evals", "run", runId] as const,
+  evalComparison: (workspaceId: string | null, baseId: string, targetId: string) =>
+    [...ws(workspaceId), "evals", "compare", baseId, targetId] as const,
+  evalAgentSummary: (workspaceId: string | null, agentId: string) =>
+    [...ws(workspaceId), "evals", "agent-summary", agentId] as const,
   currentUser: () => ["me"] as const,
   // [Instance Scope] Instance settings are shared by every workspace, so they live outside ["ws", ...]
   instanceStatus: () => ["instance", "status"] as const,

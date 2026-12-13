@@ -223,7 +223,6 @@ export function useChatSession({
         setCurrentSessionId(null);
         setMessages([]);
       }
-      toast.info("Conversation deleted successfully.", "Session Removed");
     } catch (err: any) {
       toast.error(
         "Failed to delete conversation session.",

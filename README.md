@@ -105,7 +105,7 @@ All guides are in [`docs/`](docs/README.md):
 
 - Getting started: [concepts and first agent](docs/getting-started.md)
 - Running it: [self-hosted](docs/self-hosted.md), [hosted version](docs/saas.md), [configuration reference](docs/configuration.md)
-- Building agents: [agents](docs/agents.md), [models and providers](docs/models.md), [knowledge (RAG)](docs/knowledge.md), [tools and MCP](docs/tools-and-mcp.md), [sub-agents and skills](docs/subagents-and-skills.md)
+- Building agents: [agents](docs/agents.md), [models and providers](docs/models.md), [knowledge (RAG)](docs/knowledge.md), [tools and MCP](docs/tools-and-mcp.md), [sub-agents and skills](docs/subagents-and-skills.md), [evaluations](docs/evaluations.md)
 - Trust: [agent runtime](docs/harness.md), [security](docs/security.md)
 - Operating it: [administration](docs/administration.md), [observability](docs/observability.md), [API](docs/api.md)
 - Contributing: [development](docs/development.md)

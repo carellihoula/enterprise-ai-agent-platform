@@ -21,6 +21,7 @@ from app.models.auth import (
     WorkspaceMember,
 )
 from app.models.entities import Agent, ConversationSession, SessionMessage
+from app.models.evals import EvalCase, EvalDataset, EvalResult, EvalRun
 from app.models.instance import InstanceSetting
 from app.models.knowledge import (
     KnowledgeBase,
@@ -47,6 +48,10 @@ __all__ = [
     "AgentSubagent",
     "AgentUpdate",
     "AgentVersion",
+    "EvalCase",
+    "EvalDataset",
+    "EvalResult",
+    "EvalRun",
     "ApiKey",
     "AuditLog",
     "ConversationSession",

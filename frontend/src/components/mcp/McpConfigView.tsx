@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Card } from "@/components/ui/card";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useMcpCatalog } from "@/hooks/useMcpCatalog";
 import { useMcpConfig } from "@/hooks/useMcpConfig";
 import { McpHeader } from "./McpHeader";
@@ -32,7 +33,6 @@ export const McpConfigView: React.FC<McpConfigViewProps> = () => {
     mode,
     jsonText,
     jsonError,
-    confirmDeleteId,
     statusShake,
     isSaving,
     isDirty,
@@ -46,13 +46,14 @@ export const McpConfigView: React.FC<McpConfigViewProps> = () => {
     toggleCollapseAll,
     addServer,
     duplicateServer,
-    requestOrConfirmDelete,
+    removeServer,
     updateServerField,
     changeTransport,
     testServerConnection,
     handleSave,
     handleRevert,
   } = useMcpConfig();
+  const confirm = useConfirmDialog();
 
   const handleAddAndFocus = () => {
     const newId = addServer();
@@ -93,7 +94,6 @@ export const McpConfigView: React.FC<McpConfigViewProps> = () => {
                       server={server}
                       errors={validateMcpServer(server, servers)}
                       testState={testStates[server.id] || { status: "idle" }}
-                      isConfirmingDelete={confirmDeleteId === server.id}
                       onToggleOpen={() => toggleServerOpen(server.id)}
                       onToggleEnabled={() =>
                         updateServerField(server.id, {
@@ -101,7 +101,14 @@ export const McpConfigView: React.FC<McpConfigViewProps> = () => {
                         })
                       }
                       onDuplicate={() => duplicateServer(server.id)}
-                      onDelete={() => requestOrConfirmDelete(server.id)}
+                      onDelete={() =>
+                        confirm.ask({
+                          title: `Delete ${server.name || "this server"}?`,
+                          description:
+                            "Agents lose its tools once you save. Until then, you can discard the change.",
+                          onConfirm: () => removeServer(server.id),
+                        })
+                      }
                       onTestConnection={() => testServerConnection(server.id)}
                       onChangeTransport={(type) =>
                         changeTransport(server.id, type)
@@ -153,6 +160,7 @@ export const McpConfigView: React.FC<McpConfigViewProps> = () => {
           ))}
         </datalist>
       </div>
+      {confirm.dialog}
     </div>
   );
 };

@@ -7,12 +7,8 @@ import {
   Check,
   Plus,
   X,
-  Sparkles,
-  Code2,
-  Zap,
-  Brain,
-  Terminal,
 } from "lucide-react";
+import { AgentAvatar } from "@/components/agent-avatar";
 import { Assistant } from "@/types/assistant";
 import { Button } from "@/components/ui/button";
 
@@ -23,27 +19,6 @@ export interface AssistantPickerModalProps {
   activeAssistantId?: string | null;
   onSelectAssistant: (assistant: Assistant) => void;
   onCreateNewAssistant?: () => void;
-}
-
-/**
- * Returns matching icon component for an assistant avatar identifier.
- */
-function getAssistantIcon(avatar?: string | null) {
-  switch (avatar?.toLowerCase()) {
-    case "code":
-    case "code2":
-      return <Code2 className="w-4 h-4 text-zinc-800" />;
-    case "sparkles":
-      return <Sparkles className="w-4 h-4 text-zinc-800" />;
-    case "zap":
-      return <Zap className="w-4 h-4 text-zinc-800" />;
-    case "brain":
-      return <Brain className="w-4 h-4 text-zinc-800" />;
-    case "terminal":
-      return <Terminal className="w-4 h-4 text-zinc-800" />;
-    default:
-      return <Bot className="w-4 h-4 text-zinc-800" />;
-  }
 }
 
 /**
@@ -148,15 +123,7 @@ export const AssistantPickerModal: React.FC<AssistantPickerModalProps> = ({
                       : "border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50/60"
                   }`}
                 >
-                  <div
-                    className={`p-1.5 rounded-md border shrink-0 mt-0.5 transition-colors ${
-                      isActive
-                        ? "bg-zinc-100 text-zinc-900 border-zinc-300"
-                        : "bg-zinc-50 text-zinc-600 border-zinc-200"
-                    }`}
-                  >
-                    {getAssistantIcon(assistant.avatar)}
-                  </div>
+                  <AgentAvatar avatar={assistant.avatar} size="sm" className="mt-0.5" />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">

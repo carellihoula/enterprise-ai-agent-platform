@@ -13,6 +13,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 from app.core.database import SessionLocal
+from app.engine import eval_sandbox
 from app.engine.tool_metadata import has_hints, is_destructive, is_open_world, is_read_only
 from app.models.entities import current_utc_time
 from app.models.runs import ToolApproval
@@ -195,6 +196,41 @@ def evaluate_tool_call(
     untrusted_seen: bool = False,
 ) -> ToolPolicyDecision:
     """Evaluates whether a requested tool call is allowed, denied, or requires HITL approval.
+
+    Inside an evaluation, tools that may change data are denied, and calls needing approval
+    are denied too since nobody is there to approve them.
+
+    Args:
+        tool_name (str): Name of the tool requested by the LLM.
+        args (dict[str, Any]): Arguments dictionary for the tool call.
+        policy (AgentPolicyConfig | None): Active agent policy configuration.
+        tool (Any): The tool, whose declared hints (destructive, open-world) are trusted over
+            its name.
+        untrusted_seen (bool): Whether the run already read outside content.
+
+    Returns:
+        ToolPolicyDecision: Enforcement decision and explanatory reason.
+    """
+    if eval_sandbox.blocks(tool_name, tool):
+        return ToolPolicyDecision(decision="deny", reason=eval_sandbox.BLOCKED_REASON)
+    decision = _evaluate_policy(tool_name, args, policy, tool, untrusted_seen)
+    if decision.decision == "require_approval" and eval_sandbox.is_active():
+        # [Evaluations] Nobody approves during an evaluation; waiting would only time out
+        return ToolPolicyDecision(
+            decision="deny",
+            reason=f"{decision.reason} Approvals are unavailable during evaluations.",
+        )
+    return decision
+
+
+def _evaluate_policy(
+    tool_name: str,
+    args: dict[str, Any],
+    policy: AgentPolicyConfig | None,
+    tool: Any = None,
+    untrusted_seen: bool = False,
+) -> ToolPolicyDecision:
+    """Applies the agent policy to a requested tool call.
 
     Args:
         tool_name (str): Name of the tool requested by the LLM.

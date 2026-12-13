@@ -123,6 +123,11 @@ async def test_calculator_evaluates_math_and_blocks_unsafe_ast() -> None:
     assert env["result"] is not None
     assert env["result"]["result"] == 1512
 
+    # [Math Notation] `^` is a power, as models write it, not a bitwise XOR
+    power = await execute_builtin_tool("calculator", {"expression": "(1.5 / 1.2)^(1/3) - 1"})
+    assert power["ok"] is True
+    assert round(power["result"]["result"], 4) == 0.0772
+
     bad_env = await execute_builtin_tool(
         "calculator", {"expression": "__import__('os').system('ls')"}
     )

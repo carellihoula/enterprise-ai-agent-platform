@@ -42,6 +42,8 @@ class LlmCall(Base):
         agent_id (str | None): Agent executing the call, if any.
         agent_version_id (str | None): Published agent version executing the call; None for
             draft runs and calls made outside an agent.
+        eval_result_id (str | None): Evaluation attempt the call was made for; None for
+            regular traffic.
         session_id (str | None): Conversation session the call belongs to, if any.
         trace_id (str | None): OpenTelemetry trace identifier (32 hex chars) of the turn.
         span_id (str | None): OpenTelemetry span identifier (16 hex chars) of this call.
@@ -89,6 +91,8 @@ class LlmCall(Base):
     )
     # [Stable Key] No FK: usage history must outlive a deleted agent and its versions
     agent_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    # [Evaluations] Calls made while evaluating an agent, kept out of its version usage
+    eval_result_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     session_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("conversation_sessions.id", ondelete="SET NULL"),

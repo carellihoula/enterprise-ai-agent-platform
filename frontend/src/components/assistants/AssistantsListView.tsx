@@ -4,6 +4,7 @@ import React from "react";
 import { Plus, Bot, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AssistantCard } from "./AssistantCard";
 import { AssistantsListViewProps } from "./types";
 
@@ -22,6 +23,14 @@ export const AssistantsListView: React.FC<AssistantsListViewProps> = ({
 }) => {
   const { hasPermission } = useAuth();
   const canWriteAgents = hasPermission("agents:write");
+  const confirm = useConfirmDialog();
+  const requestDelete = (agent: (typeof assistants)[number]) =>
+    confirm.ask({
+      title: `Delete ${agent.name}?`,
+      description:
+        "Its configuration, versions, knowledge files and evaluation datasets are deleted. This cannot be undone.",
+      onConfirm: () => onDeleteAssistant(agent),
+    });
 
   return (
     <div className="flex-1 overflow-y-auto bg-white p-4 sm:p-6 md:p-8">
@@ -82,13 +91,14 @@ export const AssistantsListView: React.FC<AssistantsListViewProps> = ({
                 isSelected={ast.id === activeAssistantId}
                 onSelect={onSelectAssistant}
                 onEdit={onEditAssistant}
-                onDelete={onDeleteAssistant}
+                onDelete={requestDelete}
                 onChatWithAssistant={onChatWithAssistant}
               />
             ))}
           </div>
         )}
       </div>
+      {confirm.dialog}
     </div>
   );
 };

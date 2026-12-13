@@ -1,6 +1,7 @@
 import React from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Session } from "@/types/chat";
 import { SidebarSessionItem } from "./SidebarSessionItem";
 
@@ -24,6 +25,18 @@ export const SidebarSessionDrawer: React.FC<SidebarSessionDrawerProps> = ({
   onNewSession,
   onDeleteSession,
 }) => {
+  const confirm = useConfirmDialog();
+  const requestDelete = (id: string, e: React.MouseEvent) => {
+    // [Selection] The trash icon sits on the row; opening the dialog must not open the chat
+    e.stopPropagation();
+    const title = sessions.find((session) => session.id === id)?.title || "this conversation";
+    confirm.ask({
+      title: `Delete "${title}"?`,
+      description: "Its messages are deleted. This cannot be undone.",
+      onConfirm: () => onDeleteSession(id, e),
+    });
+  };
+
   return (
     <div className="pt-2 border-t border-zinc-200">
       <div className="flex items-center justify-between px-2 pb-1">
@@ -55,11 +68,12 @@ export const SidebarSessionDrawer: React.FC<SidebarSessionDrawerProps> = ({
               session={session}
               isSelected={session.id === currentSessionId}
               onSelect={onSelectSession}
-              onDelete={onDeleteSession}
+              onDelete={requestDelete}
             />
           ))
         )}
       </div>
+      {confirm.dialog}
     </div>
   );
 };

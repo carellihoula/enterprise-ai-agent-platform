@@ -9,6 +9,7 @@
 import React, { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { PublishDialog, VersionStatusBadge, VersionsPanel } from "@/components/agent-versions";
+import { AgentEvalsPanel } from "@/components/evals/AgentEvalsPanel";
 import { useAgentVersions, usePublishAgent } from "@/hooks/useAgentVersions";
 import {
   SUPPORTED_PROVIDERS,
@@ -49,6 +50,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
   onOpenSubagents,
   kind = "agent",
   onVersionsChanged,
+  onOpenEvaluations,
 }) => {
   const isSubagent = kind === "subagent";
   const editingId = assistantToEdit?.id ?? null;
@@ -154,10 +156,17 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
         />
 
         {editingId && (
-          <EditorTabs tab={tab} onChange={setTab} versionCount={versions.data?.versions.length} />
+          <EditorTabs
+            tab={tab}
+            onChange={setTab}
+            versionCount={versions.data?.versions.length}
+            showEvaluations={Boolean(onOpenEvaluations)}
+          />
         )}
 
-        {editingId && tab === "versions" ? (
+        {editingId && tab === "evaluations" && onOpenEvaluations ? (
+          <AgentEvalsPanel agentId={editingId} onOpenEvaluations={onOpenEvaluations} />
+        ) : editingId && tab === "versions" ? (
           <VersionsPanel
             agentId={editingId}
             entityLabel={isSubagent ? "Sub-agent" : "Agent"}
@@ -290,6 +299,7 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
           nextNumber={nextVersionNumber}
           savesFormFirst
           isPublishing={isSubmitting}
+          agentId={editingId}
           onPublish={(note) => {
             setIsPublishOpen(false);
             handleSubmitAssistant((id) => publishSaved(id, note));

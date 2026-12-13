@@ -1,7 +1,7 @@
 import React, { memo } from "react";
 import { Clock, Pencil, Repeat, Trash2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getAssistantIcon } from "@/components/assistants";
+import { AgentAvatar } from "@/components/agent-avatar";
 import { useAuth } from "@/contexts/AuthContext";
 import { DEFAULT_SUBAGENT_SETTINGS, type Agent } from "@/types/agent";
 import { VersionStatusBadge } from "@/components/agent-versions";
@@ -27,9 +27,7 @@ const BaseSubagentCard: React.FC<SubagentCardProps> = ({ subagent, onEdit, onDel
     <div className="flex flex-col justify-between rounded-lg border border-zinc-200 bg-white p-4 transition-colors hover:border-zinc-300">
       <div>
         <div className="mb-2.5 flex items-center gap-2.5">
-          <div className="shrink-0 rounded-md border border-zinc-200 bg-zinc-50 p-2">
-            {getAssistantIcon(subagent.avatar)}
-          </div>
+          <AgentAvatar avatar={subagent.avatar} size="sm" />
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
               <h3 className="truncate text-xs font-semibold text-zinc-900">{subagent.name}</h3>

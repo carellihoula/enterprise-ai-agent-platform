@@ -21,6 +21,8 @@ its own infrastructure or on a hosted instance.
 - [Knowledge (RAG)](knowledge.md): documents, spreadsheets as SQL tables, embeddings, search.
 - [Tools and MCP](tools-and-mcp.md): built-in tools, MCP servers, the sandbox.
 - [Sub-agents and skills](subagents-and-skills.md): delegation and reusable know-how.
+- [Evaluations](evaluations.md): golden datasets, LLM judge, trajectories and regressions
+  before publishing.
 
 ## Trust and operations
 
@@ -43,6 +45,7 @@ its own infrastructure or on a hosted instance.
 | Agents, tools, MCP (remote), knowledge, sub-agents, skills, memory | Available |
 | Self-hosted install with Docker Compose, SSO, instance administration, backups | Available |
 | Local (stdio) MCP servers on self-hosted | Disabled by default (needs Docker socket access) |
+| Agent evaluations (datasets, LLM judge, regressions) | Available |
 | Visual workflows | Planned |
 | Offline mode, Ollama profile with recommended models | Planned |
 | Several backend replicas, Kubernetes (Helm) | Planned |

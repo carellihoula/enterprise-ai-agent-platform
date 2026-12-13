@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Trash2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { createWorkspaceApiKey, listWorkspaceApiKeys, revokeWorkspaceApiKey } from "@/lib/api";
@@ -44,6 +45,7 @@ export const WorkspaceApiKeysTab: React.FC<WorkspaceApiKeysTabProps> = ({ worksp
     }
   };
 
+  const confirm = useConfirmDialog();
   const handleRevoke = async (keyId: string) => {
     setError(null);
     try {
@@ -131,7 +133,15 @@ export const WorkspaceApiKeysTab: React.FC<WorkspaceApiKeysTabProps> = ({ worksp
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => handleRevoke(k.id)}
+                  onClick={() =>
+                    confirm.ask({
+                      title: `Revoke ${k.name}?`,
+                      description: "Systems using this key lose access at once. This cannot be undone.",
+                      confirmLabel: "Revoke",
+                      onConfirm: () => handleRevoke(k.id),
+                    })
+                  }
+                  aria-label={`Revoke ${k.name}`}
                   className="h-8 w-8 p-0 text-zinc-400 hover:text-red-600 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -141,6 +151,7 @@ export const WorkspaceApiKeysTab: React.FC<WorkspaceApiKeysTabProps> = ({ worksp
           ))
         )}
       </div>
+      {confirm.dialog}
     </div>
   );
 };

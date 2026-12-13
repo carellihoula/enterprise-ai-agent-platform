@@ -582,7 +582,12 @@ def version_metrics(db: Session, agent_id: str) -> dict[str, VersionMetrics]:
         )
     cost_rows = (
         db.query(LlmCall.agent_version_id, func.sum(LlmCall.cost_usd))
-        .filter(LlmCall.agent_id == agent_id, LlmCall.agent_version_id.is_not(None))
+        .filter(
+            LlmCall.agent_id == agent_id,
+            LlmCall.agent_version_id.is_not(None),
+            # [Evaluations] Test traffic is not usage of the version by its users
+            LlmCall.eval_result_id.is_(None),
+        )
         .group_by(LlmCall.agent_version_id)
         .all()
     )

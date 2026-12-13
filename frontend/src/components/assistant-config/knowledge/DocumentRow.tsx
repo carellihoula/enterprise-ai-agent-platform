@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { FileText, Loader2, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { KnowledgeDocument } from "@/types/knowledge";
 import { DocumentStatusBadge } from "./DocumentStatusBadge";
 import { VisualPagesSummary } from "./VisualPagesSummary";
@@ -34,6 +35,7 @@ function formatSize(bytes: number): string {
  */
 export const DocumentRow: React.FC<DocumentRowProps> = ({ document, onRetry, onDelete }) => {
   const [busy, setBusy] = useState<"retry" | "delete" | null>(null);
+  const confirm = useConfirmDialog();
   // [Vision Recovery] After switching to a model that reads images, the pages can be redone
   const hasUndescribedPages =
     document.status === "ready" &&
@@ -86,13 +88,20 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({ document, onRetry, onD
           variant="ghost"
           size="sm"
           disabled={busy !== null}
-          onClick={() => void run("delete")}
+          onClick={() =>
+            confirm.ask({
+              title: `Delete ${document.filename}?`,
+              description: "The file and its indexed passages are removed from the agent's knowledge. This cannot be undone.",
+              onConfirm: () => run("delete"),
+            })
+          }
           aria-label={`Delete ${document.filename}`}
           className="h-7 w-7 p-0 text-zinc-500 hover:text-red-600"
         >
           {busy === "delete" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
         </Button>
       </div>
+      {confirm.dialog}
     </li>
   );
 };

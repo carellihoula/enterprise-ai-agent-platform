@@ -1406,6 +1406,8 @@ async def run_agent_tool_loop(
                 tool_call_id=getattr(last, "tool_call_id", ""),
             )
 
+    # [Run Limits] Announced so evaluations can tell a capped run from one that finished
+    yield {"type": "limit_reached", "reason": limit_note}
     # [Safety Cap] Instruct model to synthesize a final response from gathered tool results
     final_messages = _with_system_note(
         working_messages,

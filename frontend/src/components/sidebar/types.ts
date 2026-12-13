@@ -13,12 +13,14 @@ import {
   Settings,
   Sparkles,
   GitFork,
+  FlaskConical,
 } from "lucide-react";
 
 export type NavTabId =
   | "home"
   | "agents"
   | "subagents"
+  | "evaluations"
   | "workflows"
   | "skills"
   | "tools"
@@ -64,6 +66,7 @@ export const WORKSPACE_ITEMS: NavItem[] = [
   { id: "mcp", label: "MCP", icon: Network },
   { id: "models", label: "Models", icon: Cpu },
   { id: "chat", label: "Playground", icon: Bot },
+  { id: "evaluations", label: "Evaluations", icon: FlaskConical },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 

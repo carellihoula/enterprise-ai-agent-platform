@@ -1,6 +1,6 @@
 import React from "react";
-import { Bot, Code2, Sparkles, Zap, Brain, Terminal, Compass } from "lucide-react";
 import { Label } from "@/components/ui/label";
+import { AvatarPicker } from "@/components/agent-avatar";
 
 interface AssistantIdentityEditorProps {
   name: string;
@@ -14,15 +14,6 @@ interface AssistantIdentityEditorProps {
   /** Sub-agents need a description (it decides delegation) and have no default flag. */
   isSubagent?: boolean;
 }
-
-const AVATAR_OPTIONS = [
-  { id: "bot", label: "Bot", icon: Bot },
-  { id: "code", label: "Code", icon: Code2 },
-  { id: "sparkles", label: "Sparkles", icon: Sparkles },
-  { id: "zap", label: "Zap", icon: Zap },
-  { id: "brain", label: "Brain", icon: Brain },
-  { id: "terminal", label: "Terminal", icon: Terminal },
-];
 
 /**
  * Section for configuring assistant identity (Name, Description, Avatar icon, Default flag).
@@ -93,27 +84,7 @@ export const AssistantIdentityEditor: React.FC<AssistantIdentityEditorProps> = (
         <Label className="text-xs font-medium text-zinc-700 mb-2 block">
           Avatar Icon
         </Label>
-        <div className="flex flex-wrap gap-2">
-          {AVATAR_OPTIONS.map((item) => {
-            const Icon = item.icon;
-            const isSelected = avatar === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setAvatar(item.id)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
-                  isSelected
-                    ? "border-zinc-900 ring-1 ring-zinc-900 bg-white text-zinc-900 font-medium"
-                    : "border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700"
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${isSelected ? "text-zinc-900" : "text-zinc-600"}`} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <AvatarPicker value={avatar} onChange={setAvatar} />
       </div>
 
       {!isSubagent && (

@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from "react";
+import React, { useRef, useEffect, useState } from "react";
 import { ChatAttachment, Message, PendingApproval } from "@/types/chat";
 import { ReasoningEffort } from "@/types/agent";
 import { ChatMessageItem } from "@/components/ChatMessageItem";
@@ -6,6 +6,8 @@ import { ChatInput } from "@/components/ChatInput";
 import { Sparkles } from "lucide-react";
 import { PromptSuggestionsGrid } from "./PromptSuggestionsGrid";
 import { ApprovalPromptCard } from "./ApprovalPromptCard";
+import { AddToDatasetDialog } from "@/components/evals/AddToDatasetDialog";
+import { cleanSerializedContentBlocks } from "@/lib/utils";
 
 interface ChatPlaygroundViewProps {
   messages: Message[];
@@ -26,6 +28,8 @@ interface ChatPlaygroundViewProps {
   enableReasoning?: boolean;
   reasoningEffort?: ReasoningEffort;
   onReasoningEffortChange?: (effort: ReasoningEffort) => void;
+  /** Agent of the conversation; answers can then be saved as evaluation cases. */
+  agentId?: string | null;
 }
 
 /**
@@ -50,7 +54,9 @@ export const ChatPlaygroundView: React.FC<ChatPlaygroundViewProps> = ({
   enableReasoning = false,
   reasoningEffort = "medium",
   onReasoningEffortChange,
+  agentId = null,
 }) => {
+  const [caseDraft, setCaseDraft] = useState<{ question: string; answer: string } | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const isUserScrolledUpRef = useRef<boolean>(false);
 
@@ -100,11 +106,29 @@ export const ChatPlaygroundView: React.FC<ChatPlaygroundViewProps> = ({
                     ? onRetryLastMessage
                     : undefined
                 }
+                onAddToDataset={
+                  agentId && msg.role === "assistant" && messages[index - 1]?.role === "user"
+                    ? () =>
+                        setCaseDraft({
+                          question: messages[index - 1].content,
+                          answer: cleanSerializedContentBlocks(msg.content),
+                        })
+                    : undefined
+                }
               />
             ))}
           </div>
         )}
       </div>
+
+      {caseDraft && agentId && (
+        <AddToDatasetDialog
+          agentId={agentId}
+          question={caseDraft.question}
+          answer={caseDraft.answer}
+          onClose={() => setCaseDraft(null)}
+        />
+      )}
 
       {pendingApproval && onApprovalDecision && (
         <ApprovalPromptCard

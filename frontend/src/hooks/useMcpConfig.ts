@@ -47,13 +47,11 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     serializeMcpServers([])
   );
   const [jsonError, setJsonError] = useState<McpJsonError | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [statusShake, setStatusShake] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [testStates, setTestStates] = useState<Record<string, McpTestState>>({});
   const [savedTestStates, setSavedTestStates] = useState<Record<string, McpTestState>>({});
 
-  const deleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(false);
 
   // [Lifecycle] Track mounted state and clean up pending timers on unmount
@@ -61,9 +59,6 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      if (deleteTimerRef.current) {
-        clearTimeout(deleteTimerRef.current);
-      }
     };
   }, []);
 
@@ -141,7 +136,6 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
         setJsonText(serializeMcpServers(servers));
         setJsonError(null);
       }
-      setConfirmDeleteId(null);
     },
     [mode, jsonError, servers]
   );
@@ -204,7 +198,6 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
       });
       return [...prev, created];
     });
-    setConfirmDeleteId(null);
     return newId;
   }, []);
 
@@ -225,22 +218,10 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     });
   }, []);
 
-  const requestOrConfirmDelete = useCallback(
-    (id: string) => {
-      if (confirmDeleteId !== id) {
-        setConfirmDeleteId(id);
-        if (deleteTimerRef.current) clearTimeout(deleteTimerRef.current);
-        deleteTimerRef.current = setTimeout(() => {
-          setConfirmDeleteId((curr) => (curr === id ? null : curr));
-        }, 3500);
-        return;
-      }
-      if (deleteTimerRef.current) clearTimeout(deleteTimerRef.current);
-      setConfirmDeleteId(null);
-      setServers((prev) => prev.filter((s) => s.id !== id));
-    },
-    [confirmDeleteId]
-  );
+  // [Confirmation] The view asks for confirmation in a dialog before calling this
+  const removeServer = useCallback((id: string) => {
+    setServers((prev) => prev.filter((s) => s.id !== id));
+  }, []);
 
   const updateServerField = useCallback(
     (id: string, patch: Partial<McpServerFormState>) => {
@@ -369,7 +350,6 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     setTestStates(savedTestStates);
     setJsonError(null);
     setJsonText(serializeMcpServers(restored));
-    setConfirmDeleteId(null);
   }, [isDirty, savedServers, savedTestStates]);
 
   return {
@@ -377,7 +357,6 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     mode,
     jsonText,
     jsonError,
-    confirmDeleteId,
     statusShake,
     isLoading,
     isSaving,
@@ -392,7 +371,7 @@ export function useMcpConfig({ agentId }: UseMcpConfigOptions = {}) {
     toggleCollapseAll,
     addServer,
     duplicateServer,
-    requestOrConfirmDelete,
+    removeServer,
     updateServerField,
     changeTransport,
     testServerConnection,

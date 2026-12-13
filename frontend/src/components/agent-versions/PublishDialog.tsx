@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { PublishEvalReminder } from "@/components/evals/PublishEvalReminder";
 
 interface PublishDialogProps {
   open: boolean;
@@ -19,6 +20,8 @@ interface PublishDialogProps {
   /** Whether the form has edits that are saved before publishing. */
   savesFormFirst?: boolean;
   isPublishing: boolean;
+  /** Agent being published; shows how its draft did in evaluations. */
+  agentId?: string | null;
   onPublish: (note: string | null) => void;
 }
 
@@ -31,6 +34,7 @@ export const PublishDialog: React.FC<PublishDialogProps> = ({
   nextNumber,
   savesFormFirst = false,
   isPublishing,
+  agentId = null,
   onPublish,
 }) => {
   const [note, setNote] = useState("");
@@ -51,6 +55,7 @@ export const PublishDialog: React.FC<PublishDialogProps> = ({
             get it right away; you can roll back at any time.
           </DialogDescription>
         </DialogHeader>
+        {open && agentId && <PublishEvalReminder agentId={agentId} savesFormFirst={savesFormFirst} />}
         <Textarea
           value={note}
           onChange={(e) => setNote(e.target.value)}

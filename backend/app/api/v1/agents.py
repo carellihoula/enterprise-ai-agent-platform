@@ -183,6 +183,26 @@ def _can_access_agent(
     return False
 
 
+def can_view_agent(db: Session, agent: Agent, ctx: AuthContext) -> bool:
+    """Tells whether the caller may see an agent, under the same sharing rules as the list.
+
+    Args:
+        db (Session): Database session.
+        agent (Agent): Agent.
+        ctx (AuthContext): Caller context.
+
+    Returns:
+        bool: True for admins, the creator, and users the agent is shared with.
+    """
+    return _can_access_agent(
+        agent,
+        ctx,
+        _user_group_ids(db, ctx.workspace_id, ctx.user_id),
+        set(_agent_group_ids_map(db, [agent.id]).get(agent.id, [])),
+        set(_agent_user_ids_map(db, [agent.id]).get(agent.id, [])),
+    )
+
+
 def can_modify_agent(agent: Agent, ctx: AuthContext) -> bool:
     """Restricts agent edits/deletions to workspace admins/owners or the agent's creator."""
     return ctx.role in {"owner", "admin"} or agent.created_by == ctx.user_id

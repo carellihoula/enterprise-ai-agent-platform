@@ -26,6 +26,7 @@ import { PublicEntry } from "@/components/landing";
 import { WorkspaceSettingsView } from "@/components/workspace";
 import { SkillsView } from "@/components/skills";
 import { SubagentsView } from "@/components/subagents";
+import { EvaluationsView } from "@/components/evals";
 import { ProfileView } from "@/components/profile";
 import { ObservabilityAccessGuard, TracesView, UsageView } from "@/components/observability";
 import { useAuth } from "@/contexts/AuthContext";
@@ -300,6 +301,7 @@ function AuthenticatedAppShell({
             onRetryLastMessage={handleRetryLastMessage}
             onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
             activeAssistantName={activeAgent?.name}
+            agentId={activeAgent?.id ?? null}
             enableReasoning={Boolean(modelConfig.enableReasoning)}
             reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
             onReasoningEffortChange={(effort) =>
@@ -319,6 +321,7 @@ function AuthenticatedAppShell({
               onCreateAssistant={createAgent}
               onUpdateAssistant={updateAgent}
               onVersionsChanged={refreshAgent}
+              onOpenEvaluations={() => setActiveTab("evaluations")}
               onOpenModelsConfig={() => {
                 setReturnToAgentConfig(true);
                 setActiveTab("models");
@@ -348,6 +351,13 @@ function AuthenticatedAppShell({
               onOpenModelsConfig={() => setActiveTab("models")}
               onOpenSkills={() => setActiveTab("skills")}
             />
+          </div>
+        )}
+
+        {/* 3c. Evaluations: golden datasets, runs and regressions per agent */}
+        {activeTab === "evaluations" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <EvaluationsView agents={agents.map((agent) => ({ id: agent.id, name: agent.name }))} />
           </div>
         )}
 
@@ -426,6 +436,7 @@ function AuthenticatedAppShell({
           activeTab !== "chat" &&
           activeTab !== "agents" &&
           activeTab !== "subagents" &&
+          activeTab !== "evaluations" &&
           activeTab !== "mcp" &&
           activeTab !== "tools" &&
           activeTab !== "models" &&
