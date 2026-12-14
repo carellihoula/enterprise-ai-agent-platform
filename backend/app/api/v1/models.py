@@ -235,7 +235,7 @@ def list_provider_configs(
 @router.post("/test", response_model=ProviderTestResponse, status_code=status.HTTP_200_OK)
 async def test_provider_connection(
     payload: ProviderTestRequest,
-    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.MODELS_MANAGE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProviderTestResponse:
     """Tests live connectivity to an LLM provider or enterprise gateway with a minimal 1-token call."""
@@ -319,7 +319,7 @@ async def test_provider_connection(
 @router.post("/custom", response_model=ProviderConfigResponse, status_code=status.HTTP_201_CREATED)
 def create_custom_provider_config(
     payload: ProviderConfigUpsertRequest,
-    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.MODELS_MANAGE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProviderConfigResponse:
     """Creates a new named custom OpenAI-compatible provider configuration in the workspace."""
@@ -365,7 +365,7 @@ def create_custom_provider_config(
 def update_provider_config_by_id(
     config_id: str,
     payload: ProviderConfigUpsertRequest,
-    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.MODELS_MANAGE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProviderConfigResponse:
     """Updates a specific workspace provider configuration by UUID."""
@@ -418,7 +418,7 @@ def update_provider_config_by_id(
 @router.delete("/id/{config_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_provider_config_by_id(
     config_id: str,
-    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.MODELS_MANAGE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
     """Deletes a provider configuration from the active workspace."""
@@ -447,7 +447,7 @@ def delete_provider_config_by_id(
 def upsert_provider_config(
     provider_id: str,
     payload: ProviderConfigUpsertRequest,
-    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))],
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.MODELS_MANAGE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProviderConfigResponse:
     """Creates or updates a standard provider's model list and Fernet-encrypted API key."""

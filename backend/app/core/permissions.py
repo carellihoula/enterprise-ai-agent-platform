@@ -28,6 +28,7 @@ class Permission(StrEnum):
     AGENTS_DELETE = "agents:delete"
     MCP_READ = "mcp:read"
     MCP_MANAGE = "mcp:manage"
+    MODELS_MANAGE = "models:manage"
     TOOLS_READ = "tools:read"
     TOOLS_EXECUTE = "tools:execute"
     MEMORIES_READ = "memories:read"
@@ -69,7 +70,6 @@ _BUILDER_PERMISSIONS: frozenset[str] = _MEMBER_PERMISSIONS | frozenset(
     {
         Permission.AGENTS_WRITE.value,
         Permission.AGENTS_DELETE.value,
-        Permission.MCP_MANAGE.value,
         # [Least Privilege] Workspace-wide costs and traces are reserved for agent builders and up
         Permission.OBSERVABILITY_READ.value,
     }
@@ -77,6 +77,10 @@ _BUILDER_PERMISSIONS: frozenset[str] = _MEMBER_PERMISSIONS | frozenset(
 
 _ADMIN_PERMISSIONS: frozenset[str] = _BUILDER_PERMISSIONS | frozenset(
     {
+        # [Least Privilege] Provider keys, prices and MCP credentials reach company systems and
+        # spend money, so builders use what admins configure instead of configuring it
+        Permission.MODELS_MANAGE.value,
+        Permission.MCP_MANAGE.value,
         Permission.MEMBERS_MANAGE.value,
         Permission.GROUPS_MANAGE.value,
         Permission.WORKSPACE_MANAGE.value,

@@ -48,7 +48,7 @@ export function fetchAgentVersion(agentId: string, ref: string): Promise<AgentVe
   return request(`${base(agentId)}/versions/${encodeURIComponent(ref)}`, {}, "Failed to load the version");
 }
 
-export function publishAgentVersion(agentId: string, note: string | null): Promise<AgentVersionSummary> {
+export function publishAgentVersion(agentId: string, note: string): Promise<AgentVersionSummary> {
   return request(`${base(agentId)}/versions`, post({ note }), "Failed to publish");
 }
 

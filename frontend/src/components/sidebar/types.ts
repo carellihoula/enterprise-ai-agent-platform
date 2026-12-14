@@ -38,8 +38,8 @@ export interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
-  /** RBAC permission required to see the entry; omitted entries are always visible. */
-  requiredPermission?: string;
+  /** Label shown to roles that only use agents, when it differs (the Playground is their chat). */
+  memberLabel?: string;
 }
 
 export interface SidebarProps {
@@ -65,13 +65,13 @@ export const WORKSPACE_ITEMS: NavItem[] = [
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "mcp", label: "MCP", icon: Network },
   { id: "models", label: "Models", icon: Cpu },
-  { id: "chat", label: "Playground", icon: Bot },
+  { id: "chat", label: "Playground", memberLabel: "Chat", icon: Bot },
   { id: "evaluations", label: "Evaluations", icon: FlaskConical },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
 export const DEVELOPER_ITEMS: NavItem[] = [
   { id: "api", label: "API Keys", icon: Code2 },
-  { id: "logs", label: "Logs & Traces", icon: Activity, requiredPermission: "observability:read" },
-  { id: "usage", label: "Usage", icon: BarChart3, requiredPermission: "observability:read" },
+  { id: "logs", label: "Logs & Traces", icon: Activity },
+  { id: "usage", label: "Usage", icon: BarChart3 },
 ];

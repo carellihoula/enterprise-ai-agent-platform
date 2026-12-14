@@ -8,6 +8,8 @@
 import React, { useEffect, useState } from 'react';
 import { Command } from 'cmdk';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import type { NavTabId } from '@/components/sidebar/types';
+import { useNavAccess } from '@/hooks/useNavAccess';
 import {
   Bot,
   Brain,
@@ -24,6 +26,16 @@ import {
   Wrench,
 } from 'lucide-react';
 
+/** Pages the palette can open; each is shown only to roles allowed to open it. */
+const NAV_COMMANDS: { tab: NavTabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { tab: "home", label: "Dashboard (Home)", icon: Home },
+  { tab: "agents", label: "AI Agents", icon: Bot },
+  { tab: "workflows", label: "Workflows & Multi-Agent", icon: Workflow },
+  { tab: "tools", label: "Tools & APIs", icon: Wrench },
+  { tab: "mcp", label: "MCP Servers", icon: Network },
+  { tab: "models", label: "Models & Providers", icon: Cpu },
+];
+
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
@@ -39,6 +51,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenSettings,
   onOpenAgentBuilder,
 }) => {
+  const { canOpen, canBuild } = useNavAccess();
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-xl p-0 overflow-hidden bg-white border border-zinc-200 shadow-xl rounded-xl">
@@ -56,7 +69,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               No matching results found.
             </Command.Empty>
 
-            {/* Quick Actions Group */}
+            {/* Quick Actions Group: building actions only */}
+            {canBuild && (
             <Command.Group heading="Quick Actions" className="px-2 py-1 text-[12px] font-semibold text-zinc-400 uppercase tracking-wider">
               <Command.Item
                 onSelect={() => {
@@ -84,74 +98,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 <span className="font-medium text-zinc-800">Configure Model Providers & Credentials</span>
               </Command.Item>
             </Command.Group>
+            )}
 
             {/* Workspace Navigation Group */}
             <Command.Group heading="Workspace Navigation" className="px-2 py-1 text-[12px] font-semibold text-zinc-400 uppercase tracking-wider">
-              <Command.Item
-                onSelect={() => {
-                  onClose();
-                  onNavigate('home');
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer hover:bg-zinc-100 aria-selected:bg-zinc-100 aria-selected:text-zinc-900 transition-colors"
-              >
-                <Home className="w-3.5 h-3.5 text-zinc-500" />
-                <span>Dashboard (Home)</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onClose();
-                  onNavigate('agents');
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer hover:bg-zinc-100 aria-selected:bg-zinc-100 aria-selected:text-zinc-900 transition-colors"
-              >
-                <Bot className="w-3.5 h-3.5 text-zinc-700" />
-                <span>AI Agents</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onClose();
-                  onNavigate('workflows');
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer hover:bg-zinc-100 aria-selected:bg-zinc-100 aria-selected:text-zinc-900 transition-colors"
-              >
-                <Workflow className="w-3.5 h-3.5 text-zinc-700" />
-                <span>Workflows & Multi-Agent</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onClose();
-                  onNavigate('tools');
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer hover:bg-zinc-100 aria-selected:bg-zinc-100 aria-selected:text-zinc-900 transition-colors"
-              >
-                <Wrench className="w-3.5 h-3.5 text-zinc-700" />
-                <span>Tools & APIs</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onClose();
-                  onNavigate('mcp');
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer hover:bg-zinc-100 aria-selected:bg-zinc-100 aria-selected:text-zinc-900 transition-colors"
-              >
-                <Network className="w-3.5 h-3.5 text-zinc-700" />
-                <span>MCP Servers</span>
-              </Command.Item>
-
-              <Command.Item
-                onSelect={() => {
-                  onClose();
-                  onNavigate('models');
-                }}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer hover:bg-zinc-100 aria-selected:bg-zinc-100 aria-selected:text-zinc-900 transition-colors"
-              >
-                <Cpu className="w-3.5 h-3.5 text-zinc-700" />
-                <span>Models & Providers</span>
-              </Command.Item>
+              {NAV_COMMANDS.filter((command) => canOpen(command.tab)).map(({ tab, label, icon: Icon }) => (
+                <Command.Item
+                  key={tab}
+                  onSelect={() => {
+                    onClose();
+                    onNavigate(tab);
+                  }}
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-md cursor-pointer hover:bg-zinc-100 aria-selected:bg-zinc-100 aria-selected:text-zinc-900 transition-colors"
+                >
+                  <Icon className="w-3.5 h-3.5 text-zinc-700" />
+                  <span>{label}</span>
+                </Command.Item>
+              ))}
             </Command.Group>
           </Command.List>
 

@@ -25,6 +25,8 @@ interface ChatPlaygroundViewProps {
   onRetryLastMessage: () => void;
   onOpenAssistantPicker?: () => void;
   activeAssistantName?: string;
+  /** Shown under the welcome title so users know what the agent is for. */
+  activeAssistantDescription?: string | null;
   enableReasoning?: boolean;
   reasoningEffort?: ReasoningEffort;
   onReasoningEffortChange?: (effort: ReasoningEffort) => void;
@@ -51,6 +53,7 @@ export const ChatPlaygroundView: React.FC<ChatPlaygroundViewProps> = ({
   onRetryLastMessage,
   onOpenAssistantPicker,
   activeAssistantName,
+  activeAssistantDescription,
   enableReasoning = false,
   reasoningEffort = "medium",
   onReasoningEffortChange,
@@ -88,7 +91,11 @@ export const ChatPlaygroundView: React.FC<ChatPlaygroundViewProps> = ({
             Loading chat history...
           </div>
         ) : messages.length === 0 ? (
-          <PromptSuggestionsGrid onSelectPrompt={onSendMessage} />
+          <PromptSuggestionsGrid
+            onSelectPrompt={onSendMessage}
+            agentName={activeAssistantName}
+            agentDescription={activeAssistantDescription}
+          />
         ) : (
           <div className="py-4 divide-y divide-zinc-100/60">
             {messages.map((msg, index) => (

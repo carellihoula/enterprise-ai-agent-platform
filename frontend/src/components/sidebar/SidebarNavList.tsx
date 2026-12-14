@@ -1,6 +1,6 @@
 import React from "react";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/contexts/AuthContext";
+import { useNavAccess } from "@/hooks/useNavAccess";
 import { NavTabId, NavItem, WORKSPACE_ITEMS, DEVELOPER_ITEMS } from "./types";
 
 interface SidebarNavListProps {
@@ -15,10 +15,10 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
   activeTab,
   onSelectTab,
 }) => {
-  const { hasPermission } = useAuth();
+  const { canOpen, canBuild } = useNavAccess();
   // [RBAC] Hide entries whose page would only return 403 errors for this role
-  const isVisible = (item: NavItem) =>
-    !item.requiredPermission || hasPermission(item.requiredPermission);
+  const isVisible = (item: NavItem) => canOpen(item.id);
+  const labelOf = (item: NavItem) => (canBuild ? item.label : (item.memberLabel ?? item.label));
   const workspaceItems = WORKSPACE_ITEMS.filter(isVisible);
   const developerItems = DEVELOPER_ITEMS.filter(isVisible);
 
@@ -53,7 +53,7 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
                         : "text-zinc-400 group-hover:text-zinc-700",
                     )}
                   />
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">{labelOf(item)}</span>
                 </div>
                 {item.badge && (
                   <span
@@ -73,42 +73,44 @@ export const SidebarNavList: React.FC<SidebarNavListProps> = ({
         </nav>
       </div>
 
-      {/* Developer Group */}
-      <div>
-        <div className="px-2 pb-1.5 text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
-          Developer
+      {/* Developer Group: hidden for roles with none of its pages */}
+      {developerItems.length > 0 && (
+        <div>
+          <div className="px-2 pb-1.5 text-[11px] font-medium text-zinc-400 uppercase tracking-wider">
+            Developer
+          </div>
+          <nav className="space-y-0.5">
+            {developerItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => onSelectTab(item.id)}
+                  className={cn(
+                    "w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors group cursor-pointer",
+                    isActive
+                      ? "bg-zinc-100 text-zinc-900 font-medium"
+                      : "text-zinc-600 hover:bg-zinc-100/60 hover:text-zinc-900",
+                  )}
+                >
+                  <div className="flex items-center gap-2.5 truncate">
+                    <Icon
+                      className={cn(
+                        "w-4 h-4 shrink-0 transition-colors",
+                        isActive
+                          ? "text-zinc-900"
+                          : "text-zinc-400 group-hover:text-zinc-700",
+                      )}
+                    />
+                    <span className="truncate">{labelOf(item)}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
         </div>
-        <nav className="space-y-0.5">
-          {developerItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => onSelectTab(item.id)}
-                className={cn(
-                  "w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors group cursor-pointer",
-                  isActive
-                    ? "bg-zinc-100 text-zinc-900 font-medium"
-                    : "text-zinc-600 hover:bg-zinc-100/60 hover:text-zinc-900",
-                )}
-              >
-                <div className="flex items-center gap-2.5 truncate">
-                  <Icon
-                    className={cn(
-                      "w-4 h-4 shrink-0 transition-colors",
-                      isActive
-                        ? "text-zinc-900"
-                        : "text-zinc-400 group-hover:text-zinc-700",
-                    )}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </div>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+      )}
     </div>
   );
 };

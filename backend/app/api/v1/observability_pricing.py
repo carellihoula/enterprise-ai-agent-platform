@@ -41,7 +41,7 @@ PriceReader = Annotated[
     AuthContext, Depends(require_permission(Permission.OBSERVABILITY_READ.value))
 ]
 # [Consistency] Same permission as provider configuration: whoever wires models prices them
-PriceWriter = Annotated[AuthContext, Depends(require_permission(Permission.AGENTS_WRITE.value))]
+PriceWriter = Annotated[AuthContext, Depends(require_permission(Permission.MODELS_MANAGE.value))]
 DbSession = Annotated[Session, Depends(get_db)]
 
 

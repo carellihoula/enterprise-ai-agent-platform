@@ -204,7 +204,12 @@ def test_run_scores_every_case_and_compares_draft_with_live(
     agent = api_client.post(
         "/api/v1/agents", json={"model": MODEL, "name": f"eval-{suffix}", "instructions": "v1"}
     ).json()
-    assert api_client.post(f"/api/v1/agents/{agent['id']}/versions", json={}).status_code == 201
+    assert (
+        api_client.post(
+            f"/api/v1/agents/{agent['id']}/versions", json={"note": "update"}
+        ).status_code
+        == 201
+    )
     created = api_client.post(
         "/api/v1/evals/datasets",
         json={

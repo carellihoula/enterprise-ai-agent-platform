@@ -78,6 +78,12 @@ def test_published_version_is_frozen_and_pins_dependencies(api_client: TestClien
     )
     assert agent["active_version_id"] is None
 
+    # [History] A version without a note says nothing about what changed, so publishing refuses it
+    for blank in ({}, {"note": ""}, {"note": "   "}):
+        assert (
+            api_client.post(f"/api/v1/agents/{agent['id']}/versions", json=blank).status_code == 422
+        )
+
     published = api_client.post(f"/api/v1/agents/{agent['id']}/versions", json={"note": "first"})
     assert published.status_code == 201, published.text
     v1 = published.json()
@@ -86,7 +92,7 @@ def test_published_version_is_frozen_and_pins_dependencies(api_client: TestClien
     sub_versions = api_client.get(f"/api/v1/agents/{sub['id']}/versions").json()
     assert [v["number"] for v in sub_versions["versions"]] == [1]
 
-    unchanged = api_client.post(f"/api/v1/agents/{agent['id']}/versions", json={})
+    unchanged = api_client.post(f"/api/v1/agents/{agent['id']}/versions", json={"note": "update"})
     assert unchanged.status_code == 409
 
     api_client.put(
@@ -122,7 +128,7 @@ def test_rollback_restore_and_discard(api_client: TestClient) -> None:
     draft."""
     agent = _create_agent(api_client, name=f"roll-{uuid.uuid4().hex[:8]}", instructions="One")
     base = f"/api/v1/agents/{agent['id']}"
-    api_client.post(f"{base}/versions", json={})
+    api_client.post(f"{base}/versions", json={"note": "update"})
     api_client.put(base, json={"instructions": "Two"})
     v2 = api_client.post(f"{base}/versions", json={"note": "second"}).json()
     assert v2["number"] == 2 and _runtime(agent["id"])[0] == "Two"
@@ -152,7 +158,7 @@ def test_published_version_overrides_client_settings_and_guards_draft(
     """A chat request cannot swap the prompt or model of a published agent, and only editors
     may run its draft."""
     agent = _create_agent(api_client, name=f"guard-{uuid.uuid4().hex[:8]}", instructions="Safe")
-    api_client.post(f"/api/v1/agents/{agent['id']}/versions", json={})
+    api_client.post(f"/api/v1/agents/{agent['id']}/versions", json={"note": "update"})
     owner = ensure_test_tenant_in_db(SessionLocal)
     payload = ChatRequest(
         agent_id=agent["id"],

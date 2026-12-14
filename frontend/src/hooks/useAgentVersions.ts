@@ -46,7 +46,7 @@ export function useAgentVersions(agentId: string | null, options: UseAgentVersio
   };
 
   const publish = useMutation({
-    mutationFn: (note: string | null) => publishAgentVersion(agentId as string, note),
+    mutationFn: (note: string) => publishAgentVersion(agentId as string, note),
     onSuccess: () => afterChange(false),
   });
   const activate = useMutation({
@@ -93,7 +93,7 @@ export function useAgentVersionDetail(agentId: string, ref: string | null) {
 export function usePublishAgent(onAgentChanged?: (agentId: string) => void | Promise<void>) {
   const { activeWorkspaceId } = useAuth();
   const queryClient = useQueryClient();
-  return async (agentId: string, note: string | null) => {
+  return async (agentId: string, note: string) => {
     await publishAgentVersion(agentId, note);
     await queryClient.invalidateQueries({
       queryKey: queryKeys.agentVersions(activeWorkspaceId, agentId),

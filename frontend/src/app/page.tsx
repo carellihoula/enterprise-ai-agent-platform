@@ -11,6 +11,9 @@ import { Sidebar, NavTabId } from "@/components/Sidebar";
 import { Header } from "@/components/Header";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DashboardView } from "@/components/dashboard/DashboardView";
+import { MemberHome } from "@/components/dashboard/MemberHome";
+import { PermissionGuard } from "@/components/auth/PermissionGuard";
+import { TAB_PERMISSIONS, useNavAccess } from "@/hooks/useNavAccess";
 import { AgentConfigView } from "@/components/AgentConfigView";
 import { Button } from "@/components/ui/button";
 import { PRESET_PROVIDERS, ModelConfigState } from "@/types/chat";
@@ -73,6 +76,7 @@ function AuthenticatedAppShell({
   setActiveTab: React.Dispatch<React.SetStateAction<NavTabId>>;
 }) {
   const { refreshProfile, switchWorkspace } = useAuth();
+  const { canBuild, canOpen } = useNavAccess();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -251,68 +255,79 @@ function AuthenticatedAppShell({
 
         {/* 1. Dashboard View */}
         <div className={activeTab === "home" ? "flex-1 flex flex-col h-full overflow-hidden" : "hidden"}>
-          <DashboardView
-            agents={agents}
-            onNavigate={(tab) => setActiveTab(tab)}
-            onOpenAgentBuilder={() => setActiveTab("agents")}
-            onOpenSettings={handleOpenConfigForNew}
-            onLaunchAgentChat={() => {
-              setActiveTab("chat");
-              handleNewSession("New Conversation", activeAgent?.id);
-            }}
-          />
+          {canBuild ? (
+            <DashboardView
+              agents={agents}
+              onNavigate={(tab) => setActiveTab(tab)}
+              onOpenAgentBuilder={() => setActiveTab("agents")}
+              onOpenSettings={handleOpenConfigForNew}
+              onLaunchAgentChat={() => {
+                setActiveTab("chat");
+                handleNewSession("New Conversation", activeAgent?.id);
+              }}
+            />
+          ) : (
+            <MemberHome agents={agents} isLoading={isLoadingAgents} onChatWithAgent={handleChatWithAgent} />
+          )}
         </div>
 
         {/* 2. Interactive Chat Playground */}
         <div className={activeTab === "chat" ? "flex-1 flex flex-col h-full overflow-hidden bg-white" : "hidden"}>
-          <EngineSubBar
-            modelConfig={modelConfig}
-            leading={
-              draftTesting.canTestDraft && activeAgent?.active_version_number ? (
-                <DraftModeToggle
-                  liveVersionNumber={activeAgent.active_version_number}
-                  hasUnpublishedChanges={Boolean(activeAgent.has_unpublished_changes)}
-                  testDraft={draftTesting.testDraft}
-                  onChange={draftTesting.setTestDraft}
-                />
-              ) : undefined
-            }
-            onToggleViewMode={() => {
-              if (activeAgent) {
-                handleOpenConfigForEdit(activeAgent);
-              } else {
-                handleOpenConfigForNew();
+          <PermissionGuard permission={TAB_PERMISSIONS.chat} feature="Conversations with agents">
+            <EngineSubBar
+              modelConfig={modelConfig}
+              leading={
+                draftTesting.canTestDraft && activeAgent?.active_version_number ? (
+                  <DraftModeToggle
+                    liveVersionNumber={activeAgent.active_version_number}
+                    hasUnpublishedChanges={Boolean(activeAgent.has_unpublished_changes)}
+                    testDraft={draftTesting.testDraft}
+                    onChange={draftTesting.setTestDraft}
+                  />
+                ) : undefined
               }
-            }}
-          />
-          <ChatPlaygroundView
-            messages={messages}
-            isLoadingMessages={isLoadingMessages}
-            isStreaming={isStreaming}
-            pendingApproval={pendingApproval}
-            isResolvingApproval={isResolvingApproval}
-            onApprovalDecision={handleApprovalDecision}
-            pendingAttachments={pendingAttachments}
-            isUploadingAttachment={isUploadingAttachment}
-            onAttachFiles={handleAttachFiles}
-            onRemoveAttachment={handleRemoveAttachment}
-            onSendMessage={handleSendMessage}
-            onStopStreaming={handleStopStreaming}
-            onRetryLastMessage={handleRetryLastMessage}
-            onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
-            activeAssistantName={activeAgent?.name}
-            agentId={activeAgent?.id ?? null}
-            enableReasoning={Boolean(modelConfig.enableReasoning)}
-            reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
-            onReasoningEffortChange={(effort) =>
-              handleUpdateModelConfig({ ...modelConfig, reasoningEffort: effort })
-            }
-          />
+              onToggleViewMode={
+                canBuild
+                  ? () => {
+                      if (activeAgent) {
+                        handleOpenConfigForEdit(activeAgent);
+                      } else {
+                        handleOpenConfigForNew();
+                      }
+                    }
+                  : undefined
+              }
+            />
+            <ChatPlaygroundView
+              messages={messages}
+              isLoadingMessages={isLoadingMessages}
+              isStreaming={isStreaming}
+              pendingApproval={pendingApproval}
+              isResolvingApproval={isResolvingApproval}
+              onApprovalDecision={handleApprovalDecision}
+              pendingAttachments={pendingAttachments}
+              isUploadingAttachment={isUploadingAttachment}
+              onAttachFiles={handleAttachFiles}
+              onRemoveAttachment={handleRemoveAttachment}
+              onSendMessage={handleSendMessage}
+              onStopStreaming={handleStopStreaming}
+              onRetryLastMessage={handleRetryLastMessage}
+              onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
+              activeAssistantName={activeAgent?.name}
+              activeAssistantDescription={activeAgent?.description}
+              agentId={activeAgent?.id ?? null}
+              enableReasoning={Boolean(modelConfig.enableReasoning)}
+              reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
+              onReasoningEffortChange={(effort) =>
+                handleUpdateModelConfig({ ...modelConfig, reasoningEffort: effort })
+              }
+            />
+          </PermissionGuard>
         </div>
 
         {/* 3. Agents Catalog & Agent Config View */}
         <div className={activeTab === "agents" ? "flex-1 flex flex-col h-full overflow-hidden" : "hidden"}>
-          {agentsViewMode === "config" ? (
+          {agentsViewMode === "config" && canBuild ? (
             <AgentConfigView
               config={modelConfig}
               assistantToEdit={agentToEdit}
@@ -322,10 +337,14 @@ function AuthenticatedAppShell({
               onUpdateAssistant={updateAgent}
               onVersionsChanged={refreshAgent}
               onOpenEvaluations={() => setActiveTab("evaluations")}
-              onOpenModelsConfig={() => {
-                setReturnToAgentConfig(true);
-                setActiveTab("models");
-              }}
+              onOpenModelsConfig={
+                canOpen("models")
+                  ? () => {
+                      setReturnToAgentConfig(true);
+                      setActiveTab("models");
+                    }
+                  : undefined
+              }
               onOpenSkills={() => setActiveTab("skills")}
               onOpenSubagents={() => setActiveTab("subagents")}
             />
@@ -346,56 +365,68 @@ function AuthenticatedAppShell({
         {/* 3b. Sub-agents: specialists that chat agents delegate tasks to */}
         {activeTab === "subagents" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <SubagentsView
-              config={modelConfig}
-              onOpenModelsConfig={() => setActiveTab("models")}
-              onOpenSkills={() => setActiveTab("skills")}
-            />
+            <PermissionGuard permission={TAB_PERMISSIONS.subagents} feature="Sub-agents">
+              <SubagentsView
+                config={modelConfig}
+                onOpenModelsConfig={canOpen("models") ? () => setActiveTab("models") : undefined}
+                onOpenSkills={() => setActiveTab("skills")}
+              />
+            </PermissionGuard>
           </div>
         )}
 
         {/* 3c. Evaluations: golden datasets, runs and regressions per agent */}
         {activeTab === "evaluations" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <EvaluationsView agents={agents.map((agent) => ({ id: agent.id, name: agent.name }))} />
+            <PermissionGuard permission={TAB_PERMISSIONS.evaluations} feature="Evaluations">
+              <EvaluationsView agents={agents.map((agent) => ({ id: agent.id, name: agent.name }))} />
+            </PermissionGuard>
           </div>
         )}
 
         {/* 4. MCP Servers Configuration View */}
         {activeTab === "mcp" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <McpConfigView activeAgent={activeAgent} />
+            <PermissionGuard permission={TAB_PERMISSIONS.mcp} feature="MCP servers">
+              <McpConfigView activeAgent={activeAgent} />
+            </PermissionGuard>
           </div>
         )}
 
         {/* 5. Native Built-in Tools View */}
         {activeTab === "tools" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <BuiltinToolsView />
+            <PermissionGuard permission={TAB_PERMISSIONS.tools} feature="Built-in tools">
+              <BuiltinToolsView />
+            </PermissionGuard>
           </div>
         )}
 
         {/* 5b. Models & Providers Configuration View */}
         {activeTab === "models" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <ModelsConfigView
-              onBackToAgentConfig={
-                returnToAgentConfig
-                  ? () => {
-                      setReturnToAgentConfig(false);
-                      setActiveTab("agents");
-                      setAgentsViewMode("config");
-                    }
-                  : undefined
-              }
-            />
+            <PermissionGuard permission={TAB_PERMISSIONS.models} feature="Model providers">
+              <ModelsConfigView
+                onBackToAgentConfig={
+                  returnToAgentConfig
+                    ? () => {
+                        setReturnToAgentConfig(false);
+                        setActiveTab("agents");
+                        setAgentsViewMode("config");
+                      }
+                    : undefined
+                }
+              />
+            </PermissionGuard>
           </div>
         )}
 
         {/* 5c. Skills library: reusable instructions agents load on demand */}
         {activeTab === "skills" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <SkillsView />
+            <PermissionGuard permission={TAB_PERMISSIONS.skills} feature="Skills">
+              <SkillsView />
+            </PermissionGuard>
           </div>
         )}
 
@@ -443,11 +474,13 @@ function AuthenticatedAppShell({
           activeTab !== "settings" &&
           activeTab !== "skills" &&
           activeTab !== "profile" && (
-            <ModulePlaceholderView
-              activeTab={activeTab}
-              onNavigateHome={() => setActiveTab("home")}
-              onNavigatePlayground={() => setActiveTab("chat")}
-            />
+            <PermissionGuard permission={TAB_PERMISSIONS[activeTab]} feature="These pages">
+              <ModulePlaceholderView
+                activeTab={activeTab}
+                onNavigateHome={() => setActiveTab("home")}
+                onNavigatePlayground={() => setActiveTab("chat")}
+              />
+            </PermissionGuard>
           )}
       </main>
 
@@ -468,7 +501,7 @@ function AuthenticatedAppShell({
           selectAgent(agent);
           setIsAgentPickerOpen(false);
         }}
-        onCreateNewAssistant={handleOpenConfigForNew}
+        onCreateNewAssistant={canBuild ? handleOpenConfigForNew : undefined}
       />
     </div>
   );

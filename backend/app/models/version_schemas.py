@@ -3,17 +3,36 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class VersionPublishRequest(BaseModel):
     """Request to publish the agent draft as a new version.
 
     Attributes:
-        note (str | None): Optional release note describing what changed.
+        note (str): Release note describing what changed; required and not blank.
     """
 
-    note: str | None = Field(default=None, max_length=500)
+    note: str = Field(..., min_length=1, max_length=500)
+
+    @field_validator("note")
+    @classmethod
+    def _require_text(cls, value: str) -> str:
+        """Rejects blank notes so every version in the history says what changed.
+
+        Args:
+            value (str): The raw release note.
+
+        Returns:
+            str: The note without surrounding whitespace.
+
+        Raises:
+            ValueError: If the note holds only whitespace.
+        """
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Describe what changed in this version before publishing.")
+        return stripped
 
 
 class VersionMetricsResponse(BaseModel):
