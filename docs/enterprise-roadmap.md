@@ -15,7 +15,7 @@ Status legend: **Done** (in the code), **Partial**, **Missing**.
 | Public repository | **Missing** | The GitHub repository is private |
 | SSO | Partial | OIDC (Entra ID, Google, Okta, Keycloak) with domain restriction, tested from the admin page; no SAML, no SCIM |
 | Roles and sharing | Done | Five roles, groups, agent sharing with users and groups |
-| Audit log | Partial | `audit_logs` table and a workspace tab, about 35 actions (auth, members, keys, agents created/deleted, MCP, evals, instance settings) |
+| Audit log | Mostly done | About 60 actions (auth, members, groups, keys, agents and versions, skills, knowledge, MCP, evals, tool approvals, instance, exports), filters, pages, CSV/JSON export. Missing: retention setting, SIEM streaming |
 | Local models | Done | Ollama, vLLM, LM Studio, any OpenAI-compatible endpoint; local embeddings |
 | Cost tracking | Done | Every model call traced with tokens, latency and cost, per agent and workspace |
 | Spending limits | **Missing** | Costs are visible but nothing stops a workspace or agent at a budget |

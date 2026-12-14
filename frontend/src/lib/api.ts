@@ -27,7 +27,6 @@ import {
 import {
   ApiKeyCreatedDto,
   ApiKeyDto,
-  AuditLogDto,
   AuthMeResponse,
   AuthTokenResponse,
   BootstrapStatusResponse,
@@ -924,14 +923,6 @@ export async function revokeWorkspaceApiKey(workspaceId: string, keyId: string):
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to revoke API key (${res.status})`));
-}
-
-export async function listWorkspaceAuditLogs(workspaceId: string, limit = 50): Promise<AuditLogDto[]> {
-  const res = await apiFetch(`${API_BASE_URL}/workspaces/${workspaceId}/audit-logs?limit=${limit}`, {
-    cache: 'no-store',
-  });
-  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to fetch audit logs (${res.status})`));
-  return res.json();
 }
 
 export async function listWorkspaceGroups(workspaceId: string): Promise<WorkspaceGroupDto[]> {

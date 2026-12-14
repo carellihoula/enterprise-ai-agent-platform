@@ -461,6 +461,19 @@ def update_knowledge_base(
             if payload.vision_model
             else None
         )
+    record_audit_event(
+        db,
+        "knowledge_base.updated",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="knowledge_base",
+        resource_id=kb.id,
+        metadata={
+            "name": kb.name,
+            "fields": sorted(payload.model_fields_set),
+            "reindexed": model_changed,
+        },
+    )
     db.commit()
     if model_changed:
         # [Comparable Vectors] Vectors from two models cannot be mixed in one index
@@ -641,6 +654,20 @@ async def upload_document(
     # [Tenant Isolation] Object keys are partitioned by workspace and knowledge base
     document.storage_key = f"knowledge/{ctx.workspace_id}/{kb.id}/{document.id}/{filename}"
     get_storage_backend().put_bytes(document.storage_key, raw_bytes, document.mime_type)
+    record_audit_event(
+        db,
+        "knowledge_document.uploaded",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="knowledge_base",
+        resource_id=kb.id,
+        metadata={
+            "knowledge_base": kb.name,
+            "document_id": document.id,
+            "filename": filename,
+            "size_bytes": len(raw_bytes),
+        },
+    )
     db.commit()
     db.refresh(document)
     schedule_ingestion(document.id)
@@ -717,6 +744,19 @@ async def delete_document(
         raise _not_found("Document")
     await remove_document_chunks(kb, document.id)
     get_storage_backend().delete(document.storage_key)
+    record_audit_event(
+        db,
+        "knowledge_document.deleted",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="knowledge_base",
+        resource_id=kb.id,
+        metadata={
+            "knowledge_base": kb.name,
+            "document_id": document.id,
+            "filename": document.filename,
+        },
+    )
     db.delete(document)
     db.flush()
     drop_unused_vision_cache(db, kb.workspace_id, [document.content_sha256])

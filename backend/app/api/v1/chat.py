@@ -50,6 +50,7 @@ from app.engine.tool_outputs import recent_tool_results_block
 from app.engine.trace_steps import record_trace_event
 from app.models.agent import AgentRunLimits
 from app.models.entities import Agent, ChatAttachment
+from app.models.runs import ToolApproval
 from app.providers.llm.base import (
     ChatMessage,
     MessageRole,
@@ -898,6 +899,7 @@ async def resolve_tool_approval(
             error_code="APPROVAL_NOT_FOUND",
             status_code=404,
         )
+    approval = db.get(ToolApproval, approval_id)
     record_audit_event(
         db=db,
         action=f"hitl.{payload.decision}",
@@ -905,6 +907,8 @@ async def resolve_tool_approval(
         actor_user_id=ctx.user_id,
         resource_type="tool_approval",
         resource_id=approval_id,
+        # [Audit] The tool name says what was allowed; arguments may hold personal data
+        metadata={"tool": approval.tool_name} if approval is not None else None,
         commit=True,
     )
     return {"approval_id": approval_id, "decision": payload.decision}

@@ -383,6 +383,7 @@ def remove_from_workspace(
     db.query(WorkspaceGroupMember).filter(
         WorkspaceGroupMember.user_id == user_id, WorkspaceGroupMember.group_id.in_(group_ids)
     ).delete(synchronize_session=False)
+    removed = db.get(User, user_id)
     db.delete(member)
     record_audit_event(
         db=db,
@@ -392,6 +393,7 @@ def remove_from_workspace(
         resource_type="user",
         resource_id=user_id,
         metadata={
+            "email": removed.email if removed is not None else None,
             "api_keys_revoked": len(keys),
             "runs_stopped": len(run_ids),
             "items_transferred": transferred,

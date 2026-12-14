@@ -301,7 +301,7 @@ def test_rbac_team_isolation_api_keys_and_audit_logs(
             headers=owner_team_headers,
         )
         assert audit_resp.status_code == 200
-        actions = {entry["action"] for entry in audit_resp.json()}
+        actions = {entry["action"] for entry in audit_resp.json()["items"]}
         assert {
             "workspace.create",
             "member.invite",

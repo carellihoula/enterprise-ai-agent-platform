@@ -18,8 +18,9 @@ export const queryKeys = {
   members: (workspaceId: string | null) => [...ws(workspaceId), "members"] as const,
   groups: (workspaceId: string | null) => [...ws(workspaceId), "groups"] as const,
   apiKeys: (workspaceId: string | null) => [...ws(workspaceId), "api-keys"] as const,
-  auditLogs: (workspaceId: string | null, limit: number) =>
-    [...ws(workspaceId), "audit-logs", limit] as const,
+  auditLogs: (workspaceId: string | null, family: string, actorId: string, period: string) =>
+    [...ws(workspaceId), "audit-logs", family, actorId, period] as const,
+  auditActors: (workspaceId: string | null) => [...ws(workspaceId), "audit-logs", "actors"] as const,
   providerConfigs: (workspaceId: string | null) => [...ws(workspaceId), "provider-configs"] as const,
   builtinTools: (workspaceId: string | null) => [...ws(workspaceId), "builtin-tools"] as const,
   mcpCatalog: (workspaceId: string | null) => [...ws(workspaceId), "mcp-catalog"] as const,

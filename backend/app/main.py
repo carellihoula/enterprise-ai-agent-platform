@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.agent_versions import router as agent_versions_router
 from app.api.v1.agents import router as agents_router
 from app.api.v1.attachments import router as attachments_router
+from app.api.v1.audit_logs import router as audit_logs_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.chat import router as chat_router
 from app.api.v1.eval_runs import router as eval_runs_router
@@ -101,6 +102,7 @@ app.add_exception_handler(ScimRequestError, scim_error_response)
 # [Routing] Include API v1 routers
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(workspace_router, prefix=settings.api_v1_prefix)
+app.include_router(audit_logs_router, prefix=settings.api_v1_prefix)
 app.include_router(chat_router, prefix=settings.api_v1_prefix)
 app.include_router(runs_router, prefix=settings.api_v1_prefix)
 app.include_router(setup_router, prefix=settings.api_v1_prefix)

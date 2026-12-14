@@ -6,9 +6,9 @@ import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,6 @@ from app.core.errors import DomainError
 from app.core.permissions import ALL_PERMISSIONS, Permission, WorkspaceRole
 from app.models.auth import (
     ApiKey,
-    AuditLog,
     User,
     Workspace,
     WorkspaceGroup,
@@ -128,19 +127,6 @@ class ApiKeyCreatedResponse(ApiKeyResponse):
     """One-time response returning the raw secret API key upon creation."""
 
     raw_key: str
-
-
-class AuditLogResponse(BaseModel):
-    """Public audit log entry."""
-
-    id: str
-    action: str
-    actor_user_id: str | None = None
-    resource_type: str | None = None
-    resource_id: str | None = None
-    metadata_json: dict[str, Any]
-    ip_address: str | None = None
-    created_at: datetime
 
 
 def _ensure_same_workspace(ctx: AuthContext, workspace_id: str) -> None:
@@ -617,37 +603,6 @@ def revoke_api_key(
     auth_cache.invalidate_api_key(record.key_hash)
 
 
-@router.get("/{workspace_id}/audit-logs", response_model=list[AuditLogResponse])
-def list_audit_logs(
-    workspace_id: str,
-    ctx: Annotated[AuthContext, Depends(require_permission(Permission.AUDIT_READ.value))],
-    db: Annotated[Session, Depends(get_db)],
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> list[AuditLogResponse]:
-    """Lists recent security and governance audit events for the workspace."""
-    _ensure_same_workspace(ctx, workspace_id)
-    rows = (
-        db.query(AuditLog)
-        .filter(AuditLog.workspace_id == workspace_id)
-        .order_by(AuditLog.created_at.desc())
-        .limit(limit)
-        .all()
-    )
-    return [
-        AuditLogResponse(
-            id=row.id,
-            action=row.action,
-            actor_user_id=row.actor_user_id,
-            resource_type=row.resource_type,
-            resource_id=row.resource_id,
-            metadata_json=row.metadata_json,
-            ip_address=row.ip_address,
-            created_at=row.created_at,
-        )
-        for row in rows
-    ]
-
-
 class CreateGroupRequest(BaseModel):
     """Payload to create a workspace group for agent sharing."""
 
@@ -746,6 +701,15 @@ def create_workspace_group(
         for uid in valid_member_ids:
             db.add(WorkspaceGroupMember(group_id=group.id, user_id=uid))
 
+    record_audit_event(
+        db=db,
+        action="group.create",
+        workspace_id=workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="group",
+        resource_id=group.id,
+        metadata={"name": group.name, "members": len(valid_member_ids)},
+    )
     db.commit()
     db.refresh(group)
     return WorkspaceGroupResponse(
@@ -795,6 +759,15 @@ def update_workspace_group_members(
     for uid in valid_member_ids:
         db.add(WorkspaceGroupMember(group_id=group.id, user_id=uid))
 
+    record_audit_event(
+        db=db,
+        action="group.members_update",
+        workspace_id=workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="group",
+        resource_id=group.id,
+        metadata={"name": group.name, "members": len(valid_member_ids)},
+    )
     db.commit()
     db.refresh(group)
     return WorkspaceGroupResponse(
@@ -823,5 +796,14 @@ def delete_workspace_group(
     )
     if not group:
         raise DomainError("Group not found.", status_code=404)
+    record_audit_event(
+        db=db,
+        action="group.delete",
+        workspace_id=workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="group",
+        resource_id=group.id,
+        metadata={"name": group.name},
+    )
     db.delete(group)
     db.commit()

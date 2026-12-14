@@ -54,9 +54,24 @@ its workspace with its creator's permissions, optionally narrowed to a set of sc
 
 ## Audit log
 
-**Settings > Audit Logs** lists security-relevant actions with their author, date and IP address:
-sign-ins, invitations and role changes, API keys, instance settings changes and password reset
-links.
+**Settings > Audit Logs** (owners and admins) lists who did what and when, newest first:
+
+- sign-ins and profile changes, invitations, role changes, removals and groups;
+- API keys, model providers and prices;
+- agents created, edited, shared, published, restored and deleted; skills; knowledge bases and
+  their documents; MCP servers; evaluations;
+- tool calls approved or denied by a person, with the tool's name;
+- instance settings, account deactivation, reactivation and deletion, directory provisioning;
+- exports of the audit log itself.
+
+Filter by kind of action, person (former members included) and period, and click an event to see
+its details, IP address and identifiers. **CSV** and **JSON** download exactly what the filters
+show, up to 50,000 events; each export is recorded. Events never contain secrets, instructions,
+tool arguments or message content: only names and what changed.
+
+The same data is available through the API: `GET /api/v1/workspaces/{id}/audit-logs` (filters
+`action`, `actor_user_id`, `since`, `until`; pages with `cursor`), `/audit-logs/actors` and
+`/audit-logs/export?format=csv|json`.
 
 ## Instance administration (self-hosted)
 

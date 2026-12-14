@@ -98,17 +98,6 @@ export interface ApiKeyCreatedDto extends ApiKeyDto {
   raw_key: string;
 }
 
-export interface AuditLogDto {
-  id: string;
-  action: string;
-  actor_user_id?: string | null;
-  resource_type?: string | null;
-  resource_id?: string | null;
-  metadata_json: Record<string, unknown>;
-  ip_address?: string | null;
-  created_at: string;
-}
-
 export interface WorkspaceGroupDto {
   id: string;
   workspace_id: string;

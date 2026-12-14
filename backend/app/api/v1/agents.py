@@ -688,6 +688,30 @@ def update_agent(
     if payload.run_limits is not None and record.kind != SUBAGENT_KIND:
         record.run_limits = payload.run_limits.model_dump()
 
+    # [Audit] Field names only: instructions or keys could hold sensitive text
+    changed = sorted(f for f in payload.model_fields_set if getattr(payload, f) is not None)
+    sharing = {"visibility", "shared_group_ids", "shared_user_ids"} & set(changed)
+    record_audit_event(
+        db=db,
+        action="agent.share_update" if sharing and set(changed) <= sharing else "agent.update",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="agent",
+        resource_id=record.id,
+        metadata={
+            "name": record.name,
+            "fields": changed,
+            **(
+                {
+                    "visibility": record.visibility,
+                    "groups": len(shared_ids),
+                    "people": len(shared_uids),
+                }
+                if sharing
+                else {}
+            ),
+        },
+    )
     db.commit()
     db.refresh(record)
 

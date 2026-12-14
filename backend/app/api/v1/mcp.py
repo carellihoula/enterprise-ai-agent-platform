@@ -306,6 +306,8 @@ def sync_mcp_config(
 
     kept_ids: set[str] = set()
     updated_records: list[McpServer] = []
+    added: list[str] = []
+    changed: list[str] = []
 
     for index, item in enumerate(normalized_items):
         # [Identity Resolution] Match by explicit ID first, falling back to server name
@@ -325,6 +327,8 @@ def sync_mcp_config(
                 or (target.url or "") != (item.url if item.type != "stdio" else "")
                 or decrypt_secret_map(target.headers) != plain_headers
             )
+            if config_changed or target.disabled != item.disabled:
+                changed.append(item.name)
             target.name = item.name
             target.transport = item.type
             target.command = item.command if item.type == "stdio" else ""
@@ -376,16 +380,30 @@ def sync_mcp_config(
             )
             db.add(new_record)
             updated_records.append(new_record)
+            added.append(item.name)
 
     # [Cleanup] Remove servers omitted from the synchronized configuration
+    removed: list[str] = []
     for old_record in existing_records:
         if old_record.id not in kept_ids:
+            removed.append(old_record.name)
             db.delete(old_record)
 
     db.flush()
 
     if agent_id:
         _sync_agent_mcp_tools(db, agent_id, updated_records)
+    # [Audit] The form saves often: record only real changes, and never secret values
+    if added or changed or removed:
+        record_audit_event(
+            db,
+            "mcp.config_update",
+            workspace_id=ctx.workspace_id,
+            actor_user_id=ctx.user_id,
+            resource_type="agent" if agent_id else "workspace",
+            resource_id=agent_id or ctx.workspace_id,
+            metadata={"added": added, "changed": changed, "removed": removed},
+        )
 
     db.commit()
     for rec in updated_records:
@@ -481,6 +499,15 @@ def update_mcp_server(
     record.headers = encrypt_secret_map(plain_headers)
     record.disabled = payload.disabled
     record.extra = payload.extra
+    record_audit_event(
+        db,
+        "mcp.update",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        resource_type="mcp_server",
+        resource_id=record.id,
+        metadata={"name": record.name, "transport": record.transport, "disabled": record.disabled},
+    )
 
     db.commit()
     db.refresh(record)
