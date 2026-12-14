@@ -70,6 +70,7 @@ useful variables:
 | Variable | Purpose |
 |---|---|
 | `PUBLIC_URL`, `SITE_ADDRESS` | Where the platform is served. |
+| `HTTPS_MODE`, `TRUSTED_PROXIES` | Certificates and reverse proxies: see [HTTPS and networks](#https-and-networks). |
 | `ALLOW_PUBLIC_SIGNUP` | `false` (default): people join on invitation. |
 | `PLATFORM_VERSION` | Image version to run; pin it (for example `0.1.0`) for predictable upgrades. |
 | `OLLAMA_BASE_URL` | Local models served by Ollama, for example `http://host.docker.internal:11434`. |
@@ -77,6 +78,98 @@ useful variables:
 | `MCP_STDIO_MODE` | Local MCP servers: `disabled` by default (see below). |
 
 After changing `.env`: `docker compose up -d`.
+
+## HTTPS and networks
+
+`HTTPS_MODE` in `.env` decides where the HTTPS certificate comes from. Pick the case that matches
+how people reach the platform.
+
+| Case | `SITE_ADDRESS` | `HTTPS_MODE` | Certificate |
+|---|---|---|---|
+| Reachable from the Internet | your domain | `auto` (default) | Let's Encrypt, obtained and renewed by Caddy |
+| Internal network or VPN only | your internal domain | `certificate` | Your company's certificate |
+| Quick test on an internal network | your internal domain | `internal` | Caddy's own authority (browsers warn) |
+| Behind your own reverse proxy | `:80` | (ignored) | Handled by your proxy |
+
+After changing `.env`: `docker compose up -d`.
+
+### Internal network: your company's certificate
+
+Let's Encrypt has to reach the server from the Internet, so it cannot issue a certificate for a
+platform only reachable inside your network. Use the certificate your IT team issues instead:
+
+1. Put two PEM files in `deploy/self-hosted/certs/`:
+   - `cert.pem`: the server certificate, **followed by its intermediate certificates**;
+   - `key.pem`: its private key, **not protected by a passphrase**.
+2. Install with the mode, or set it in an existing `.env`:
+
+   ```bash
+   HTTPS_MODE=certificate ./install.sh ai.corp.internal
+   ```
+
+The certificate must name the domain you install on. `certs/` is ignored by Git, and the files are
+mounted read-only into Caddy. When you renew the certificate, replace the two files and run
+`docker compose restart caddy`.
+
+`HTTPS_MODE=internal` gives HTTPS without any file, with a certificate from Caddy's own authority.
+Browsers show a warning until that authority's root certificate is trusted on each computer
+(`docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .`). Use it to test, not
+for production.
+
+### Behind your own reverse proxy
+
+Many companies put applications behind a reverse proxy or load balancer that handles HTTPS: Nginx,
+F5, HAProxy, AWS ALB, Azure Application Gateway. The platform then serves plain HTTP to that proxy.
+
+In `.env`:
+
+```bash
+PUBLIC_URL=https://ai.example.com   # the address people open, with https
+SITE_ADDRESS=:80                    # Caddy serves plain HTTP to your proxy
+COOKIE_SECURE=true                  # people still use HTTPS
+HTTP_PORT=8080                      # port your proxy forwards to (optional)
+TRUSTED_PROXIES=10.0.0.5/32         # your proxy's address or range
+```
+
+Your proxy forwards everything (both `/` and `/api`) to that port, and must:
+
+- **Not buffer responses.** Agent answers are streamed as server-sent events; a buffering proxy
+  delivers them all at once at the end, or never.
+- **Keep idle connections at least 60 seconds.** The platform sends a keep-alive every 15 seconds
+  while an agent works, so common defaults are enough; do not go lower.
+- **Send `X-Forwarded-For` with the real client address** and `X-Forwarded-Proto: https`.
+  Set the client address itself rather than appending to a header the browser sent, so it
+  cannot be forged.
+
+`TRUSTED_PROXIES` matters: without it, the platform sees every person as your proxy's address.
+Audit entries then show the wrong IP, and rate limits treat the whole company as one user.
+Only list your proxies: any address in that list can claim to be someone else.
+
+Nginx example:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name ai.example.com;
+    # ssl_certificate and ssl_certificate_key as usual
+
+    client_max_body_size 50m;              # uploaded documents
+
+    location / {
+        proxy_pass http://platform-host:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;               # streamed answers
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+On other proxies, look for the same settings: response buffering off (Azure Application Gateway,
+F5 "response chunking"), idle timeout of 60 seconds or more (AWS ALB: 60 by default), and
+`X-Forwarded-For` insertion.
 
 ## Use your own PostgreSQL
 
@@ -169,6 +262,9 @@ and the files, and restarts the platform.
 | The page does not load | `docker compose ps`: every service `running`, the backend `healthy`. |
 | The backend restarts | `docker compose logs backend`: the first lines explain configuration errors (secret key, pgvector, database rights). |
 | No HTTPS certificate | The domain must point to the server and ports 80 and 443 must be reachable; `docker compose logs caddy`. |
+| Caddy restarts with `HTTPS_MODE=certificate` | `certs/cert.pem` and `certs/key.pem` exist, the key has no passphrase, and `SITE_ADDRESS` is a domain, not `:80`. |
+| Answers appear all at once, or never | A reverse proxy in front buffers responses: turn buffering off (see [Behind your own reverse proxy](#behind-your-own-reverse-proxy)). |
+| Audit entries all show the same IP | Set `TRUSTED_PROXIES` to your reverse proxy's address. |
 | Emails are not sent | **Settings > Instance > Email server > Send test email**; without a server, copy the links shown. |
 | SSO fails | **Test provider** in **Settings > Instance**; the redirect URI registered at the provider must match the one shown. |
 | A provider key "stopped working" after a reinstall | `SECRET_KEY` changed: restore the original `.env`. |

@@ -1,0 +1,3 @@
+# A certificate signed by Caddy's own local authority. Browsers warn until its root certificate
+# (in the caddy_data volume, pki/authorities/local/root.crt) is trusted on each computer.
+tls internal

@@ -1,0 +1,3 @@
+# [Secrets] Company certificates and private keys must never be committed
+*
+!.gitignore

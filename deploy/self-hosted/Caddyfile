@@ -1,7 +1,21 @@
 # Single origin for the browser: /api goes to the backend, everything else to the frontend.
-# With a domain name as SITE_ADDRESS, Caddy obtains and renews the HTTPS certificate itself.
-# With ":80", the instance is served over plain HTTP (testing or behind your own proxy).
+# HTTPS_MODE (in .env) picks how HTTPS certificates are obtained, see https/*.caddy:
+#   auto         Caddy obtains and renews a Let's Encrypt certificate (public domain)
+#   certificate  your company's certificate, from certs/cert.pem and certs/key.pem
+#   internal     a certificate from Caddy's own authority (tests on an internal network)
+# With ":80" as SITE_ADDRESS, the instance is served over plain HTTP (testing, or behind your
+# own reverse proxy that handles HTTPS).
+{
+	servers {
+		# [Real Client IP] Behind a company proxy, trust its X-Forwarded-For so audit entries and
+		# rate limits see each person's address instead of the proxy's
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+	}
+}
+
 {$SITE_ADDRESS} {
+	import https/{$HTTPS_MODE:auto}.caddy
+
 	encode zstd gzip
 
 	handle /api/* {

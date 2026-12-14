@@ -1,0 +1,2 @@
+# Automatic HTTPS: Caddy obtains and renews a Let's Encrypt certificate for SITE_ADDRESS.
+# The domain must resolve to this server and ports 80 and 443 must be reachable from the Internet.

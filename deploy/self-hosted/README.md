@@ -21,6 +21,10 @@ cd enterprise-ai-agent-platform/deploy/self-hosted
 To try it on your own machine over plain HTTP: `./install.sh localhost`, then open
 http://localhost.
 
+Internal network with your company's certificate (put `cert.pem` and `key.pem` in `certs/`):
+`HTTPS_MODE=certificate ./install.sh ai.corp.internal`. Behind your own reverse proxy, see
+[HTTPS and networks](../../docs/self-hosted.md#https-and-networks).
+
 `install.sh` creates `.env` with random secrets, downloads the images, starts the services and
 waits until the platform is ready. Open the address it prints: the first screen creates your
 organization and the administrator account. It is shown only once.

@@ -4,6 +4,10 @@
 #   ./install.sh ai.example.com      Serve on this domain, with automatic HTTPS
 #   ./install.sh localhost           Try it locally over plain HTTP
 #   SKIP_PULL=1 ./install.sh ...     Use images already on this server (offline install)
+#   HTTPS_MODE=certificate ./install.sh ai.corp.internal
+#                                    Use your company's certificate (certs/cert.pem, certs/key.pem)
+#   HTTPS_MODE=internal ./install.sh ai.corp.internal
+#                                    Use a certificate from Caddy's own authority (tests)
 #
 # The first run creates .env with random secrets; later runs keep it and only update the
 # containers. Then open the address shown at the end to create the administrator account.
@@ -51,6 +55,7 @@ if [ ! -f .env ]; then
     set_env PUBLIC_URL "https://${domain}"
     set_env SITE_ADDRESS "${domain}"
     set_env COOKIE_SECURE "true"
+    set_env HTTPS_MODE "${HTTPS_MODE:-auto}"
   fi
   set_env SECRET_KEY "$(random_secret)"
   set_env POSTGRES_PASSWORD "$(random_secret)"
@@ -58,6 +63,19 @@ if [ ! -f .env ]; then
 else
   echo "Keeping the existing .env."
 fi
+
+https_mode="$(grep -E '^HTTPS_MODE=' .env | cut -d= -f2- || true)"
+case "${https_mode:-auto}" in
+  auto | internal) ;;
+  certificate)
+    grep -qE '^SITE_ADDRESS=:' .env &&
+      fail "HTTPS_MODE=certificate needs a domain name as SITE_ADDRESS, not a port."
+    # [Fail Fast] Caddy would otherwise restart in a loop on missing files
+    [ -s certs/cert.pem ] && [ -s certs/key.pem ] ||
+      fail "HTTPS_MODE=certificate needs certs/cert.pem (certificate and intermediates) and certs/key.pem."
+    ;;
+  *) fail "Unknown HTTPS_MODE '${https_mode}' in .env: use auto, certificate or internal." ;;
+esac
 
 if [ "${SKIP_PULL:-0}" = "1" ]; then
   # Images already on this server (offline install: docker load, or a local build)
