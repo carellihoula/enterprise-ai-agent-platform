@@ -240,3 +240,51 @@ def test_a_conversation_keeps_the_agent_it_started_with(api_client: TestClient) 
         service.delete_session(session.id)
     finally:
         db.close()
+
+
+def test_context_total_comes_from_the_provider_usage() -> None:
+    """The panel's total is what the provider billed; exact sections leave the rest to tools."""
+    from app.models.entities import current_utc_time
+    from app.models.observability import LlmCall
+    from app.services.session_context import snapshot_with_reported_usage
+    from tests.conftest import ensure_test_tenant_in_db
+
+    ctx = ensure_test_tenant_in_db(SessionLocal)
+    db = SessionLocal()
+    try:
+        service = SessionService(db)
+        session = service.create_session(title="Usage")
+        captured = current_utc_time()
+        session.workspace_id = ctx.workspace_id
+        session.context_snapshot = {
+            "captured_at": captured.isoformat(),
+            "counting": "exact",
+            "used_tokens": 130,
+            "sections": [
+                {"key": "instructions", "label": "System prompt", "tokens": 100},
+                {"key": "tools", "label": "Tools", "tokens": 20},
+                {"key": "question", "label": "Question", "tokens": 10},
+            ],
+        }
+        db.add(
+            LlmCall(
+                workspace_id=ctx.workspace_id,
+                session_id=session.id,
+                provider_id="gemini",
+                model="gemini-test",
+                input_tokens=500,
+                started_at=captured,
+            )
+        )
+        db.commit()
+
+        shown = snapshot_with_reported_usage(db, service.get_session(session.id))
+        assert shown is not None and shown["used_tokens"] == 500
+        tools = next(s for s in shown["sections"] if s["key"] == "tools")
+        # [Remainder] 500 billed - 100 instructions - 10 question = 390 for tool schemas
+        assert tools["tokens"] == 390
+        db.query(LlmCall).filter(LlmCall.session_id == session.id).delete()
+        db.commit()
+        service.delete_session(session.id)
+    finally:
+        db.close()

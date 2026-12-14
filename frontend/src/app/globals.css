@@ -94,7 +94,7 @@ body {
   55%, 100% { opacity: 0; }
 }
 .animate-caret-blink {
-  animation: caret-blink 1.06s ease-in-out infinite;
+  animation: caret-blink 0.7s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-caret-blink { animation: none; }

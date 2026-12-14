@@ -21,6 +21,7 @@ import {
 import { AgentTrace, LivePlan, RunStatusLine, StreamingCursor, UserMessageBubble } from '@/components/chat';
 import { Button } from '@/components/ui/button';
 import { cn, cleanSerializedContentBlocks } from '@/lib/utils';
+import { useSmoothText } from '@/hooks/useSmoothText';
 
 interface ChatMessageItemProps {
   message: Message;
@@ -43,6 +44,9 @@ const BaseChatMessageItem: React.FC<ChatMessageItemProps> = ({
   const hasActiveStep = (message.toolCalls ?? []).some(
     (step) => step.status === 'running' || step.status === 'preparing'
   );
+  // [Smooth Streaming] Fast models send answers in a few bursts; reveal them at a steady pace
+  const displayedContent = useSmoothText(message.content, isStreaming && !isUser);
+  const isRevealing = isStreaming || displayedContent.length < message.content.length;
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<'liked' | 'disliked' | null>(null);
 
@@ -75,14 +79,14 @@ const BaseChatMessageItem: React.FC<ChatMessageItemProps> = ({
             )}
             {/* Rich Markdown & Table Content */}
             <div className="min-w-0">
-              <MarkdownRenderer content={message.content} isStreaming={isStreaming} />
+              <MarkdownRenderer content={displayedContent} isStreaming={isRevealing} />
               {/* [Single Indicator] The cursor follows the text, and blinks alone before the first
                   word; a running tool shows its status line instead */}
-              {isStreaming && (message.content || !hasActiveStep) && <StreamingCursor />}
+              {isRevealing && (displayedContent || !hasActiveStep) && <StreamingCursor />}
             </div>
 
             {/* Bottom Action Toolbar (Always visible, even without hover) */}
-            {!isStreaming && message.content && (
+            {!isRevealing && message.content && (
               <div className="flex items-center gap-1 pt-1 text-zinc-400">
                 {/* Copy Response Button (icon only, neutral check) */}
                 <Button

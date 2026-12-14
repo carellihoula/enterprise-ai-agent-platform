@@ -1,4 +1,5 @@
 import React from "react";
+import { Info } from "lucide-react";
 import type { ContextSnapshot } from "@/types/conversationContext";
 import { SECTION_COLORS, formatTokens } from "./sectionStyles";
 
@@ -6,38 +7,47 @@ interface ContextUsageBarProps {
   snapshot: ContextSnapshot;
 }
 
+const COUNTING_NOTE: Record<ContextSnapshot["counting"], string> = {
+  exact: "Exact counts from the model's tokenizer and the provider's billed input.",
+  scaled: "Exact total billed by the provider; the split by part is estimated for this model.",
+  estimated: "Estimated sizes; exact figures appear once the provider reports the turn.",
+};
+
 /**
- * How full the context was on the latest turn: one segment per part, plus the room kept for
- * the answer.
+ * How full the context was on the latest turn: one segment per part, the room kept for the
+ * answer, and the threshold at which older messages get summarized.
  */
 export const ContextUsageBar: React.FC<ContextUsageBarProps> = ({ snapshot }) => {
-  const total = Math.max(snapshot.budget_tokens, snapshot.used_tokens + snapshot.reserved_output_tokens);
-  const percent = Math.round((snapshot.used_tokens / snapshot.budget_tokens) * 100);
-  const width = (tokens: number) => `${Math.max(0.5, (tokens / total) * 100)}%`;
+  const budget = snapshot.budget_tokens;
+  const percent = Math.round((snapshot.used_tokens / budget) * 100);
+  const width = (tokens: number) => `${Math.min(100, Math.max(0.4, (tokens / budget) * 100))}%`;
 
   return (
     <div className="space-y-2">
       <div className="flex items-baseline justify-between">
-        <span className="text-sm font-semibold text-zinc-900">
-          {formatTokens(snapshot.used_tokens)} <span className="font-normal text-zinc-500">/ {formatTokens(snapshot.budget_tokens)} tokens</span>
+        <span className="text-sm font-semibold text-zinc-900">{percent}% used</span>
+        <span className="font-mono text-xs text-zinc-500">
+          {formatTokens(snapshot.used_tokens)} / {formatTokens(budget)}
         </span>
-        <span className="text-xs font-mono text-zinc-500">{percent}%</span>
       </div>
-      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-100" role="img" aria-label={`Context ${percent}% full`}>
+      <div
+        className="flex h-2 w-full gap-px overflow-hidden rounded-full bg-zinc-100"
+        role="img"
+        aria-label={`Context ${percent}% full`}
+      >
         {snapshot.sections
           .filter((s) => s.tokens > 0)
           .map((s) => (
             <div key={s.key} className={SECTION_COLORS[s.key]} style={{ width: width(s.tokens) }} title={`${s.label}: ${s.tokens} tokens`} />
           ))}
-        <div
-          className="bg-[repeating-linear-gradient(45deg,#e4e4e7_0,#e4e4e7_3px,transparent_3px,transparent_6px)]"
-          style={{ width: width(snapshot.reserved_output_tokens) }}
-          title={`Reserved for the answer: ${snapshot.reserved_output_tokens} tokens`}
-        />
+        <div className="bg-zinc-300" style={{ width: width(snapshot.reserved_output_tokens) }} title="Reserved for the answer" />
       </div>
-      <p className="text-[11px] text-zinc-500">
-        Estimated from the latest message{snapshot.model ? ` sent to ${snapshot.model}` : ""}.{" "}
-        {formatTokens(snapshot.reserved_output_tokens)} tokens stay free for the answer.
+      <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-zinc-500">
+        <Info className="mt-0.5 h-3 w-3 shrink-0" />
+        <span>
+          {COUNTING_NOTE[snapshot.counting]} Older messages are summarized once the context passes{" "}
+          {formatTokens(budget)} tokens{snapshot.model ? ` (${snapshot.model})` : ""}.
+        </span>
       </p>
     </div>
   );

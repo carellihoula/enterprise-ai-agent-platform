@@ -12,13 +12,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.v1.attachments import AttachmentResponse
+from app.api.v1.chat import session_memory_lock
 from app.core.auth import AuthContext, require_permission
 from app.core.database import get_db
 from app.core.errors import DomainError
 from app.core.permissions import Permission
 from app.models.entities import ConversationSession
 from app.services.agent_runs import active_run_id
-from app.services.session_context import ContextResetTarget, reset_context
+from app.services.session_context import (
+    ContextResetTarget,
+    reset_context,
+    snapshot_with_reported_usage,
+)
 from app.services.session_rewind import rewind_session
 from app.services.session_service import SessionService
 
@@ -241,7 +246,9 @@ async def rewind_conversation(
     # [Race Guard] A running turn would persist its answer after the cut
     if active_run_id(session_id, ctx.workspace_id, ctx.user_id):
         raise DomainError("Wait for the current answer to finish first.", status_code=409)
-    kept = rewind_session(db, session, payload.keep_count)
+    # [Consistency] Waits for a background summary of the previous turn before cutting
+    async with session_memory_lock(session_id):
+        kept = rewind_session(db, session, payload.keep_count)
     return RewindSessionResponse(
         attachments=[AttachmentResponse.model_validate(att) for att in kept]
     )
@@ -297,17 +304,18 @@ def _owned_session(db: Session, session_id: str, ctx: AuthContext) -> Conversati
     return session
 
 
-def _context_of(session: ConversationSession) -> ConversationContextResponse:
+def _context_of(db: Session, session: ConversationSession) -> ConversationContextResponse:
     """Builds the context view of a conversation.
 
     Args:
+        db (Session): Database session, to read the turn's reported usage.
         session (ConversationSession): The conversation.
 
     Returns:
         ConversationContextResponse: Latest snapshot and the current kept state.
     """
     return ConversationContextResponse(
-        snapshot=session.context_snapshot,
+        snapshot=snapshot_with_reported_usage(db, session),
         rolling_summary=session.rolling_summary,
         summary_message_count=session.summary_message_count or 0,
         working_state=session.working_state or {},
@@ -336,7 +344,7 @@ async def get_conversation_context(
     Returns:
         ConversationContextResponse: Latest snapshot and the current kept state.
     """
-    return _context_of(_owned_session(db, session_id, ctx))
+    return _context_of(db, _owned_session(db, session_id, ctx))
 
 
 @router.post(
@@ -368,6 +376,7 @@ async def reset_conversation_context(
     # [Race Guard] A running turn would write its summary and state after the reset
     if active_run_id(session_id, ctx.workspace_id, ctx.user_id):
         raise DomainError("Wait for the current answer to finish first.", status_code=409)
-    reset_context(db, session, payload.target)
+    async with session_memory_lock(session_id):
+        reset_context(db, session, payload.target)
     db.refresh(session)
-    return _context_of(session)
+    return _context_of(db, session)

@@ -16,7 +16,7 @@ from app.services.session_service import SessionService
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_PROMPT_BUDGET_TOKENS = 32000
+_DEFAULT_PROMPT_BUDGET_TOKENS = 64000
 # [Public] Shown to users as the size of the context the history must fit in
 PROMPT_BUDGET_TOKENS = _DEFAULT_PROMPT_BUDGET_TOKENS
 _DEFAULT_MAX_HISTORY_TOKENS = 24000
@@ -122,7 +122,7 @@ def resolve_history_token_budget(
         working_state (dict[str, Any] | None, optional): Structured session working state.
         max_output_tokens (int | None, optional): Requested max completion tokens.
         prompt_budget_tokens (int, optional): Fixed total input token budget before compression.
-            Defaults to 32000.
+            Defaults to 64000.
 
     Returns:
         int: Token budget available for historical messages before triggering compression.

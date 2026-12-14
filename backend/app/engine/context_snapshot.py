@@ -53,8 +53,25 @@ def _tool_name(tool: Any) -> str:
     return str(getattr(tool, "name", "tool"))
 
 
+def _added_part(before: str | None, after: str | None) -> str:
+    """Returns what a catalog step appended to the system prompt.
+
+    Args:
+        before (str | None): Prompt before the step.
+        after (str | None): Prompt after the step.
+
+    Returns:
+        str: The appended text, or an empty string when nothing was added.
+    """
+    base = (before or "").strip()
+    full = (after or "").strip()
+    return full[len(base) :].strip() if full.startswith(base) else ""
+
+
 def build_context_snapshot(
     *,
+    base_prompt: str | None,
+    prompt_with_skills: str | None,
     system_prompt: str | None,
     tools: list[Any] | None,
     full_messages: list[ChatMessage],
@@ -66,11 +83,17 @@ def build_context_snapshot(
     summary_message_count: int,
     context_start: int,
     model_name: str | None,
-) -> dict[str, Any]:
+    captured_at: str,
+) -> tuple[dict[str, Any], dict[str, str]]:
     """Measures each part of the context sent with a turn.
 
+    Token counts are first estimated; `texts` lets a background task replace them with the
+    model's own tokenizer counts (see `app.services.session_context`).
+
     Args:
-        system_prompt (str | None): Agent instructions with the skills and sub-agent catalogs.
+        base_prompt (str | None): Agent instructions alone.
+        prompt_with_skills (str | None): Instructions followed by the skills catalog.
+        system_prompt (str | None): Full system prompt, sub-agent catalog included.
         tools (list[Any] | None): Tools bound to the model for the turn.
         full_messages (list[ChatMessage]): Messages sent, system blocks included.
         request_count (int): Number of trailing messages that are the new question.
@@ -81,26 +104,44 @@ def build_context_snapshot(
         summary_message_count (int): Earliest messages folded into the summary.
         context_start (int): Earliest messages the user cleared from the context.
         model_name (str | None): Model answering the turn.
+        captured_at (str): ISO timestamp of the turn, to match its recorded LLM call.
 
     Returns:
-        dict[str, Any]: JSON-serializable snapshot with budget, sections and message counts.
+        tuple[dict[str, Any], dict[str, str]]: The JSON-serializable snapshot, and the full text
+            of each measured section keyed like the sections.
     """
     sections: list[dict[str, Any]] = []
-    if system_prompt and system_prompt.strip():
+    texts: dict[str, str] = {}
+
+    def add(key: str, label: str, body: str, **extra: Any) -> None:
+        """Appends a text section with its estimated size.
+
+        Args:
+            key (str): Section key.
+            label (str): Label shown to users.
+            body (str): Full text the agent received.
+            **extra (Any): Additional section fields (items, preview text).
+        """
+        texts[key] = body
         sections.append(
-            {
-                "key": "instructions",
-                "label": "Agent instructions",
-                "tokens": estimate_message_tokens(system_prompt),
-                "text": _preview(system_prompt),
-            }
+            {"key": key, "label": label, "tokens": estimate_message_tokens(body), **extra}
         )
+
+    instructions = (base_prompt or "").strip()
+    if instructions:
+        add("instructions", "System prompt", instructions, text=_preview(instructions))
+    skills = _added_part(base_prompt, prompt_with_skills)
+    if skills:
+        add("skills", "Skills", skills, text=_preview(skills))
+    subagents = _added_part(prompt_with_skills, system_prompt)
+    if subagents:
+        add("subagents", "Sub-agents", subagents, text=_preview(subagents))
     tool_list = tools or []
     if tool_list:
         sections.append(
             {
                 "key": "tools",
-                "label": "Tool descriptions",
+                "label": "Tools",
                 "tokens": estimate_tools_tokens(tool_list),
                 "items": [{"name": _tool_name(t)} for t in tool_list],
             }
@@ -113,14 +154,9 @@ def build_context_snapshot(
         marker = next((m for m in _SYSTEM_BLOCKS if content.startswith(m)), None)
         if msg.role == MessageRole.SYSTEM and marker:
             key, label = _SYSTEM_BLOCKS[marker]
-            section: dict[str, Any] = {
-                "key": key,
-                "label": label,
-                "tokens": estimate_message_tokens(content),
-                "text": _preview(content),
-            }
+            extra: dict[str, Any] = {"text": _preview(content)}
             if key == "memories":
-                section["items"] = [
+                extra["items"] = [
                     {
                         "id": str(mem.id),
                         "type": str(getattr(mem, "memory_type", "") or ""),
@@ -128,31 +164,24 @@ def build_context_snapshot(
                     }
                     for mem in memories
                 ]
-            sections.append(section)
+            add(key, label, content, **extra)
         elif msg.role != MessageRole.SYSTEM:
             history.append(msg)
     if history:
-        sections.append(
-            {
-                "key": "history",
-                "label": "Recent messages",
-                "tokens": sum(estimate_message_tokens(m.content) for m in history),
-            }
-        )
-    question = full_messages[split:]
-    sections.append(
-        {
-            "key": "question",
-            "label": "New question and its files",
-            "tokens": sum(estimate_message_tokens(m.content) for m in question),
-        }
+        add("history", "Messages", "\n\n".join(m.content or "" for m in history))
+    add(
+        "question",
+        "New question and its files",
+        "\n\n".join(m.content or "" for m in full_messages[split:]),
     )
 
     summarized = max(0, min(summary_message_count, total_messages) - context_start)
     sent = len(history)
     reserved_output = min(max_output_tokens or 4096, 8192)
-    return {
+    snapshot = {
         "model": model_name,
+        "captured_at": captured_at,
+        "counting": "estimated",
         "budget_tokens": PROMPT_BUDGET_TOKENS,
         "reserved_output_tokens": reserved_output,
         "history_budget_tokens": history_budget,
@@ -169,3 +198,4 @@ def build_context_snapshot(
         },
         "outdated": False,
     }
+    return snapshot, texts

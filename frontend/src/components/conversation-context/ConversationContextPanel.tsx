@@ -7,7 +7,9 @@ import type { ContextResetTarget } from "@/types/conversationContext";
 import { ContextActions } from "./ContextActions";
 import { ContextMessageCounts } from "./ContextMessageCounts";
 import { ContextSectionRow } from "./ContextSectionRow";
+import { ContextRoomRows } from "./ContextRoomRows";
 import { ContextUsageBar } from "./ContextUsageBar";
+import { formatTokens } from "./sectionStyles";
 
 interface ConversationContextPanelProps {
   sessionId: string | null;
@@ -69,14 +71,27 @@ export const ConversationContextPanel: React.FC<ConversationContextPanelProps> =
             <div>
               <h4 className="mb-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400">What the agent received</h4>
               {snapshot.sections.map((section) => (
-                <ContextSectionRow key={section.key} section={section} forgottenIds={forgottenIds} onForgetMemory={handleForget} />
+                <ContextSectionRow
+                  key={section.key}
+                  section={section}
+                  budget={snapshot.budget_tokens}
+                  forgottenIds={forgottenIds}
+                  onForgetMemory={handleForget}
+                />
               ))}
+              <ContextRoomRows snapshot={snapshot} />
             </div>
             <ContextMessageCounts counts={snapshot.messages} />
           </>
         )}
         {context && <ContextActions context={context} disabled={isStreaming || reset.isPending} onReset={handleReset} />}
       </div>
+      {snapshot && (
+        <footer className="border-t border-zinc-100 px-4 py-2.5 text-[11px] text-zinc-500">
+          {formatTokens(Math.max(0, snapshot.budget_tokens - snapshot.used_tokens - snapshot.reserved_output_tokens))} until
+          older messages are summarized
+        </footer>
+      )}
       {confirm.dialog}
     </aside>
   );

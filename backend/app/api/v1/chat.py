@@ -84,6 +84,22 @@ logger = logging.getLogger(__name__)
 _BACKGROUND_MEMORY_TASKS: set[asyncio.Task[Any]] = set()
 _SESSION_MEMORY_LOCKS: dict[str, asyncio.Lock] = {}
 
+
+def session_memory_lock(session_id: str) -> asyncio.Lock:
+    """Returns the lock that serializes a conversation's summary and memory updates.
+
+    Rewinding or resetting a conversation takes it too, so a summary written in the
+    background never reintroduces messages that were just removed.
+
+    Args:
+        session_id (str): Conversation UUID.
+
+    Returns:
+        asyncio.Lock: The conversation's lock.
+    """
+    return _SESSION_MEMORY_LOCKS.setdefault(session_id, asyncio.Lock())
+
+
 router = APIRouter(prefix="/chat", tags=["Chat"])
 settings = get_settings()
 
@@ -378,7 +394,7 @@ async def _run_background_memory_maintenance(
         history_budget (int | None): Sentinel-computed history token budget.
         message_count (int): Total persisted message count for periodic batch cadence.
     """
-    lock = _SESSION_MEMORY_LOCKS.setdefault(session_id, asyncio.Lock())
+    lock = session_memory_lock(session_id)
     # [Usage Attribution] Summaries and memory extraction are billed LLM calls too; tag them
     # so dashboards separate them from user-facing chat calls
     with telemetry_scope(kind="memory_maintenance"):
@@ -908,7 +924,9 @@ async def generate_chat(
     )
     # [Skills] Only names and descriptions enter the prompt; full instructions load on demand
     agent_skills = runtime.skills if runtime else []
+    base_system_prompt = resolved_system_prompt
     resolved_system_prompt = with_skills_catalog(resolved_system_prompt, agent_skills)
+    prompt_with_skills = resolved_system_prompt
     # [Sub-agents] Only names and descriptions enter the prompt; tasks run on delegation
     agent_subagents = runtime.subagents if runtime else []
     resolved_system_prompt = with_subagents_catalog(resolved_system_prompt, agent_subagents)
@@ -982,6 +1000,8 @@ async def generate_chat(
     record_context_snapshot(
         db,
         target_session_id,
+        base_prompt=base_system_prompt,
+        prompt_with_skills=prompt_with_skills,
         system_prompt=resolved_system_prompt,
         tools=agent_tools,
         full_messages=full_messages,
@@ -990,6 +1010,8 @@ async def generate_chat(
         history_budget=history_budget,
         max_output_tokens=payload.max_tokens,
         model_name=payload.model_name,
+        chat_model=getattr(provider, "chat_model", None),
+        provider_id=payload.provider_name,
     )
 
     # [Tracing] Root span of the turn; LLM and tool spans attach to it via the telemetry context
@@ -1108,7 +1130,9 @@ async def stream_chat(
     )
     # [Skills] Only names and descriptions enter the prompt; full instructions load on demand
     agent_skills = runtime.skills if runtime else []
+    base_system_prompt = resolved_system_prompt
     resolved_system_prompt = with_skills_catalog(resolved_system_prompt, agent_skills)
+    prompt_with_skills = resolved_system_prompt
     # [Sub-agents] Only names and descriptions enter the prompt; tasks run on delegation
     agent_subagents = runtime.subagents if runtime else []
     resolved_system_prompt = with_subagents_catalog(resolved_system_prompt, agent_subagents)
@@ -1182,6 +1206,8 @@ async def stream_chat(
     record_context_snapshot(
         db,
         target_session_id,
+        base_prompt=base_system_prompt,
+        prompt_with_skills=prompt_with_skills,
         system_prompt=resolved_system_prompt,
         tools=agent_tools,
         full_messages=full_messages,
@@ -1190,6 +1216,8 @@ async def stream_chat(
         history_budget=history_budget,
         max_output_tokens=payload.max_tokens,
         model_name=payload.model_name,
+        chat_model=getattr(provider, "chat_model", None),
+        provider_id=payload.provider_name,
     )
 
     # [Session Scope] Resolved before the run starts: the request DB session closes with it
