@@ -14,7 +14,6 @@ import {
   Fingerprint,
   Gavel,
   Headset,
-  KeyRound,
   Lock,
   Network,
   ScrollText,
@@ -116,21 +115,6 @@ export const QUICK_START: QuickStartTab[] = [
     ],
     note: "PostgreSQL, Redis and S3-compatible storage are included in the compose file.",
   },
-  {
-    id: "api",
-    label: "API",
-    intro: "Call any agent from your own code with a workspace API key.",
-    lines: [
-      "$ curl https://your-instance/api/v1/chat \\",
-      '    -H "Authorization: Bearer sk-plat-…" \\',
-      '    -H "Content-Type: application/json" \\',
-      "    -d '{",
-      '      "agent_id": "support-agent-id",',
-      '      "messages": [{ "role": "user", "content": "Where is order 48213?" }]',
-      "    }'",
-    ],
-    note: "Calls made with an API key are traced and costed like any other.",
-  },
 ];
 
 export const SECURITY_ITEMS: { icon: LucideIcon; title: string; description: string }[] = [
@@ -157,12 +141,7 @@ export const SECURITY_ITEMS: { icon: LucideIcon; title: string; description: str
   {
     icon: ScrollText,
     title: "Audit log",
-    description: "Membership, key, provider and price changes are recorded per workspace.",
-  },
-  {
-    icon: KeyRound,
-    title: "API keys",
-    description: "Workspace keys for integrations. Revocable any time, attributed in usage.",
+    description: "Who did what and when, per workspace, with filters and CSV/JSON export.",
   },
 ];
 

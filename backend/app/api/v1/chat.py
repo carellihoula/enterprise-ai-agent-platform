@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.v1.agents import can_view_agent
 from app.core.audit import record_audit_event
 from app.core.auth import AuthContext, get_auth_context, require_permission
 from app.core.config import get_settings
@@ -794,6 +795,14 @@ def _resolve_runtime(payload: ChatRequest, db: Session, ctx: AuthContext) -> Run
         DomainError: 409 when the agent has no published version yet.
     """
     agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
+    if agent is not None and not can_view_agent(db, agent, ctx):
+        # [Legacy Fallback] A chat without agent id may match an agent by provider: never one
+        # the caller cannot see
+        if not (payload.agent_id or payload.assistant_id):
+            return None
+        # [Sharing] Private agents answer only the people they are shared with, even when
+        # their id is known
+        raise DomainError(message="Agent not found.", error_code="AGENT_NOT_FOUND", status_code=404)
     if agent is None:
         return None
     # [Release Gate] Chat only serves published versions; drafts are tested with evaluations

@@ -13,7 +13,8 @@ docker compose exec -T backend python -c \
 
 ## Authentication
 
-Create a key in **Settings > API Keys** (admin role), then send it as a bearer token:
+API keys are not offered in the interface yet (they will come back with access levels). Until
+then, an existing key is sent as a bearer token:
 
 ```
 Authorization: Bearer sk-plat-...

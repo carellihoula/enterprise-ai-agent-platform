@@ -17,7 +17,6 @@ export const queryKeys = {
   workspace: (workspaceId: string | null) => ws(workspaceId),
   members: (workspaceId: string | null) => [...ws(workspaceId), "members"] as const,
   groups: (workspaceId: string | null) => [...ws(workspaceId), "groups"] as const,
-  apiKeys: (workspaceId: string | null) => [...ws(workspaceId), "api-keys"] as const,
   auditLogs: (workspaceId: string | null, family: string, actorId: string, period: string) =>
     [...ws(workspaceId), "audit-logs", family, actorId, period] as const,
   auditActors: (workspaceId: string | null) => [...ws(workspaceId), "audit-logs", "actors"] as const,

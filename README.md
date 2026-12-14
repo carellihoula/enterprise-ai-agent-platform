@@ -20,7 +20,7 @@ platform on its own infrastructure, with its own models, keys and data.
 | | |
 |---|---|
 | **Your infrastructure, your data** | Install it with Docker Compose on your own server. Documents, conversations, traces and provider keys stay in your database. Use local models through Ollama or any OpenAI-compatible server. |
-| **Agents as business components** | An agent is not just a chat window: it has tools, knowledge, sub-agents, skills, run budgets and policies, and can be called from your own systems with an API key. |
+| **Agents as business components** | An agent is not just a chat window: it has tools, knowledge, sub-agents, skills, run budgets and policies, and will be callable from your own systems. |
 | **A runtime you can trust** | Every run has step, token and time budgets. Tool calls are validated, deduplicated and isolated; failing tools are switched off; sensitive actions wait for human approval; outside content cannot make an agent send data out unnoticed. |
 | **Governance built in** | Workspaces, five roles, groups, enterprise sign-in (OIDC), audit log, encrypted secrets. |
 | **Costs and quality you can see** | A trace of every model call (latency, tokens, cost), spending per agent and workspace, and evaluations to check an agent still answers correctly after a change. |
@@ -43,7 +43,7 @@ platform on its own infrastructure, with its own models, keys and data.
 - **Sub-agents and skills**: delegate self-contained tasks to specialised agents; package reusable
   know-how as skills loaded on demand.
 - **Memory**: per-session working memory and long-term memory across conversations.
-- **Administration**: workspaces, roles and groups, invitations, programmatic API keys, audit log,
+- **Administration**: workspaces, roles and groups, invitations, audit log,
   and an instance page for single sign-on, the email server, system health and accounts.
 - **Observability**: traces, usage and cost dashboards, editable model prices, optional export to
   your own OpenTelemetry collector.

@@ -8,7 +8,6 @@ import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
 import { WorkspaceMembersTab } from "./WorkspaceMembersTab";
 import { WorkspaceGroupsTab } from "./WorkspaceGroupsTab";
-import { WorkspaceApiKeysTab } from "./WorkspaceApiKeysTab";
 import { WorkspaceAuditTab } from "./WorkspaceAuditTab";
 import { InstanceSettingsTab } from "@/components/instance";
 
@@ -24,7 +23,7 @@ export const WorkspaceSettingsView: React.FC = () => {
     logout,
   } = useAuth();
 
-  const [activeSubTab, setActiveSubTab] = useState<"members" | "groups" | "apikeys" | "audit" | "instance">(
+  const [activeSubTab, setActiveSubTab] = useState<"members" | "groups" | "audit" | "instance">(
     "members",
   );
 
@@ -32,7 +31,6 @@ export const WorkspaceSettingsView: React.FC = () => {
 
   const canManageMembers = hasPermission("members:manage");
   const canManageGroups = hasPermission("groups:manage");
-  const canManageApiKeys = hasPermission("apikeys:manage");
   const canReadAudit = hasPermission("audit:read");
   // [Workspace Type] Personal workspaces have no collaborators, hence no groups or invites
   const isPersonal = activeWorkspace.plan_tier === "personal";
@@ -100,14 +98,6 @@ export const WorkspaceSettingsView: React.FC = () => {
               Groups
             </TabsTrigger>
           )}
-          {canManageApiKeys && (
-            <TabsTrigger
-              active={shownTab === "apikeys"}
-              onClick={() => setActiveSubTab("apikeys")}
-            >
-              API Keys
-            </TabsTrigger>
-          )}
           {canReadAudit && (
             <TabsTrigger
               active={shownTab === "audit"}
@@ -142,9 +132,6 @@ export const WorkspaceSettingsView: React.FC = () => {
           />
         )}
 
-        {shownTab === "apikeys" && canManageApiKeys && (
-          <WorkspaceApiKeysTab workspaceId={activeWorkspaceId} />
-        )}
 
         {shownTab === "audit" && canReadAudit && (
           <WorkspaceAuditTab workspaceId={activeWorkspaceId} />

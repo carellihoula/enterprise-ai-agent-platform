@@ -48,9 +48,9 @@ available to the members of the selected groups only.
 
 ## API keys
 
-**Settings > API Keys** creates keys for programs that call agents (see [API](api.md)). The key
-(`sk-plat-...`) is shown **once**; only a hash is stored. Revoke a key at any time. A key acts in
-its workspace with its creator's permissions, optionally narrowed to a set of scopes.
+API keys, for programs that call agents from outside the platform, are not offered in the
+interface yet: they will come back with access levels and a per-agent limit. Keys created
+earlier keep working until they are revoked or their owner is deactivated.
 
 ## Audit log
 

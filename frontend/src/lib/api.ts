@@ -25,8 +25,6 @@ import {
   McpTestResponseDto,
 } from '@/types/mcp';
 import {
-  ApiKeyCreatedDto,
-  ApiKeyDto,
   AuthMeResponse,
   AuthTokenResponse,
   BootstrapStatusResponse,
@@ -896,33 +894,6 @@ export async function acceptWorkspaceInvitation(token: string): Promise<Workspac
   });
   if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to accept invitation (${res.status})`));
   return res.json();
-}
-
-export async function listWorkspaceApiKeys(workspaceId: string): Promise<ApiKeyDto[]> {
-  const res = await apiFetch(`${API_BASE_URL}/workspaces/${workspaceId}/api-keys`, { cache: 'no-store' });
-  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to list API keys (${res.status})`));
-  return res.json();
-}
-
-export async function createWorkspaceApiKey(
-  workspaceId: string,
-  name: string,
-  scopes: string[],
-): Promise<ApiKeyCreatedDto> {
-  const res = await apiFetch(`${API_BASE_URL}/workspaces/${workspaceId}/api-keys`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, scopes }),
-  });
-  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to create API key (${res.status})`));
-  return res.json();
-}
-
-export async function revokeWorkspaceApiKey(workspaceId: string, keyId: string): Promise<void> {
-  const res = await apiFetch(`${API_BASE_URL}/workspaces/${workspaceId}/api-keys/${keyId}`, {
-    method: 'DELETE',
-  });
-  if (!res.ok) throw new Error(await _parseErrorDetail(res, `Failed to revoke API key (${res.status})`));
 }
 
 export async function listWorkspaceGroups(workspaceId: string): Promise<WorkspaceGroupDto[]> {

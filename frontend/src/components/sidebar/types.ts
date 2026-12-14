@@ -7,7 +7,6 @@ import {
   Wrench,
   Network,
   Cpu,
-  Code2,
   Activity,
   BarChart3,
   Settings,
@@ -27,7 +26,6 @@ export type NavTabId =
   | "mcp"
   | "models"
   | "chat"
-  | "api"
   | "logs"
   | "usage"
   | "settings"
@@ -71,7 +69,6 @@ export const WORKSPACE_ITEMS: NavItem[] = [
 ];
 
 export const DEVELOPER_ITEMS: NavItem[] = [
-  { id: "api", label: "API Keys", icon: Code2 },
   { id: "logs", label: "Logs & Traces", icon: Activity },
   { id: "usage", label: "Usage", icon: BarChart3 },
 ];

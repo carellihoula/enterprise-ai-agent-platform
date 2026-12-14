@@ -20,7 +20,6 @@ export const TAB_PERMISSIONS: Partial<Record<NavTabId, string>> = {
   evaluations: "agents:write",
   mcp: "mcp:manage",
   models: "models:manage",
-  api: "apikeys:manage",
   logs: "observability:read",
   usage: "observability:read",
 };
@@ -30,7 +29,6 @@ export const PERMISSION_HOLDERS: Record<string, string> = {
   "agents:write": "builders, admins and owners",
   "mcp:manage": "admins and owners",
   "models:manage": "admins and owners",
-  "apikeys:manage": "admins and owners",
   "observability:read": "builders, admins and owners",
 };
 

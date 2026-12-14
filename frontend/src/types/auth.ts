@@ -83,21 +83,6 @@ export interface InvitationPreviewResponse {
   role: string;
 }
 
-export interface ApiKeyDto {
-  id: string;
-  name: string;
-  key_prefix: string;
-  scopes: string[];
-  expires_at?: string | null;
-  last_used_at?: string | null;
-  revoked_at?: string | null;
-  created_at: string;
-}
-
-export interface ApiKeyCreatedDto extends ApiKeyDto {
-  raw_key: string;
-}
-
 export interface WorkspaceGroupDto {
   id: string;
   workspace_id: string;

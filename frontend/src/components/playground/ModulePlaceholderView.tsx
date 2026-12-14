@@ -6,7 +6,6 @@ import {
   Wrench,
   Network,
   Cpu,
-  Code2,
   Activity,
   BarChart3,
   ArrowRight,
@@ -35,7 +34,6 @@ export const ModulePlaceholderView: React.FC<ModulePlaceholderViewProps> = ({
         {activeTab === "tools" && <Wrench className="w-6 h-6" />}
         {activeTab === "mcp" && <Network className="w-6 h-6" />}
         {activeTab === "models" && <Cpu className="w-6 h-6" />}
-        {activeTab === "api" && <Code2 className="w-6 h-6" />}
         {activeTab === "logs" && <Activity className="w-6 h-6" />}
         {activeTab === "usage" && <BarChart3 className="w-6 h-6" />}
       </div>

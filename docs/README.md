@@ -28,7 +28,7 @@ its own infrastructure or on a hosted instance.
 
 - [Agent runtime (harness)](harness.md): how a run works, budgets, error handling, review.
 - [Security](security.md): governance policies, approvals, prompt injection, secrets, isolation.
-- [Administration](administration.md): workspaces, roles, groups, invitations, API keys, audit,
+- [Administration](administration.md): workspaces, roles, groups, invitations, audit,
   instance settings.
 - [Observability](observability.md): traces, usage and costs, OpenTelemetry export.
 - [API](api.md): call agents from your own systems.
