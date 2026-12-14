@@ -547,12 +547,24 @@ export async function testMcpServer(server: McpServerDto): Promise<McpTestRespon
   return res.json();
 }
 
+/** Human documentation of a built-in tool, for its catalog card and detail page. */
+export interface BuiltinToolDoc {
+  summary: string;
+  overview: string;
+  use_cases: string[];
+  example_prompts: string[];
+  limits: string[];
+  requirements: string[];
+}
+
 export interface BuiltinToolDescriptor {
   name: string;
+  /** Written for the model: what it reads to decide when to call the tool. */
   description: string;
   category: string;
   parameters_schema: Record<string, unknown>;
   sample_args: Record<string, unknown>;
+  doc: BuiltinToolDoc | null;
 }
 
 export interface BuiltinToolExecuteResult {

@@ -12,7 +12,12 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from app.engine.builtin_tools import execute_builtin_tool, list_builtin_tools
+from app.engine.builtin_tool_docs import BUILTIN_TOOL_DOCS
+from app.engine.builtin_tools import (
+    BUILTIN_TOOLS_REGISTRY,
+    execute_builtin_tool,
+    list_builtin_tools,
+)
 
 
 def _build_minimal_xlsx_b64() -> str:
@@ -285,3 +290,166 @@ def test_builtin_tools_api_endpoints(api_client: TestClient) -> None:
     assert body["ok"] is True
     assert body["result"]["result"] == 14
     assert isinstance(body["latency_ms"], (int, float))
+
+
+def test_every_builtin_tool_is_documented() -> None:
+    """Every registered tool ships a summary and an overview for its catalog card and detail page.
+
+    A tool added to the registry without docs would show an empty card, so this guards the pair.
+    """
+    assert set(BUILTIN_TOOL_DOCS) == set(BUILTIN_TOOLS_REGISTRY)
+    for item in list_builtin_tools():
+        assert item["doc"]["summary"] and item["doc"]["overview"], item["name"]
+
+
+@pytest.mark.asyncio
+async def test_file_tools_never_read_server_paths() -> None:
+    """File tools must not open server files: `file_path` was an arbitrary file read.
+
+    An agent steered by a prompt injection could otherwise read the backend's `.env` secrets.
+    """
+    for tool in ("parse_csv_excel", "extract_pdf_text"):
+        env = await execute_builtin_tool(tool, {"file_path": "/etc/hostname"})
+        assert env["ok"] is False, tool
+        assert "file_path" not in BUILTIN_TOOLS_REGISTRY[tool].parameters_schema["properties"]
+
+
+@pytest.mark.asyncio
+async def test_attachments_need_a_workspace_context() -> None:
+    """Without an active workspace, an attachment cannot be attributed, so it is refused."""
+    env = await execute_builtin_tool("parse_csv_excel", {"attachment_id": "any-id"})
+    assert env["ok"] is False
+    assert "workspace" in env["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("18.5% * 2340000", 432900),
+        ("2340000 * 18.5 %", 432900),
+        ("10 % 3", 1),
+        ("round(3.14159, 2)", 3.14),
+        ("2^10", 1024),
+    ],
+)
+async def test_calculator_reads_common_notations(expression: str, expected: float) -> None:
+    """Percentages, modulo, round() digits and ^ powers give the mathematically right result."""
+    env = await execute_builtin_tool("calculator", {"expression": expression})
+    assert env["ok"] is True, env["error"]
+    assert env["result"]["result"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expression", ["1e308 * 10", "1 / 0", "2,340,000 * 0.185"])
+async def test_calculator_rejects_unrepresentable_results(expression: str) -> None:
+    """Infinity, division by zero and thousands separators fail with a readable error."""
+    env = await execute_builtin_tool("calculator", {"expression": expression})
+    assert env["ok"] is False
+    assert env["error"]
+
+
+@pytest.mark.asyncio
+async def test_parse_csv_detects_semicolon_exports() -> None:
+    """French Excel exports separate columns with ';' and must not collapse into one column."""
+    env = await execute_builtin_tool(
+        "parse_csv_excel", {"csv_text": "name;amount\nAlice;12,5\nBob;3,0"}
+    )
+    assert env["ok"] is True
+    assert env["result"]["headers"] == ["name", "amount"]
+    assert env["result"]["rows"][0] == ["Alice", "12,5"]
+
+
+def _build_two_sheet_xlsx_b64() -> str:
+    """Builds a workbook whose second sheet, 'Sales', has a sparse row (B2 left empty).
+
+    Returns:
+        str: Base64-encoded XLSX archive.
+    """
+    buf = io.BytesIO()
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "xl/workbook.xml",
+            f'<workbook xmlns="{main}" xmlns:r="{rel}"><sheets>'
+            '<sheet name="Notes" sheetId="1" r:id="rId1"/>'
+            '<sheet name="Sales" sheetId="2" r:id="rId2"/></sheets></workbook>',
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/>'
+            '<Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>',
+        )
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<worksheet xmlns="{main}"><sheetData><row r="1">'
+            '<c r="A1" t="inlineStr"><is><t>memo</t></is></c></row></sheetData></worksheet>',
+        )
+        zf.writestr(
+            "xl/worksheets/sheet2.xml",
+            f'<worksheet xmlns="{main}"><sheetData>'
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>region</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>q1</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>q2</t></is></c></row>'
+            '<row r="2"><c r="A2" t="inlineStr"><is><t>EU</t></is></c>'
+            '<c r="C2"><v>42</v></c></row></sheetData></worksheet>',
+        )
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+@pytest.mark.asyncio
+async def test_xlsx_sheet_names_and_sparse_cells() -> None:
+    """Sheets are picked by their Excel name, and empty cells keep values under their header."""
+    env = await execute_builtin_tool(
+        "parse_csv_excel", {"content_base64": _build_two_sheet_xlsx_b64(), "sheet_name": "Sales"}
+    )
+    assert env["ok"] is True, env["error"]
+    result = env["result"]
+    assert result["sheet"] == "Sales"
+    assert result["sheets"] == ["Notes", "Sales"]
+    assert result["rows"][0] == ["EU", "", "42"]
+
+    missing = await execute_builtin_tool(
+        "parse_csv_excel", {"content_base64": _build_two_sheet_xlsx_b64(), "sheet_name": "Nope"}
+    )
+    assert missing["ok"] is False
+    assert "Sales" in missing["error"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_webpage_follows_redirects_but_checks_every_hop() -> None:
+    """Redirects are followed, yet a redirect toward an internal address is still blocked."""
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/old":
+            return httpx.Response(301, headers={"location": "/new"})
+        if request.url.path == "/evil":
+            return httpx.Response(302, headers={"location": "http://169.254.169.254/latest"})
+        return httpx.Response(
+            200, headers={"content-type": "text/html"}, html="<title>T</title><p>Moved here</p>"
+        )
+
+    def fake_guard(url: str) -> None:
+        if "169.254" in url:
+            raise ValueError("blocked internal address")
+
+    real_client = httpx.AsyncClient
+
+    def client_factory(**kwargs: Any) -> httpx.AsyncClient:
+        return real_client(transport=httpx.MockTransport(handler), **kwargs)
+
+    with (
+        patch("app.engine.builtin_tools._validate_remote_url_ssrf", side_effect=fake_guard),
+        patch("app.engine.builtin_tools.httpx.AsyncClient", side_effect=client_factory),
+    ):
+        moved = await execute_builtin_tool("fetch_webpage", {"url": "https://site.test/old"})
+        blocked = await execute_builtin_tool("fetch_webpage", {"url": "https://site.test/evil"})
+
+    assert moved["ok"] is True, moved["error"]
+    assert moved["result"]["url"] == "https://site.test/new"
+    assert "Moved here" in moved["result"]["content"]
+    assert blocked["ok"] is False
+    assert "blocked" in blocked["error"]

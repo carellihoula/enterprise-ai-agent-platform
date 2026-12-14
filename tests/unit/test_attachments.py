@@ -367,7 +367,9 @@ async def test_spreadsheet_sandbox_pandas_and_ast_guard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verifies isolated Pandas execution on CSV/XLSX and AST blocking of unsafe imports."""
+    from app.engine import tool_files
     from app.services import spreadsheet_sandbox
+    from app.services.observability import TelemetryContext, set_telemetry_context
 
     monkeypatch.setenv("CHAT_UPLOADS_DIR", str(tmp_path / "uploads"))
     engine = create_engine(
@@ -377,7 +379,7 @@ async def test_spreadsheet_sandbox_pandas_and_ast_guard(
     )
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     Base.metadata.create_all(bind=engine)
-    monkeypatch.setattr(spreadsheet_sandbox, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(tool_files, "SessionLocal", TestingSessionLocal)
 
     def override_get_db() -> Generator[Session, None, None]:
         db = TestingSessionLocal()
@@ -399,6 +401,14 @@ async def test_spreadsheet_sandbox_pandas_and_ast_guard(
         assert resp.status_code == 201
         att_id = resp.json()["id"]
 
+        # [Tenant Isolation] Another workspace cannot open this attachment
+        set_telemetry_context(TelemetryContext(workspace_id="other-workspace"))
+        with pytest.raises(ValueError, match="not found"):
+            await spreadsheet_sandbox.execute_spreadsheet_analysis(
+                attachment_id=att_id, code="result = len(df)"
+            )
+
+        set_telemetry_context(TelemetryContext(workspace_id=ctx.workspace_id, user_id=ctx.user_id))
         res = await spreadsheet_sandbox.execute_spreadsheet_analysis(
             attachment_id=att_id,
             code="result = df.groupby('region')['amount'].sum().to_dict()",
@@ -413,4 +423,5 @@ async def test_spreadsheet_sandbox_pandas_and_ast_guard(
                 code="import os\nprint(os.environ)",
             )
     finally:
+        set_telemetry_context(None)
         app.dependency_overrides.clear()

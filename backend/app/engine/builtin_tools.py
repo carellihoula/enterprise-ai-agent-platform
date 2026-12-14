@@ -6,28 +6,34 @@ extraction, and JSON querying) callable by agents and testable via the Tools API
 """
 
 import ast
+import asyncio
 import base64
-import csv
+import binascii
 import io
 import json
 import math
 import operator
 import re
 import time
-import xml.etree.ElementTree as ET
-import zipfile
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from html.parser import HTMLParser
-from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from app.core.config import get_settings
+from app.engine.builtin_tool_docs import BUILTIN_TOOL_DOCS
 from app.engine.mcp_client import _validate_remote_url_ssrf
+from app.engine.tool_files import (
+    MAX_TABLE_ROWS,
+    decode_text,
+    load_attachment,
+    read_csv_table,
+    read_xlsx_table,
+)
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 
@@ -61,6 +67,9 @@ _SAFE_MATH_FUNCS: dict[str, Callable[..., float]] = {
     "ceil": math.ceil,
     "floor": math.floor,
 }
+
+# [Percent vs Modulo] `18.5%` is a percentage only when no operand follows (`10 % 3` is modulo)
+_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%(?!\s*[\d.(a-zA-Z])")
 
 _SAFE_MATH_CONSTS: dict[str, float] = {
     "pi": math.pi,
@@ -163,8 +172,18 @@ def _eval_math_node(node: ast.AST) -> float:
         func_name = node.func.id
         if func_name not in _SAFE_MATH_FUNCS:
             raise ValueError(f"Function '{func_name}' is not allowed.")
-        args = [_eval_math_node(arg) for arg in node.args]
+        if node.keywords:
+            raise ValueError(f"Pass the arguments of '{func_name}' by position, without names.")
+        args: list[float | int] = [_eval_math_node(arg) for arg in node.args]
+        if func_name == "round" and len(args) == 2:
+            # [Type Safety] Literals are evaluated as floats, but round() needs an int digit count
+            args[1] = int(args[1])
         return float(_SAFE_MATH_FUNCS[func_name](*args))
+    if isinstance(node, ast.Tuple):
+        raise ValueError(
+            "Write numbers without thousands separators and use '.' for decimals "
+            "(2340000 * 0.185, not 2,340,000 * 0,185)."
+        )
     raise ValueError("Unsupported mathematical expression.")
 
 
@@ -192,156 +211,141 @@ async def _tool_calculator(args: dict[str, Any]) -> dict[str, Any]:
     expr = str(args.get("expression") or "").strip()
     if not expr:
         raise ValueError("Parameter 'expression' is required.")
+    # [Math Notation] Models write powers as `^` (XOR in Python) and percentages as `18.5%`
+    normalized = _PERCENT.sub(r"(\1/100)", expr.replace("^", "**"))
     try:
-        # [Math Notation] Models write powers as `^`; in Python that is XOR, so read it as `**`
-        parsed = ast.parse(expr.replace("^", "**"), mode="eval")
+        parsed = ast.parse(normalized, mode="eval")
     except SyntaxError as exc:
         raise ValueError(f"Invalid math syntax: {exc.msg}") from exc
 
-    result = _eval_math_node(parsed)
+    try:
+        result = _eval_math_node(parsed)
+    except ZeroDivisionError as exc:
+        raise ValueError("Division by zero.") from exc
+    except OverflowError as exc:
+        raise ValueError("The result is too large to compute.") from exc
+    if not math.isfinite(result):
+        # [Serialization] JSON has no infinity or NaN, so such a result would break the response
+        raise ValueError("The result is too large to compute.")
     formatted: int | float = int(result) if result.is_integer() else round(result, 10)
     return {"expression": expr, "result": formatted}
 
 
-async def _tool_fetch_webpage(args: dict[str, Any]) -> dict[str, Any]:
-    """Fetches a public webpage with SSRF validation and extracts clean readable text."""
-    url = str(args.get("url") or "").strip()
-    max_chars = int(args.get("max_chars") or 8000)
-    if not url.startswith(("http://", "https://")):
-        raise ValueError("URL must start with http:// or https://.")
+_FETCH_MAX_BYTES = 3 * 1024 * 1024
+_FETCH_MAX_CHARS = 50_000
+_FETCH_MAX_REDIRECTS = 5
+_TEXT_CONTENT_TYPES = ("text/", "application/xhtml", "application/xml", "application/json")
 
-    # [SSRF Defense] Block localhost and private/internal network addresses
-    _validate_remote_url_ssrf(url)
+
+async def _tool_fetch_webpage(args: dict[str, Any]) -> dict[str, Any]:
+    """Fetches a public webpage with SSRF validation and extracts clean readable text.
+
+    Redirects are followed by hand so that every hop is checked against SSRF, and the body is
+    read in chunks up to a size cap so a huge file cannot exhaust memory.
+    """
+    url = str(args.get("url") or "").strip()
+    max_chars = max(100, min(int(args.get("max_chars") or 8000), _FETCH_MAX_CHARS))
 
     async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-        response = await client.get(
-            url,
-            headers={"User-Agent": "EnterpriseAIAgentPlatform/1.0"},
-        )
-        response.raise_for_status()
+        for _hop in range(_FETCH_MAX_REDIRECTS + 1):
+            if not url.startswith(("http://", "https://")):
+                raise ValueError("URL must start with http:// or https://.")
+            # [SSRF Defense] Check every hop: a public page may redirect to an internal address
+            await asyncio.to_thread(_validate_remote_url_ssrf, url)
+            async with client.stream(
+                "GET", url, headers={"User-Agent": "EnterpriseAIAgentPlatform/1.0"}
+            ) as response:
+                if response.is_redirect:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise ValueError("The page redirected without a target address.")
+                    url = str(response.url.join(location))
+                    continue
+                response.raise_for_status()
+                content_type = response.headers.get("content-type", "").lower()
+                if content_type and not content_type.startswith(_TEXT_CONTENT_TYPES):
+                    raise ValueError(
+                        f"The address returns {content_type.split(';')[0]}, not a web page."
+                    )
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) >= _FETCH_MAX_BYTES:
+                        break
+                status_code = response.status_code
+                encoding = response.charset_encoding or "utf-8"
+                break
+        else:
+            raise ValueError(f"Too many redirects (more than {_FETCH_MAX_REDIRECTS}).")
 
+    try:
+        html = bytes(body).decode(encoding, errors="replace")
+    except LookupError:
+        html = bytes(body).decode("utf-8", errors="replace")
     parser = _TextExtractorHTMLParser()
-    parser.feed(response.text)
+    parser.feed(html)
     extracted = parser.get_text()
-    truncated = len(extracted) > max_chars
     return {
         "url": url,
-        "status_code": response.status_code,
+        "status_code": status_code,
         "title": parser.title.strip(),
         "content": extracted[:max_chars],
-        "truncated": truncated,
+        "truncated": len(extracted) > max_chars,
     }
 
 
-def _read_xlsx_bytes(raw_bytes: bytes, sheet_name: str | None, max_rows: int) -> dict[str, Any]:
-    """Parses an XLSX spreadsheet using Python standard library zipfile and ElementTree."""
-    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
-        shared_strings: list[str] = []
-        if "xl/sharedStrings.xml" in zf.namelist():
-            ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
-            for si in ss_root.iter():
-                if si.tag.endswith("}si") or si.tag == "si":
-                    text_parts = [
-                        t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"
-                    ]
-                    shared_strings.append("".join(text_parts))
+def _decode_base64(value: Any) -> bytes:
+    """Decodes base64 file content, accepting a `data:...;base64,` prefix.
 
-        sheet_files = sorted(
-            name
-            for name in zf.namelist()
-            if name.startswith("xl/worksheets/sheet") and name.endswith(".xml")
-        )
-        if not sheet_files:
-            raise ValueError("No worksheets found in XLSX file.")
+    Args:
+        value (Any): Base64 string, optionally a data URI.
 
-        target_sheet = sheet_files[0]
-        if sheet_name:
-            matched = [s for s in sheet_files if sheet_name.lower() in s.lower()]
-            if matched:
-                target_sheet = matched[0]
+    Returns:
+        bytes: Decoded bytes.
 
-        root = ET.fromstring(zf.read(target_sheet))
-        rows: list[list[str]] = []
-        for row_el in root.iter():
-            if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
-                continue
-            row_vals: list[str] = []
-            for cell in row_el:
-                cell_type = cell.attrib.get("t", "")
-                val_text = ""
-                for child in cell:
-                    if child.tag.endswith("}v") or child.tag == "v":
-                        val_text = child.text or ""
-                    elif child.tag.endswith("}is") or child.tag == "is":
-                        val_text = "".join(t.text or "" for t in child.iter() if t.text)
-                if cell_type == "s" and val_text.isdigit():
-                    idx = int(val_text)
-                    val_text = shared_strings[idx] if idx < len(shared_strings) else val_text
-                row_vals.append(val_text)
-            rows.append(row_vals)
-            if len(rows) > max_rows:
-                break
+    Raises:
+        ValueError: If the value is not valid base64.
+    """
+    text = str(value).strip()
+    if text.startswith("data:") and "," in text:
+        text = text.split(",", 1)[1]
+    try:
+        return base64.b64decode(text, validate=False)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("'content_base64' is not valid base64.") from exc
 
-    headers = rows[0] if rows else []
-    data_rows = rows[1:] if len(rows) > 1 else []
-    return {
-        "format": "xlsx",
-        "sheet": target_sheet,
-        "headers": headers,
-        "rows": data_rows,
-        "row_count": len(data_rows),
-    }
+
+def _row_limit(value: Any) -> int:
+    """Bounds the requested number of rows to [1, MAX_TABLE_ROWS], 100 by default."""
+    return max(1, min(int(value or 100), MAX_TABLE_ROWS))
 
 
 async def _tool_parse_csv_excel(args: dict[str, Any]) -> dict[str, Any]:
-    """Parses CSV text or base64/file-path CSV/XLSX data into structured headers and rows."""
+    """Parses CSV text, an uploaded CSV/XLSX attachment or base64 content into headers and rows."""
+    max_rows = _row_limit(args.get("max_rows"))
+    sheet_name = str(args.get("sheet_name") or "").strip() or None
     csv_text = args.get("csv_text")
-    content_b64 = args.get("content_base64")
-    file_path = args.get("file_path")
-    sheet_name = args.get("sheet_name")
-    max_rows = int(args.get("max_rows") or 100)
-
     if csv_text is not None and str(csv_text).strip():
-        reader = csv.reader(io.StringIO(str(csv_text)))
-        all_rows = [row for _, row in zip(range(max_rows + 1), reader, strict=False)]
-        headers = all_rows[0] if all_rows else []
-        data_rows = all_rows[1:] if len(all_rows) > 1 else []
-        return {
-            "format": "csv",
-            "headers": headers,
-            "rows": data_rows,
-            "row_count": len(data_rows),
-        }
+        return read_csv_table(str(csv_text), max_rows)
 
-    raw_bytes: bytes | None = None
-    is_xlsx = False
-    if content_b64:
-        raw_bytes = base64.b64decode(str(content_b64))
-        is_xlsx = raw_bytes[:2] == b"PK"
-    elif file_path:
-        path = Path(str(file_path))
-        if not path.is_file():
-            raise ValueError(f"File not found: {file_path}")
-        raw_bytes = path.read_bytes()
-        is_xlsx = path.suffix.lower() == ".xlsx" or raw_bytes[:2] == b"PK"
+    attachment_id = str(args.get("attachment_id") or "").strip()
+    filename = ""
+    if attachment_id:
+        record, raw = await asyncio.to_thread(load_attachment, attachment_id)
+        filename = record.filename
+    elif args.get("content_base64"):
+        raw = _decode_base64(args["content_base64"])
+    else:
+        raise ValueError("Provide 'attachment_id', 'csv_text' or 'content_base64'.")
 
-    if raw_bytes is None:
-        raise ValueError("Provide 'csv_text', 'content_base64', or 'file_path'.")
-
-    if is_xlsx:
-        return _read_xlsx_bytes(raw_bytes, sheet_name, max_rows)
-
-    decoded = raw_bytes.decode("utf-8", errors="replace")
-    reader = csv.reader(io.StringIO(decoded))
-    all_rows = [row for _, row in zip(range(max_rows + 1), reader, strict=False)]
-    headers = all_rows[0] if all_rows else []
-    data_rows = all_rows[1:] if len(all_rows) > 1 else []
-    return {
-        "format": "csv",
-        "headers": headers,
-        "rows": data_rows,
-        "row_count": len(data_rows),
-    }
+    lower = filename.lower()
+    if raw[:2] == b"PK" or lower.endswith(".xlsx"):
+        return read_xlsx_table(raw, sheet_name, max_rows)
+    if lower.endswith(".xls"):
+        raise ValueError("Old .xls files are not supported: save the file as .xlsx or .csv.")
+    if lower and not lower.endswith((".csv", ".tsv", ".txt")):
+        raise ValueError(f"'{filename}' is not a CSV or XLSX file.")
+    return read_csv_table(decode_text(raw), max_rows)
 
 
 async def _tool_analyze_spreadsheet(args: dict[str, Any]) -> dict[str, Any]:
@@ -392,44 +396,46 @@ def _extract_pdf_bytes_pure_python(raw_bytes: bytes) -> str:
     return "\n".join(part.strip() for part in text_chunks if part.strip())
 
 
+_MAX_PDF_PAGES = 100
+
+
 async def _tool_extract_pdf_text(args: dict[str, Any]) -> dict[str, Any]:
-    """Extracts text from a PDF supplied as base64 bytes or a local file path."""
-    content_b64 = args.get("content_base64")
-    file_path = args.get("file_path")
-    max_pages = int(args.get("max_pages") or 20)
-
-    raw_bytes: bytes | None = None
-    if content_b64:
-        raw_bytes = base64.b64decode(str(content_b64))
-    elif file_path:
-        path = Path(str(file_path))
-        if not path.is_file():
-            raise ValueError(f"PDF file not found: {file_path}")
-        raw_bytes = path.read_bytes()
-
-    if raw_bytes is None:
-        raise ValueError("Provide either 'content_base64' or 'file_path'.")
+    """Extracts text from an uploaded PDF attachment or base64 PDF bytes."""
+    max_pages = max(1, min(int(args.get("max_pages") or 20), _MAX_PDF_PAGES))
+    attachment_id = str(args.get("attachment_id") or "").strip()
+    if attachment_id:
+        _record, raw_bytes = await asyncio.to_thread(load_attachment, attachment_id)
+    elif args.get("content_base64"):
+        raw_bytes = _decode_base64(args["content_base64"])
+    else:
+        raise ValueError("Provide 'attachment_id' or 'content_base64'.")
     if not raw_bytes.startswith(b"%PDF"):
-        raise ValueError("Invalid PDF header.")
+        raise ValueError("This file is not a PDF.")
 
     try:
         import pypdf
 
         reader = pypdf.PdfReader(io.BytesIO(raw_bytes))
         pages = [page.extract_text() or "" for page in reader.pages[:max_pages]]
-        return {
+        result: dict[str, Any] = {
             "page_count": len(reader.pages),
             "extracted_pages": len(pages),
+            "truncated": len(reader.pages) > max_pages,
             "text": "\n\n".join(pages).strip(),
         }
     except Exception:
         # [Fallback] Recover text from minimal/malformed PDFs without strict xref tables
-        extracted = _extract_pdf_bytes_pure_python(raw_bytes)
-        return {
+        result = {
             "page_count": None,
             "extracted_pages": None,
-            "text": extracted,
+            "truncated": False,
+            "text": _extract_pdf_bytes_pure_python(raw_bytes),
         }
+    if not result["text"]:
+        result["note"] = (
+            "No text layer found: the PDF is probably scanned, and this tool has no OCR."
+        )
+    return result
 
 
 def _resolve_json_path(current: Any, tokens: list[str]) -> Any:
@@ -572,7 +578,11 @@ BUILTIN_TOOLS_REGISTRY: dict[str, BuiltinToolDefinition] = {
             "required": ["url"],
             "properties": {
                 "url": {"type": "string", "description": "Public HTTP or HTTPS URL."},
-                "max_chars": {"type": "integer", "default": 8000},
+                "max_chars": {
+                    "type": "integer",
+                    "default": 8000,
+                    "description": f"Maximum characters of text returned (100-{_FETCH_MAX_CHARS}).",
+                },
             },
         },
         sample_args={"url": "https://example.com", "max_chars": 2000},
@@ -580,18 +590,32 @@ BUILTIN_TOOLS_REGISTRY: dict[str, BuiltinToolDefinition] = {
     ),
     "parse_csv_excel": BuiltinToolDefinition(
         name="parse_csv_excel",
-        description="Parses CSV text or XLSX spreadsheets into structured headers and rows.",
+        description=(
+            "Parses CSV text or an uploaded CSV/XLSX attachment into headers and rows. Use it to "
+            "read a table; for calculations over a whole file, use analyze_spreadsheet."
+        ),
         category="Data & Files",
         parameters_schema={
             "type": "object",
             "properties": {
+                "attachment_id": {
+                    "type": "string",
+                    "description": "ID of a CSV or XLSX file the user attached to the conversation.",
+                },
                 "csv_text": {"type": "string", "description": "Raw CSV text content."},
                 "content_base64": {
                     "type": "string",
                     "description": "Base64-encoded CSV or XLSX file.",
                 },
-                "file_path": {"type": "string", "description": "Path to local CSV/XLSX file."},
-                "max_rows": {"type": "integer", "default": 100},
+                "sheet_name": {
+                    "type": "string",
+                    "description": "XLSX only: name of the sheet to read. Defaults to the first sheet.",
+                },
+                "max_rows": {
+                    "type": "integer",
+                    "default": 100,
+                    "description": f"Maximum data rows returned (1-{MAX_TABLE_ROWS}).",
+                },
             },
         },
         sample_args={"csv_text": "name,role,status\nAlice,Admin,Active\nBob,Viewer,Pending"},
@@ -633,17 +657,24 @@ BUILTIN_TOOLS_REGISTRY: dict[str, BuiltinToolDefinition] = {
     ),
     "extract_pdf_text": BuiltinToolDefinition(
         name="extract_pdf_text",
-        description="Extracts readable text content from a PDF document provided as base64 or file path.",
+        description="Extracts the text of a PDF the user attached to the conversation, or of base64 PDF bytes.",
         category="Data & Files",
         parameters_schema={
             "type": "object",
             "properties": {
+                "attachment_id": {
+                    "type": "string",
+                    "description": "ID of a PDF file the user attached to the conversation.",
+                },
                 "content_base64": {"type": "string", "description": "Base64-encoded PDF bytes."},
-                "file_path": {"type": "string", "description": "Path to a local PDF file."},
-                "max_pages": {"type": "integer", "default": 20},
+                "max_pages": {
+                    "type": "integer",
+                    "default": 20,
+                    "description": f"Maximum pages read (1-{_MAX_PDF_PAGES}).",
+                },
             },
         },
-        sample_args={"content_base64": ""},
+        sample_args={"max_pages": 5},
         handler=_tool_extract_pdf_text,
     ),
     "json_query": BuiltinToolDefinition(
@@ -675,7 +706,7 @@ BUILTIN_TOOLS_REGISTRY: dict[str, BuiltinToolDefinition] = {
             "Searches the live web via Tavily for up-to-date answers, summaries, and source URLs. "
             "Choose search_depth='advanced' and max_results=8..10 when the user asks for an "
             "exhaustive, detailed, or multi-aspect answer; use 'basic' for quick factual lookups. "
-            "For full article text, follow up with web_fetch on the best URLs."
+            "For full article text, follow up with fetch_webpage on the best URLs."
         ),
         category="Web & Network",
         parameters_schema={
@@ -715,7 +746,8 @@ def list_builtin_tools() -> list[dict[str, Any]]:
     """Returns metadata schemas for all registered native builtin tools.
 
     Returns:
-        list[dict[str, Any]]: Serialized list of builtin tool descriptors.
+        list[dict[str, Any]]: Serialized list of builtin tool descriptors, each with its
+            human documentation under `doc` (None when a tool has none yet).
     """
     return [
         {
@@ -724,6 +756,7 @@ def list_builtin_tools() -> list[dict[str, Any]]:
             "category": tool.category,
             "parameters_schema": tool.parameters_schema,
             "sample_args": tool.sample_args,
+            "doc": asdict(doc) if (doc := BUILTIN_TOOL_DOCS.get(tool.name)) else None,
         }
         for tool in BUILTIN_TOOLS_REGISTRY.values()
     ]

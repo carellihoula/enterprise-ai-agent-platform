@@ -10,9 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from app.core.database import SessionLocal
-from app.models.entities import ChatAttachment
-from app.services.storage_service import get_storage_backend
+from app.engine.tool_files import load_attachment
 
 _EXECUTION_TIMEOUT_SECONDS = 15
 _MAX_OUTPUT_CHARS = 12_000
@@ -189,14 +187,8 @@ async def execute_spreadsheet_analysis(
     """
     validate_pandas_ast(code)
 
-    db = SessionLocal()
-    try:
-        record = db.query(ChatAttachment).filter(ChatAttachment.id == attachment_id).first()
-    finally:
-        db.close()
-
-    if not record:
-        raise ValueError(f"Attachment '{attachment_id}' not found.")
+    # [Tenant Isolation] Only attachments of the workspace and user the agent runs for
+    record, raw_bytes = await asyncio.to_thread(load_attachment, attachment_id)
 
     lower_name = record.filename.lower()
     is_xlsx = lower_name.endswith(".xlsx")
@@ -204,17 +196,6 @@ async def execute_spreadsheet_analysis(
     if not (is_xlsx or is_csv):
         raise ValueError(
             f"Attachment '{record.filename}' is not a supported spreadsheet (.xlsx or .csv)."
-        )
-
-    raw_bytes: bytes | None = None
-    if record.storage_path:
-        raw_bytes = get_storage_backend().get_bytes(record.storage_path)
-    elif is_csv and record.extracted_text:
-        raw_bytes = record.extracted_text.encode("utf-8")
-
-    if raw_bytes is None:
-        raise ValueError(
-            f"Binary content for attachment '{record.filename}' is missing in storage."
         )
 
     data_filename = "data.xlsx" if is_xlsx else "data.csv"
