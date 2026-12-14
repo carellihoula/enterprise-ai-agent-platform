@@ -79,6 +79,8 @@ def directory(monkeypatch: pytest.MonkeyPatch) -> Generator[Directory, None, Non
     Yields:
         Directory: The connected directory.
     """
+    # [Mode] SCIM is self-hosted only; CI runs without a .env, in the SaaS default
+    monkeypatch.setenv("DEPLOYMENT_MODE", "self_hosted")
     ctx = ensure_test_tenant_in_db(SessionLocal)
     with SessionLocal() as db:
         before = {u for (u,) in db.query(User.id)}
@@ -128,8 +130,9 @@ def test_scim_server_passes_the_scim2_tester_compliance_checks(directory: Direct
     assert failures == []
 
 
-def test_scim_requires_the_directory_token() -> None:
+def test_scim_requires_the_directory_token(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the instance's SCIM token, the directory gets a SCIM 401."""
+    monkeypatch.setenv("DEPLOYMENT_MODE", "self_hosted")
     response = TestClient(app).get(f"{SCIM}/Users", headers={"Authorization": "Bearer nope"})
     assert response.status_code == 401
     assert response.json()["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
