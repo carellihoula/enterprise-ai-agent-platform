@@ -37,6 +37,8 @@ its own infrastructure or on a hosted instance.
 
 - [Development](development.md): local setup, coding rules, tests and evaluations.
 - [Architecture](ARCHITECTURE.md): components and how a request flows through them.
+- [Enterprise adoption roadmap](enterprise-roadmap.md): what is done and what comes next, by
+  priority.
 
 ## Status of features
 
