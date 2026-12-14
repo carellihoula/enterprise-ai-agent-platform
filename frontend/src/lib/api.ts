@@ -224,8 +224,6 @@ export interface StreamChatParams extends RunStreamHandlers {
   apiKey?: string;
   baseUrl?: string;
   attachmentIds?: string[];
-  /** Run the agent draft instead of its live version (editors only). */
-  useDraft?: boolean;
   abortSignal?: AbortSignal;
 }
 
@@ -325,7 +323,6 @@ export async function streamChatCompletion({
   apiKey,
   baseUrl,
   attachmentIds,
-  useDraft,
   abortSignal,
   ...handlers
 }: StreamChatParams): Promise<void> {
@@ -348,7 +345,6 @@ export async function streamChatCompletion({
         api_key: apiKey || undefined,
         base_url: baseUrl || undefined,
         attachment_ids: attachmentIds?.length ? attachmentIds : undefined,
-        use_draft: useDraft || undefined,
       }),
     });
     await readRunStream(response, handlers);

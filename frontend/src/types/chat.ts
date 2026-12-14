@@ -54,6 +54,9 @@ export interface Session {
   title: string;
   created_at: string;
   updated_at: string;
+  /** Agent the conversation belongs to; it never changes once set. */
+  agent_id?: string | null;
+  /** @deprecated Legacy name of `agent_id`. */
   assistant_id?: string | null;
   messages?: Message[];
 }

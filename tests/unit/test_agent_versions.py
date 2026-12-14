@@ -1,7 +1,6 @@
 """Critical tests for agent versioning: frozen releases, pinned dependencies, rollback, access."""
 
 import uuid
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -171,8 +170,10 @@ def test_published_version_overrides_client_settings_and_guards_draft(
         assert runtime is not None and runtime.version_number == 1
         assert payload.system_instruction == "Safe" and payload.model_name == "gpt-4o-mini"
 
-        stranger = replace(owner, user_id=str(uuid.uuid4()), role="member")
-        draft_request = ChatRequest(agent_id=agent["id"], use_draft=True)
-        with pytest.raises(DomainError) as denied:
-            _resolve_runtime(draft_request, db, stranger)
-        assert denied.value.status_code == 403
+        # [Release Gate] An agent that was never published cannot be chatted with
+        unpublished = _create_agent(
+            api_client, name=f"draft-{uuid.uuid4().hex[:8]}", instructions="WIP"
+        )
+        with pytest.raises(DomainError) as refused:
+            _resolve_runtime(ChatRequest(agent_id=unpublished["id"]), db, owner)
+        assert refused.value.status_code == 409

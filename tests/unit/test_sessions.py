@@ -137,3 +137,106 @@ def test_chat_with_session_persistence(api_client: TestClient) -> None:
     assert messages[0]["content"] == "Who are you?"
     assert messages[1]["role"] == "assistant"
     assert messages[1]["content"] == "I am an AI assistant."
+
+
+def test_rewind_drops_later_turns_and_keeps_the_question_files() -> None:
+    """Regenerate and edit cut the conversation at a question without losing its files."""
+    from app.models.entities import ChatAttachment
+    from app.services.session_rewind import rewind_session
+
+    db = SessionLocal()
+    try:
+        service = SessionService(db)
+        session = service.create_session(title="Rewind")
+        service.add_message(session.id, "user", "First question")
+        service.add_message(session.id, "assistant", "First answer")
+        question = service.add_message(session.id, "user", "Second question")
+        service.add_message(session.id, "assistant", "Second answer")
+        db.add(
+            ChatAttachment(
+                session_id=session.id,
+                message_id=question.id,
+                filename="notes.txt",
+                mime_type="text/plain",
+                size_bytes=4,
+            )
+        )
+        service.update_rolling_summary(session.id, "Summary of all four messages", 3)
+        session = service.get_session(session.id)
+
+        # [Contract] The cut must start at a question, never in the middle of a turn
+        with pytest.raises(DomainError):
+            rewind_session(db, session, 1)
+
+        kept = rewind_session(db, session, 2)
+        assert [a.filename for a in kept] == ["notes.txt"]
+        assert kept[0].message_id is None and kept[0].session_id == session.id
+
+        session = service.get_session(session.id)
+        assert [m.content for m in session.messages] == ["First question", "First answer"]
+        # [Consistency] The summary covered dropped messages, so it must be forgotten
+        assert session.rolling_summary is None and session.summary_message_count == 0
+
+        # [Failed Turn] Nothing persisted past the end: rewinding there is a no-op
+        assert rewind_session(db, session, 2) == []
+        service.delete_session(session.id)
+    finally:
+        db.close()
+
+
+def test_start_fresh_stops_sending_the_history() -> None:
+    """After "Start fresh", the agent only gets the new question, not the old messages."""
+    from app.api.v1.chat import _prepare_messages_context
+    from app.providers.llm.base import ChatMessage, MessageRole
+    from app.services.session_context import reset_context
+
+    db = SessionLocal()
+    try:
+        service = SessionService(db)
+        session = service.create_session(title="Fresh")
+        service.add_message(session.id, "user", "My secret project is Falcon")
+        service.add_message(session.id, "assistant", "Noted: Falcon")
+        reset_context(db, service.get_session(session.id), "all")
+
+        question = [ChatMessage(role=MessageRole.USER, content="What is my project?")]
+        sent, _, _ = _prepare_messages_context(question, session.id, db)
+        assert [m.content for m in sent if m.role != MessageRole.SYSTEM] == ["What is my project?"]
+        assert not any("Falcon" in m.content for m in sent)
+        # [Display] The messages stay in the conversation; only the context forgets them
+        assert len(service.get_session(session.id).messages) == 2
+        service.delete_session(session.id)
+    finally:
+        db.close()
+
+
+def test_a_conversation_keeps_the_agent_it_started_with(api_client: TestClient) -> None:
+    """Another agent cannot take over a conversation; a conversation without one gets bound.
+
+    Args:
+        api_client (TestClient): Authenticated client, used to create two real agents.
+    """
+    from app.api.v1.chat import _prepare_messages_context
+    from app.providers.llm.base import ChatMessage, MessageRole
+
+    db = SessionLocal()
+    try:
+        service = SessionService(db)
+        session = service.create_session(title="Bound")
+        question = [ChatMessage(role=MessageRole.USER, content="Hi")]
+        model = {"provider_id": "openai", "model_name": "gpt-4o-mini"}
+        first_agent, other_agent = (
+            api_client.post(
+                "/api/v1/agents", json={"name": name, "instructions": "Hi", "model": model}
+            ).json()["id"]
+            for name in ("Bound first", "Bound other")
+        )
+
+        _prepare_messages_context(question, session.id, db, agent_id=first_agent)
+        assert service.get_session(session.id).agent_id == first_agent
+
+        with pytest.raises(DomainError) as refused:
+            _prepare_messages_context(question, session.id, db, agent_id=other_agent)
+        assert refused.value.status_code == 409
+        service.delete_session(session.id)
+    finally:
+        db.close()

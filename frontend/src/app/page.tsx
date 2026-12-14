@@ -12,6 +12,7 @@ import { Header } from "@/components/Header";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DashboardView } from "@/components/dashboard/DashboardView";
 import { MemberHome } from "@/components/dashboard/MemberHome";
+import { ContextToggleButton, ConversationContextPanel } from "@/components/conversation-context";
 import { PermissionGuard } from "@/components/auth/PermissionGuard";
 import { TAB_PERMISSIONS, useNavAccess } from "@/hooks/useNavAccess";
 import { AgentConfigView } from "@/components/AgentConfigView";
@@ -20,7 +21,6 @@ import { PRESET_PROVIDERS, ModelConfigState } from "@/types/chat";
 import { Agent } from "@/types/agent";
 import { useChatSession } from "@/hooks/useChatSession";
 import { useAgents } from "@/hooks/useAgents";
-import { useDraftTesting } from "@/hooks/useDraftTesting";
 import { AssistantsListView as AgentsListView, AssistantPickerModal as AgentPickerModal } from "@/components/assistants";
 import { McpConfigView } from "@/components/mcp";
 import { ModelsConfigView } from "@/components/models";
@@ -37,9 +37,9 @@ import { acceptWorkspaceInvitation } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
 import {
   EngineSubBar,
-  DraftModeToggle,
   ChatPlaygroundView,
   ModulePlaceholderView,
+  SwitchAgentDialog,
 } from "@/components/playground";
 
 export default function EnterpriseAppPage() {
@@ -105,6 +105,9 @@ function AuthenticatedAppShell({
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false);
+  const [isContextOpen, setIsContextOpen] = useState(false);
+  // [One Agent] Agent picked while a conversation is open, waiting for the user's confirmation
+  const [pendingAgentSwitch, setPendingAgentSwitch] = useState<Agent | null>(null);
   const [agentsViewMode, setAgentsViewMode] = useState<"list" | "config">("list");
   const [returnToAgentConfig, setReturnToAgentConfig] = useState(false);
 
@@ -139,8 +142,6 @@ function AuthenticatedAppShell({
   } = useAgents({
     onSyncModelConfig: handleSyncModelConfig,
   });
-
-  const draftTesting = useDraftTesting(activeAgent);
 
   /**
    * Navigates from the sidebar. Choosing "Agents" always lands on the catalog, even from
@@ -192,13 +193,13 @@ function AuthenticatedAppShell({
     handleSendMessage,
     handleStopStreaming,
     handleRetryLastMessage,
+    handleEditMessage,
     handleApprovalDecision,
     handleAttachFiles,
     handleRemoveAttachment,
   } = useChatSession({
     modelConfig,
     activeAssistantId: activeAgent?.id,
-    useDraft: draftTesting.testDraft,
     onSessionSelected: () => {
       setActiveTab("chat");
     },
@@ -276,16 +277,7 @@ function AuthenticatedAppShell({
           <PermissionGuard permission={TAB_PERMISSIONS.chat} feature="Conversations with agents">
             <EngineSubBar
               modelConfig={modelConfig}
-              leading={
-                draftTesting.canTestDraft && activeAgent?.active_version_number ? (
-                  <DraftModeToggle
-                    liveVersionNumber={activeAgent.active_version_number}
-                    hasUnpublishedChanges={Boolean(activeAgent.has_unpublished_changes)}
-                    testDraft={draftTesting.testDraft}
-                    onChange={draftTesting.setTestDraft}
-                  />
-                ) : undefined
-              }
+              leading={<ContextToggleButton isOpen={isContextOpen} onToggle={() => setIsContextOpen((v) => !v)} />}
               onToggleViewMode={
                 canBuild
                   ? () => {
@@ -298,30 +290,43 @@ function AuthenticatedAppShell({
                   : undefined
               }
             />
-            <ChatPlaygroundView
-              messages={messages}
-              isLoadingMessages={isLoadingMessages}
-              isStreaming={isStreaming}
-              pendingApproval={pendingApproval}
-              isResolvingApproval={isResolvingApproval}
-              onApprovalDecision={handleApprovalDecision}
-              pendingAttachments={pendingAttachments}
-              isUploadingAttachment={isUploadingAttachment}
-              onAttachFiles={handleAttachFiles}
-              onRemoveAttachment={handleRemoveAttachment}
-              onSendMessage={handleSendMessage}
-              onStopStreaming={handleStopStreaming}
-              onRetryLastMessage={handleRetryLastMessage}
-              onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
-              activeAssistantName={activeAgent?.name}
-              activeAssistantDescription={activeAgent?.description}
-              agentId={activeAgent?.id ?? null}
-              enableReasoning={Boolean(modelConfig.enableReasoning)}
-              reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
-              onReasoningEffortChange={(effort) =>
-                handleUpdateModelConfig({ ...modelConfig, reasoningEffort: effort })
-              }
-            />
+            <div className="flex flex-1 min-h-0">
+              <div className="flex flex-1 min-w-0 flex-col">
+                <ChatPlaygroundView
+                  messages={messages}
+                  isLoadingMessages={isLoadingMessages}
+                  isStreaming={isStreaming}
+                  pendingApproval={pendingApproval}
+                  isResolvingApproval={isResolvingApproval}
+                  onApprovalDecision={handleApprovalDecision}
+                  pendingAttachments={pendingAttachments}
+                  isUploadingAttachment={isUploadingAttachment}
+                  onAttachFiles={handleAttachFiles}
+                  onRemoveAttachment={handleRemoveAttachment}
+                  onSendMessage={handleSendMessage}
+                  onStopStreaming={handleStopStreaming}
+                  onRetryLastMessage={handleRetryLastMessage}
+                  onEditMessage={handleEditMessage}
+                  onOpenAssistantPicker={() => setIsAgentPickerOpen(true)}
+                  activeAssistantName={activeAgent?.name}
+                  activeAssistantDescription={activeAgent?.description}
+              isAgentUnpublished={Boolean(activeAgent && !activeAgent.active_version_id)}
+                  agentId={activeAgent?.id ?? null}
+                  enableReasoning={Boolean(modelConfig.enableReasoning)}
+                  reasoningEffort={modelConfig.reasoningEffort ?? "medium"}
+                  onReasoningEffortChange={(effort) =>
+                    handleUpdateModelConfig({ ...modelConfig, reasoningEffort: effort })
+                  }
+                />
+              </div>
+              {isContextOpen && (
+                <ConversationContextPanel
+                  sessionId={currentSessionId}
+                  isStreaming={isStreaming}
+                  onClose={() => setIsContextOpen(false)}
+                />
+              )}
+            </div>
           </PermissionGuard>
         </div>
 
@@ -498,10 +503,29 @@ function AuthenticatedAppShell({
         assistants={agents}
         activeAssistantId={activeAgent?.id}
         onSelectAssistant={(agent) => {
-          selectAgent(agent);
           setIsAgentPickerOpen(false);
+          if (agent.id === activeAgent?.id) return;
+          // [One Agent] A started conversation keeps its agent; another one needs a new conversation
+          if (currentSessionId && messages.length > 0) {
+            setPendingAgentSwitch(agent);
+            return;
+          }
+          selectAgent(agent);
         }}
         onCreateNewAssistant={canBuild ? handleOpenConfigForNew : undefined}
+      />
+
+      <SwitchAgentDialog
+        nextAgentName={pendingAgentSwitch?.name ?? null}
+        currentAgentName={activeAgent?.name}
+        onCancel={() => setPendingAgentSwitch(null)}
+        onConfirm={() => {
+          if (pendingAgentSwitch) {
+            selectAgent(pendingAgentSwitch);
+            void handleNewSession();
+          }
+          setPendingAgentSwitch(null);
+        }}
       />
     </div>
   );

@@ -3,7 +3,7 @@ import { ChatAttachment, Message, PendingApproval } from "@/types/chat";
 import { ReasoningEffort } from "@/types/agent";
 import { ChatMessageItem } from "@/components/ChatMessageItem";
 import { ChatInput } from "@/components/ChatInput";
-import { Sparkles } from "lucide-react";
+import { CircleAlert, Sparkles } from "lucide-react";
 import { PromptSuggestionsGrid } from "./PromptSuggestionsGrid";
 import { ApprovalPromptCard } from "./ApprovalPromptCard";
 import { AddToDatasetDialog } from "@/components/evals/AddToDatasetDialog";
@@ -23,10 +23,14 @@ interface ChatPlaygroundViewProps {
   onSendMessage: (content: string) => void;
   onStopStreaming: () => void;
   onRetryLastMessage: () => void;
+  /** Replaces the question at `index` and everything after it with a new turn. */
+  onEditMessage?: (index: number, content: string) => void;
   onOpenAssistantPicker?: () => void;
   activeAssistantName?: string;
   /** Shown under the welcome title so users know what the agent is for. */
   activeAssistantDescription?: string | null;
+  /** The selected agent has no published version, so it cannot answer yet. */
+  isAgentUnpublished?: boolean;
   enableReasoning?: boolean;
   reasoningEffort?: ReasoningEffort;
   onReasoningEffortChange?: (effort: ReasoningEffort) => void;
@@ -51,9 +55,11 @@ export const ChatPlaygroundView: React.FC<ChatPlaygroundViewProps> = ({
   onSendMessage,
   onStopStreaming,
   onRetryLastMessage,
+  onEditMessage,
   onOpenAssistantPicker,
   activeAssistantName,
   activeAssistantDescription,
+  isAgentUnpublished = false,
   enableReasoning = false,
   reasoningEffort = "medium",
   onReasoningEffortChange,
@@ -108,9 +114,13 @@ export const ChatPlaygroundView: React.FC<ChatPlaygroundViewProps> = ({
                   msg.role === "assistant"
                 }
                 onRetry={
-                  index === messages.length - 1 &&
-                  msg.role === "assistant"
+                  !isStreaming && index === messages.length - 1 && msg.role === "assistant"
                     ? onRetryLastMessage
+                    : undefined
+                }
+                onEdit={
+                  onEditMessage && !isStreaming && msg.role === "user"
+                    ? (content) => onEditMessage(index, content)
                     : undefined
                 }
                 onAddToDataset={
@@ -145,7 +155,15 @@ export const ChatPlaygroundView: React.FC<ChatPlaygroundViewProps> = ({
         />
       )}
 
+      {isAgentUnpublished && (
+        <p className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <CircleAlert className="h-3.5 w-3.5 shrink-0" />
+          {activeAssistantName ?? "This agent"} is not published yet. Publish a version to chat with it, or pick another agent.
+        </p>
+      )}
+
       <ChatInput
+        disabled={isAgentUnpublished}
         onSendMessage={onSendMessage}
         isLoading={isStreaming}
         onStopStreaming={onStopStreaming}

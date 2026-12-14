@@ -92,6 +92,8 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
   const canEdit = hasPermission("agents:write") && (isOrgAdmin || isAgentOwner);
   const canDelete = hasPermission("agents:delete") && (isOrgAdmin || isAgentOwner);
   const canChat = hasPermission("chat:run");
+  // [Release Gate] Chat only serves published versions
+  const isPublished = Boolean(assistant.active_version_id);
   const provider = assistant.model?.provider_id || assistant.provider_id || "groq";
   const modelName = assistant.model?.model_name || assistant.model_name || "default model";
   const creator = assistant.created_by_name || assistant.created_by_email;
@@ -190,6 +192,8 @@ const BaseAssistantCard: React.FC<AssistantCardProps> = ({
         {canChat && (
           <Button
             size="sm"
+            disabled={!isPublished}
+            title={isPublished ? undefined : "Publish a version of this agent to chat with it"}
             onClick={(e) => {
               e.stopPropagation();
               onChatWithAssistant?.(assistant);
@@ -212,6 +216,7 @@ export const AssistantCard = memo(BaseAssistantCard, (prev, next) => {
     prev.assistant.name === next.assistant.name &&
     prev.assistant.updated_at === next.assistant.updated_at &&
     prev.assistant.active_version_number === next.assistant.active_version_number &&
+    prev.assistant.active_version_id === next.assistant.active_version_id &&
     prev.assistant.has_unpublished_changes === next.assistant.has_unpublished_changes &&
     prev.isSelected === next.isSelected
   );

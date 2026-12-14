@@ -148,6 +148,10 @@ class ConversationSession(Base):
         rolling_summary (str | None): Progressive summary of older conversation turns.
         summary_message_count (int): Number of earliest session messages covered by `rolling_summary`.
         working_state (dict[str, Any]): Structured session state isolated from narrative summaries.
+        context_start (int): Number of earliest messages the user cleared from the context
+            ("Start fresh"); they stay visible but are never sent to the agent again.
+        context_snapshot (dict[str, Any] | None): Breakdown of the context sent with the latest
+            turn, shown in the conversation's Context panel.
         created_at (datetime): Timestamp when the session was created.
         updated_at (datetime): Timestamp when the session was last updated.
         messages (list[SessionMessage]): Relationship to associated session messages.
@@ -183,6 +187,10 @@ class ConversationSession(Base):
     working_state: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict, server_default="{}"
     )
+    context_start: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    context_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_utc_time)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=current_utc_time, onupdate=current_utc_time

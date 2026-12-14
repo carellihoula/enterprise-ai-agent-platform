@@ -118,7 +118,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         className={cn(
           'relative flex flex-col bg-white border border-zinc-300 rounded-2xl shadow-xs transition-colors focus-within:border-zinc-500 focus-within:ring-1 focus-within:ring-zinc-400 p-2',
           isDragging && 'border-zinc-900 bg-zinc-50/70',
-          disabled && 'opacity-60 pointer-events-none'
+          // [Agent Switch] Only typing and sending are blocked; the agent picker stays usable
+          disabled && 'bg-zinc-50'
         )}
       >
         {(pendingAttachments.length > 0 || isUploadingAttachment) && (

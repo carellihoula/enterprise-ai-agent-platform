@@ -8,7 +8,6 @@ import { splitToolName } from "./traceFormat";
 
 interface RunStatusLineProps {
   steps?: ToolExecutionBadge[];
-  hasAnswerText: boolean;
 }
 
 const REVIEW_TOOL = "review_answer";
@@ -17,15 +16,14 @@ const REVIEW_TOOL = "review_answer";
  * Describes what the agent is doing right now.
  *
  * @param steps - Trace steps of the answer.
- * @param hasAnswerText - Whether the answer text has started.
- * @returns A short sentence, or null while the answer text is being written.
+ * @returns A short sentence, or null while the model is writing or deciding its next step.
  */
-function currentActivity(steps: ToolExecutionBadge[], hasAnswerText: boolean): string | null {
+function currentActivity(steps: ToolExecutionBadge[]): string | null {
   const active = steps.findLast(
     (step) => step.status === "running" || step.status === "preparing",
   );
-  // [Between Steps] The model is choosing its next step or writing an answer held for review
-  if (!active) return hasAnswerText ? null : steps.length ? "Working on it…" : "Starting…";
+  // [Between Steps] The model is choosing its next step: the answer's blinking cursor says so
+  if (!active) return null;
   if (active.type === "think") return "Thinking…";
   if (active.name === TASK_LIST_TOOL) return "Updating the plan…";
   if (active.name === REVIEW_TOOL) return "Checking the answer…";
@@ -38,8 +36,8 @@ function currentActivity(steps: ToolExecutionBadge[], hasAnswerText: boolean): s
 }
 
 /** One live line telling the user what the agent is doing while it works. */
-export const RunStatusLine: React.FC<RunStatusLineProps> = ({ steps, hasAnswerText }) => {
-  const activity = currentActivity(steps ?? [], hasAnswerText);
+export const RunStatusLine: React.FC<RunStatusLineProps> = ({ steps }) => {
+  const activity = currentActivity(steps ?? []);
   if (!activity) return null;
   return (
     <div className="flex items-center gap-2 py-1 text-xs text-zinc-500" role="status" aria-live="polite">

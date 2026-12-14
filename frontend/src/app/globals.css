@@ -87,3 +87,15 @@ body {
   background: var(--lp-accent);
   color: var(--lp-accent-fg);
 }
+
+/* [Streaming Cursor] Soft on/off blink, like a text caret, for answers being written */
+@keyframes caret-blink {
+  0%, 45% { opacity: 1; }
+  55%, 100% { opacity: 0; }
+}
+.animate-caret-blink {
+  animation: caret-blink 1.06s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-caret-blink { animation: none; }
+}

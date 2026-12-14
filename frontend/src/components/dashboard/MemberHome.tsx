@@ -16,6 +16,8 @@ interface MemberHomeProps {
  */
 export const MemberHome: React.FC<MemberHomeProps> = ({ agents, isLoading, onChatWithAgent }) => {
   const { user } = useAuth();
+  // [Release Gate] Agents still being built are not offered until they are published
+  const published = agents.filter((agent) => agent.active_version_id);
   const displayName = user?.full_name?.trim().split(/\s+/)[0] || user?.email?.split("@")[0] || "there";
 
   return (
@@ -27,7 +29,7 @@ export const MemberHome: React.FC<MemberHomeProps> = ({ agents, isLoading, onCha
         </header>
         {isLoading ? (
           <p className="p-12 text-center font-mono text-xs text-zinc-400">Loading your agents…</p>
-        ) : agents.length === 0 ? (
+        ) : published.length === 0 ? (
           <div className="space-y-2 rounded-lg border border-dashed border-zinc-300 p-12 text-center">
             <Bot className="mx-auto h-5 w-5 text-zinc-400" />
             <h3 className="text-xs font-semibold text-zinc-900">No agent shared with you yet</h3>
@@ -37,7 +39,7 @@ export const MemberHome: React.FC<MemberHomeProps> = ({ agents, isLoading, onCha
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {agents.map((agent) => (
+            {published.map((agent) => (
               <AssistantCard key={agent.id} assistant={agent} onSelect={onChatWithAgent} onChatWithAssistant={onChatWithAgent} />
             ))}
           </div>

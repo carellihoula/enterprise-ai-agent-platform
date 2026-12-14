@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { queryKeys } from "@/lib/queryKeys";
@@ -14,13 +14,12 @@ import {
   deleteChatAttachment,
 } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
+import { rewindSession } from "@/lib/conversationApi";
 import { useRunStream } from "@/hooks/useRunStream";
 
 interface UseChatSessionOptions {
   modelConfig: ModelConfigState;
   activeAssistantId?: string;
-  /** Run the agent draft instead of its live version (editors testing changes). */
-  useDraft?: boolean;
   onSessionSelected?: () => void;
   onAssistantMatched?: (assistantId: string) => void;
 }
@@ -44,7 +43,6 @@ function hydrateMessages(detail: Session): Message[] {
 export function useChatSession({
   modelConfig,
   activeAssistantId,
-  useDraft = false,
   onSessionSelected,
   onAssistantMatched,
 }: UseChatSessionOptions) {
@@ -92,6 +90,12 @@ export function useChatSession({
         queryKey: queryKeys.sessions(activeWorkspaceId),
         exact: true,
       });
+      // [Context Panel] Each turn records a new breakdown of what it sent
+      if (currentSessionIdRef.current) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.sessionContext(activeWorkspaceId, currentSessionIdRef.current),
+        });
+      }
     },
     onRetry: () => retryRef.current(),
   });
@@ -132,6 +136,10 @@ export function useChatSession({
     onSessionSelected?.();
     setErrorMessage(null);
     const detailKey = queryKeys.sessionDetail(activeWorkspaceId, sessionId);
+    // [One Agent] Reopening a conversation brings back the agent it belongs to, at once
+    const listed = sessions.find((s) => s.id === sessionId);
+    const listedAgentId = listed?.agent_id ?? listed?.assistant_id;
+    if (listedAgentId) onAssistantMatched?.(listedAgentId);
 
     // [Instant Switch] A conversation opened before renders from the cache right away
     const cached = queryClient.getQueryData<Session>(detailKey);
@@ -153,9 +161,8 @@ export function useChatSession({
       if (runStream.isActive()) return;
       setMessages(hydrateMessages(detail));
       // [Sync] Update selected assistant if session was bound to an assistant
-      if (detail.assistant_id && onAssistantMatched) {
-        onAssistantMatched(detail.assistant_id);
-      }
+      const detailAgentId = detail.agent_id ?? detail.assistant_id;
+      if (detailAgentId && detailAgentId !== listedAgentId) onAssistantMatched?.(detailAgentId);
       // [Durable Runs] A turn still running (e.g. after a reload) is shown again live
       const runId = await fetchActiveRunId(sessionId);
       if (runId && currentSessionIdRef.current === sessionId && !runStream.isActive()) {
@@ -235,7 +242,11 @@ export function useChatSession({
     if (runStream.isActive()) runStream.stop();
   };
 
-  const handleSendMessage = async (content: string) => {
+  /**
+   * Sends a question. `attachmentsOverride` replaces the composer's pending files, for a
+   * question sent again with the files it had.
+   */
+  const handleSendMessage = async (content: string, attachmentsOverride?: ChatAttachment[]) => {
     let activeSessionId = currentSessionId;
 
     if (!activeSessionId) {
@@ -250,8 +261,8 @@ export function useChatSession({
       }
     }
 
-    const attachmentsToSend = [...pendingAttachments];
-    setPendingAttachments([]);
+    const attachmentsToSend = attachmentsOverride ?? [...pendingAttachments];
+    if (!attachmentsOverride) setPendingAttachments([]);
     const userMessage: Message = {
       role: "user",
       content,
@@ -283,19 +294,47 @@ export function useChatSession({
       systemInstruction: modelConfig.systemPrompt,
       baseUrl,
       attachmentIds: attachmentsToSend.map((a) => a.id),
-      useDraft,
     });
   };
 
-  const handleRetryLastMessage = () => {
-    const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
-    if (lastUserMsg) {
-      handleSendMessage(lastUserMsg.content);
+  /**
+   * Drops the conversation from the question at `index` onwards, then sends `content` in its
+   * place: the answer that follows replaces everything that came after it.
+   */
+  const resendFrom = async (index: number, content: string) => {
+    if (runStream.isActive() || messages[index]?.role !== "user") return;
+    let attachments = messages[index].attachments ?? [];
+    if (currentSessionId) {
+      try {
+        // [Persistence] The server keeps the turns too; local and server lists share positions
+        attachments = await rewindSession(currentSessionId, index);
+        if (attachments.length === 0) attachments = messages[index].attachments ?? [];
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not update the conversation.", "Chat Error");
+        return;
+      }
     }
+    setMessages((prev) => prev.slice(0, index));
+    await handleSendMessage(content, attachments);
   };
+
+  const handleRetryLastMessage = () => {
+    const index = messages.map((m) => m.role).lastIndexOf("user");
+    if (index >= 0) void resendFrom(index, messages[index].content);
+  };
+
+  // [Stable Callbacks] Memoized messages keep their first callbacks, so these delegate to the
+  // latest implementation instead of capturing a stale conversation
+  const latestRef = useRef({ retry: handleRetryLastMessage, resendFrom });
   useEffect(() => {
     retryRef.current = handleRetryLastMessage;
+    latestRef.current = { retry: handleRetryLastMessage, resendFrom };
   });
+  const handleRegenerate = useCallback(() => latestRef.current.retry(), []);
+  const handleEditMessage = useCallback(
+    (index: number, content: string) => void latestRef.current.resendFrom(index, content),
+    [],
+  );
 
   const handleApprovalDecision = async (decision: "approve" | "reject") => {
     if (!pendingApproval || isResolvingApproval) return;
@@ -374,7 +413,8 @@ export function useChatSession({
     handleDeleteSession,
     handleSendMessage,
     handleStopStreaming,
-    handleRetryLastMessage,
+    handleRetryLastMessage: handleRegenerate,
+    handleEditMessage,
     handleApprovalDecision,
     handleAttachFiles,
     handleRemoveAttachment,

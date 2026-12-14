@@ -17,6 +17,8 @@ from app.services.session_service import SessionService
 logger = logging.getLogger(__name__)
 
 _DEFAULT_PROMPT_BUDGET_TOKENS = 32000
+# [Public] Shown to users as the size of the context the history must fit in
+PROMPT_BUDGET_TOKENS = _DEFAULT_PROMPT_BUDGET_TOKENS
 _DEFAULT_MAX_HISTORY_TOKENS = 24000
 _MIN_HISTORY_TOKENS = 4000
 _CHARS_PER_TOKEN_ESTIMATE = 4

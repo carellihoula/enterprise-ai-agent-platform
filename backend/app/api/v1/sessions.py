@@ -17,6 +17,9 @@ from app.core.database import get_db
 from app.core.errors import DomainError
 from app.core.permissions import Permission
 from app.models.entities import ConversationSession
+from app.services.agent_runs import active_run_id
+from app.services.session_context import ContextResetTarget, reset_context
+from app.services.session_rewind import rewind_session
 from app.services.session_service import SessionService
 
 router = APIRouter(prefix="/sessions", tags=["Sessions"])
@@ -184,3 +187,187 @@ async def delete_session(
     if session.workspace_id != ctx.workspace_id or session.user_id != ctx.user_id:
         raise DomainError(f"Session with id '{session_id}' not found.", status_code=404)
     service.delete_session(session_id)
+
+
+class RewindSessionRequest(BaseModel):
+    """Request to drop a conversation from one of its questions onwards.
+
+    Attributes:
+        keep_count (int): Number of earliest messages to keep; the message at this position
+            must be a user question.
+    """
+
+    keep_count: int = Field(ge=0, description="Number of earliest messages to keep")
+
+
+class RewindSessionResponse(BaseModel):
+    """Result of a rewind.
+
+    Attributes:
+        attachments (list[AttachmentResponse]): Attachments of the rewound question, to send
+            with it again.
+    """
+
+    attachments: list[AttachmentResponse] = Field(default_factory=list)
+
+
+@router.post(
+    "/{session_id}/rewind", response_model=RewindSessionResponse, status_code=status.HTTP_200_OK
+)
+async def rewind_conversation(
+    session_id: str,
+    payload: RewindSessionRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.SESSIONS_WRITE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> RewindSessionResponse:
+    """Drops a conversation from one question onwards, to regenerate or edit that question.
+
+    Args:
+        session_id (str): Conversation UUID.
+        payload (RewindSessionRequest): How many earliest messages to keep.
+        ctx (AuthContext): Authenticated caller; must own the conversation.
+        db (Session): Database session.
+
+    Returns:
+        RewindSessionResponse: Attachments to send again with the question.
+
+    Raises:
+        DomainError: 404 if the conversation is not the caller's, 409 while a turn is still
+            running or when the cut does not start at a question.
+    """
+    session = SessionService(db).get_session(session_id)
+    if session.workspace_id != ctx.workspace_id or session.user_id != ctx.user_id:
+        raise DomainError(f"Session with id '{session_id}' not found.", status_code=404)
+    # [Race Guard] A running turn would persist its answer after the cut
+    if active_run_id(session_id, ctx.workspace_id, ctx.user_id):
+        raise DomainError("Wait for the current answer to finish first.", status_code=409)
+    kept = rewind_session(db, session, payload.keep_count)
+    return RewindSessionResponse(
+        attachments=[AttachmentResponse.model_validate(att) for att in kept]
+    )
+
+
+class ContextResetRequest(BaseModel):
+    """Request to clear a part of what the conversation sends to its agent.
+
+    Attributes:
+        target (str): "summary", "working_state" or "all" (start fresh).
+    """
+
+    target: ContextResetTarget
+
+
+class ConversationContextResponse(BaseModel):
+    """What a conversation sends to its agent.
+
+    Attributes:
+        snapshot (dict[str, Any] | None): Breakdown of the context sent with the latest turn.
+        rolling_summary (str | None): Current summary of older messages.
+        summary_message_count (int): Earliest messages folded into the summary.
+        working_state (dict[str, Any]): Facts kept from tool results.
+        total_messages (int): Messages in the conversation.
+        context_start (int): Earliest messages cleared from the context.
+    """
+
+    snapshot: dict[str, Any] | None
+    rolling_summary: str | None
+    summary_message_count: int
+    working_state: dict[str, Any]
+    total_messages: int
+    context_start: int
+
+
+def _owned_session(db: Session, session_id: str, ctx: AuthContext) -> ConversationSession:
+    """Loads a conversation of the caller, hiding other users' ones.
+
+    Args:
+        db (Session): Database session.
+        session_id (str): Conversation UUID.
+        ctx (AuthContext): Authenticated caller.
+
+    Returns:
+        ConversationSession: The conversation.
+
+    Raises:
+        DomainError: 404 if it does not exist or belongs to someone else.
+    """
+    session = SessionService(db).get_session(session_id)
+    if session.workspace_id != ctx.workspace_id or session.user_id != ctx.user_id:
+        raise DomainError(f"Session with id '{session_id}' not found.", status_code=404)
+    return session
+
+
+def _context_of(session: ConversationSession) -> ConversationContextResponse:
+    """Builds the context view of a conversation.
+
+    Args:
+        session (ConversationSession): The conversation.
+
+    Returns:
+        ConversationContextResponse: Latest snapshot and the current kept state.
+    """
+    return ConversationContextResponse(
+        snapshot=session.context_snapshot,
+        rolling_summary=session.rolling_summary,
+        summary_message_count=session.summary_message_count or 0,
+        working_state=session.working_state or {},
+        total_messages=len(session.messages),
+        context_start=session.context_start or 0,
+    )
+
+
+@router.get(
+    "/{session_id}/context",
+    response_model=ConversationContextResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_conversation_context(
+    session_id: str,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.SESSIONS_READ.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ConversationContextResponse:
+    """Shows what the conversation sends to its agent and how full that context is.
+
+    Args:
+        session_id (str): Conversation UUID.
+        ctx (AuthContext): Authenticated caller; must own the conversation.
+        db (Session): Database session.
+
+    Returns:
+        ConversationContextResponse: Latest snapshot and the current kept state.
+    """
+    return _context_of(_owned_session(db, session_id, ctx))
+
+
+@router.post(
+    "/{session_id}/context/reset",
+    response_model=ConversationContextResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def reset_conversation_context(
+    session_id: str,
+    payload: ContextResetRequest,
+    ctx: Annotated[AuthContext, Depends(require_permission(Permission.SESSIONS_WRITE.value))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ConversationContextResponse:
+    """Clears the summary, the working state, or the whole history from the context.
+
+    Args:
+        session_id (str): Conversation UUID.
+        payload (ContextResetRequest): Part to clear.
+        ctx (AuthContext): Authenticated caller; must own the conversation.
+        db (Session): Database session.
+
+    Returns:
+        ConversationContextResponse: The context after the reset.
+
+    Raises:
+        DomainError: 409 while a turn is still running.
+    """
+    session = _owned_session(db, session_id, ctx)
+    # [Race Guard] A running turn would write its summary and state after the reset
+    if active_run_id(session_id, ctx.workspace_id, ctx.user_id):
+        raise DomainError("Wait for the current answer to finish first.", status_code=409)
+    reset_context(db, session, payload.target)
+    db.refresh(session)
+    return _context_of(session)

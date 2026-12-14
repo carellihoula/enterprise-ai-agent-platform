@@ -16,7 +16,6 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.v1.agents import can_modify_agent
 from app.core.audit import record_audit_event
 from app.core.auth import AuthContext, get_auth_context, require_permission
 from app.core.config import get_settings
@@ -76,6 +75,7 @@ from app.services.observability import (
     start_turn_span,
     telemetry_scope,
 )
+from app.services.session_context import record_context_snapshot
 from app.services.session_service import SessionService
 from app.services.skills import build_skill_tools, with_skills_catalog
 from app.services.subagents import with_subagents_catalog
@@ -101,7 +101,6 @@ class ChatRequest(BaseModel):
         session_id (str | None): Optional conversation session UUID for message persistence.
         api_key (str | None): Optional client-provided API key for the selected provider.
         base_url (str | None): Optional client-provided custom base URL (e.g., Ollama or vLLM).
-        use_draft (bool): Run the agent draft instead of its published version; editors only.
     """
 
     messages: list[ChatMessage] = Field(
@@ -128,10 +127,6 @@ class ChatRequest(BaseModel):
     attachment_ids: list[str] = Field(
         default_factory=list,
         description="Optional uploaded attachment UUIDs attached to the latest user turn",
-    )
-    use_draft: bool = Field(
-        default=False,
-        description="Run the agent draft instead of its published version (editors only)",
     )
 
 
@@ -241,6 +236,7 @@ def _prepare_messages_context(
     agent_id: str | None = None,
     workspace_id: str | None = None,
     user_id: str | None = None,
+    memory_sink: list[Any] | None = None,
 ) -> tuple[list[ChatMessage], str | None, int]:
     """Prepares conversation history using the sentinel, long-term memory, working state, and summary.
 
@@ -255,10 +251,16 @@ def _prepare_messages_context(
         agent_id (str | None, optional): Active Agent UUID for long-term memory scoping.
         workspace_id (str | None, optional): Active workspace; scopes memories and sessions.
         user_id (str | None, optional): Active user; scopes memories and sessions.
+        memory_sink (list[Any] | None, optional): Receives the retrieved long-term memories,
+            for the context snapshot.
 
     Returns:
         tuple[list[ChatMessage], str | None, int]: Context messages array, validated session ID,
             and computed short-term history token budget.
+
+    Raises:
+        DomainError: 404 for another user's conversation, 409 when the conversation belongs to
+            another agent.
     """
     latest_user_query = next(
         (m.content for m in reversed(request_messages) if m.role == MessageRole.USER),
@@ -274,6 +276,8 @@ def _prepare_messages_context(
             user_id=user_id,
         )
         lt_block = format_long_term_memory_block(lt_memories)
+        if memory_sink is not None and lt_block:
+            memory_sink.extend(lt_memories)
     except Exception as exc:
         logger.warning(f"[LongTermMemory] Retrieval failed: {exc}")
 
@@ -302,6 +306,17 @@ def _prepare_messages_context(
         user_id and session.user_id != user_id
     ):
         raise DomainError(f"Session with id '{session_id}' not found.", status_code=404)
+    # [One Agent] A conversation keeps the agent it started with: another agent would inherit
+    # answers, tool results and documents produced under different instructions and access
+    if agent_id and session.agent_id and session.agent_id != agent_id:
+        raise DomainError(
+            message="This conversation belongs to another agent. Start a new conversation to talk to this one.",
+            error_code="CONVERSATION_AGENT_MISMATCH",
+            status_code=409,
+        )
+    if agent_id and not session.agent_id:
+        session.agent_id = agent_id
+        db.commit()
 
     historical_messages = [
         ChatMessage(role=MessageRole(m.role), content=m.content) for m in session.messages
@@ -326,8 +341,13 @@ def _prepare_messages_context(
         max_history_tokens=history_budget,
     )
     # [Tool Memory] What the tools found in the last turns, so the agent does not redo them
+    # [Start Fresh] Turns the user cleared from the context never come back through their tools
     tools_block = recent_tool_results_block(
-        [m.trace_steps or [] for m in session.messages if m.role == MessageRole.ASSISTANT.value]
+        [
+            m.trace_steps or []
+            for m in session.messages[session.context_start or 0 :]
+            if m.role == MessageRole.ASSISTANT.value
+        ]
     )
     if tools_block:
         full_messages = [ChatMessage(role=MessageRole.SYSTEM, content=tools_block), *full_messages]
@@ -735,7 +755,7 @@ def _resolve_target_agent(
 
 
 def _resolve_runtime(payload: ChatRequest, db: Session, ctx: AuthContext) -> RuntimeAgent | None:
-    """Resolves the configuration a chat turn runs: the agent's published version or draft.
+    """Resolves the configuration a chat turn runs: the agent's published version.
 
     A published version is authoritative: the model settings and prompt sent by the client
     (which mirror the editable draft) are replaced by the version's.
@@ -749,18 +769,19 @@ def _resolve_runtime(payload: ChatRequest, db: Session, ctx: AuthContext) -> Run
         RuntimeAgent | None: Resolved agent, or None for a chat without agent.
 
     Raises:
-        DomainError: 403 when a caller who cannot edit the agent asks for its draft.
+        DomainError: 409 when the agent has no published version yet.
     """
     agent = _resolve_target_agent(payload, db, workspace_id=ctx.workspace_id)
     if agent is None:
         return None
-    if payload.use_draft and not can_modify_agent(agent, ctx):
+    # [Release Gate] Chat only serves published versions; drafts are tested with evaluations
+    if agent.active_version_id is None:
         raise DomainError(
-            message="Only editors of this agent can test its draft.",
-            error_code="DRAFT_FORBIDDEN",
-            status_code=status.HTTP_403_FORBIDDEN,
+            message=f"'{agent.name}' is not published yet. Publish a version before chatting with it.",
+            error_code="AGENT_NOT_PUBLISHED",
+            status_code=status.HTTP_409_CONFLICT,
         )
-    runtime = resolve_runtime_agent(db, agent, use_draft=payload.use_draft)
+    runtime = resolve_runtime_agent(db, agent)
     if runtime.version_id is not None:
         frozen = runtime.agent
         payload.provider_name = frozen.provider_id
@@ -935,6 +956,7 @@ async def generate_chat(
         # [Planning] Agents with tools can keep a visible task list for multi-step work
         agent_tools.append(build_task_list_tool())
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
+    retrieved_memories: list[Any] = []
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,
         payload.session_id,
@@ -946,6 +968,7 @@ async def generate_chat(
         agent_id=target_agent.id if target_agent else None,
         workspace_id=ctx.workspace_id,
         user_id=ctx.user_id,
+        memory_sink=retrieved_memories,
     )
     _attach_files_to_last_user_message(
         db,
@@ -954,6 +977,19 @@ async def generate_chat(
         dlp_active=agent_policy.dlp_filter_active,
         workspace_id=ctx.workspace_id,
         user_id=ctx.user_id,
+    )
+    # [Context Panel] What this turn sends, part by part, for the conversation's Context tab
+    record_context_snapshot(
+        db,
+        target_session_id,
+        system_prompt=resolved_system_prompt,
+        tools=agent_tools,
+        full_messages=full_messages,
+        request_count=len(payload.messages),
+        memories=retrieved_memories,
+        history_budget=history_budget,
+        max_output_tokens=payload.max_tokens,
+        model_name=payload.model_name,
     )
 
     # [Tracing] Root span of the turn; LLM and tool spans attach to it via the telemetry context
@@ -1120,6 +1156,7 @@ async def stream_chat(
         # [Planning] Agents with tools can keep a visible task list for multi-step work
         agent_tools.append(build_task_list_tool())
     _inject_spreadsheet_tool_if_needed(db, payload.session_id, payload.attachment_ids, agent_tools)
+    retrieved_memories: list[Any] = []
     full_messages, target_session_id, history_budget = _prepare_messages_context(
         payload.messages,
         payload.session_id,
@@ -1131,6 +1168,7 @@ async def stream_chat(
         agent_id=target_agent.id if target_agent else None,
         workspace_id=ctx.workspace_id,
         user_id=ctx.user_id,
+        memory_sink=retrieved_memories,
     )
     _attach_files_to_last_user_message(
         db,
@@ -1139,6 +1177,19 @@ async def stream_chat(
         dlp_active=agent_policy.dlp_filter_active,
         workspace_id=ctx.workspace_id,
         user_id=ctx.user_id,
+    )
+    # [Context Panel] What this turn sends, part by part, for the conversation's Context tab
+    record_context_snapshot(
+        db,
+        target_session_id,
+        system_prompt=resolved_system_prompt,
+        tools=agent_tools,
+        full_messages=full_messages,
+        request_count=len(payload.messages),
+        memories=retrieved_memories,
+        history_budget=history_budget,
+        max_output_tokens=payload.max_tokens,
+        model_name=payload.model_name,
     )
 
     # [Session Scope] Resolved before the run starts: the request DB session closes with it
