@@ -9,6 +9,8 @@ export interface UserSummary {
   email: string;
   full_name?: string | null;
   is_superadmin: boolean;
+  /** Operator, or owner/admin of the self-hosted organization: sees Settings > Instance. */
+  is_instance_admin?: boolean;
   auth_provider: string;
   has_password?: boolean;
 }

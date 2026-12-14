@@ -26,6 +26,8 @@ from app.api.v1.models import router as models_router
 from app.api.v1.observability import router as observability_router
 from app.api.v1.observability_pricing import router as observability_pricing_router
 from app.api.v1.runs import router as runs_router
+from app.api.v1.scim import router as scim_router
+from app.api.v1.scim import scim_error_response
 from app.api.v1.sessions import router as sessions_router
 from app.api.v1.setup import router as setup_router
 from app.api.v1.skills import router as skills_router
@@ -41,6 +43,7 @@ from app.services.knowledge.ingestion import (
     purge_vision_cache_periodically,
     resume_pending_ingestions,
 )
+from app.services.scim_users import ScimRequestError
 
 # [Initialization] Load global settings singleton
 settings = get_settings()
@@ -91,6 +94,8 @@ app.add_middleware(
 # [Security] Register rate limiter state and domain exception handlers
 app.state.limiter = limiter
 register_exception_handlers(app)
+# [SCIM] Directories expect errors in the SCIM format, not the platform's own
+app.add_exception_handler(ScimRequestError, scim_error_response)
 
 # [Routing] Include API v1 routers
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
@@ -99,6 +104,7 @@ app.include_router(chat_router, prefix=settings.api_v1_prefix)
 app.include_router(runs_router, prefix=settings.api_v1_prefix)
 app.include_router(setup_router, prefix=settings.api_v1_prefix)
 app.include_router(instance_admin_router, prefix=settings.api_v1_prefix)
+app.include_router(scim_router, prefix=settings.api_v1_prefix)
 app.include_router(sessions_router, prefix=settings.api_v1_prefix)
 app.include_router(agents_router, prefix=settings.api_v1_prefix)
 app.include_router(agent_versions_router, prefix=settings.api_v1_prefix)

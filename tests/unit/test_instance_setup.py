@@ -20,8 +20,12 @@ def _payload(email: str) -> dict[str, str]:
     }
 
 
-def test_setup_is_refused_outside_self_hosted(api_client: TestClient) -> None:
+def test_setup_is_refused_outside_self_hosted(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A SaaS instance never offers the first-run setup."""
+    # [Isolation] The developer's .env may run the instance in either mode
+    monkeypatch.setenv("DEPLOYMENT_MODE", "saas")
     response = api_client.post("/api/v1/auth/setup", json=_payload("x@example.com"))
     assert response.status_code == 404
     assert api_client.get("/api/v1/auth/bootstrap-status").json()["needs_setup"] is False

@@ -135,6 +135,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   useEffect(() => {
+    // [Least Privilege] Rights removed elsewhere: a 403 from the instance API means this
+    // account is no longer an administrator, so the stale profile and cached data must go
+    return queryClient.getQueryCache().subscribe((event) => {
+      const { query } = event;
+      if (event.type !== "updated" || query.queryKey[0] !== "instance") return;
+      const error = query.state.error as { status?: number } | null;
+      if (query.state.status === "error" && error?.status === 403) {
+        queryClient.removeQueries({ queryKey: ["instance"] });
+        void syncFromMe().catch(() => undefined);
+      }
+    });
+  }, [queryClient, syncFromMe]);
+
+  useEffect(() => {
+    // [Least Privilege] Instance data cached while an administrator never outlives the rights
+    if (user && !user.is_instance_admin) queryClient.removeQueries({ queryKey: ["instance"] });
+  }, [queryClient, user]);
+
+  useEffect(() => {
     setOnUnauthorizedCallback(() => {
       resetLocalState();
     });

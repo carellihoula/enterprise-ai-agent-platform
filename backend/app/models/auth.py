@@ -38,6 +38,14 @@ class User(Base):
         is_superadmin (bool): Platform-wide administrator flag (enabled manually by operator).
         auth_provider (str): Identity source (`local` or `oidc`).
         external_subject (str | None): OIDC `sub` identifier when federated.
+        scim_external_id (str | None): Identifier of the person in the company directory, set
+            when the account is provisioned through SCIM.
+        scim_user_name (str | None): SCIM userName the directory gave the account (often the
+            sign-in name, which can differ from the email).
+        scim_profile (dict[str, Any] | None): Name, display name and emails as the directory
+            sent them, returned unchanged; other directory attributes are not kept.
+        scim_deprovisioned_at (datetime | None): When the directory deleted the account; it is
+            kept, deactivated, but no longer visible to the directory.
         token_version (int): Monotonic counter allowing instant JWT invalidation across devices.
         created_at (datetime): Account creation timestamp.
         last_login_at (datetime | None): Timestamp of the most recent successful login.
@@ -62,6 +70,12 @@ class User(Base):
         String(32), nullable=False, default="local", server_default="local"
     )
     external_subject: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    scim_external_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    scim_user_name: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    scim_profile: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    scim_deprovisioned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     token_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )

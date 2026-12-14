@@ -1,21 +1,29 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSmtpSettings, getSsoSettings } from "@/lib/instanceApi";
+import { useAuth } from "@/contexts/AuthContext";
 import { queryKeys } from "@/lib/queryKeys";
 import { InstanceStatusPanel } from "./InstanceStatusPanel";
 import { InstanceUsersList } from "./InstanceUsersList";
+import { ScimSettingsSection } from "./ScimSettingsSection";
 import { SmtpSettingsForm } from "./SmtpSettingsForm";
 import { SsoSettingsForm } from "./SsoSettingsForm";
 
 /**
- * Instance administration: system status, sign-in, email server and accounts.
+ * Instance administration: system status, sign-in, email server, directory provisioning
+ * and accounts.
  *
  * Returns:
  *   React.ReactElement: The tab content.
  */
 export const InstanceSettingsTab: React.FC = () => {
+  const { refreshProfile } = useAuth();
+  // [Fresh Rights] The profile loaded at sign-in may predate a removal of admin rights
+  useEffect(() => {
+    void refreshProfile().catch(() => undefined);
+  }, [refreshProfile]);
   // [Staleness] Forms seed from the cache once; never refetch behind unsaved edits
   const sso = useQuery({ queryKey: queryKeys.instanceSso(), queryFn: getSsoSettings, staleTime: Infinity });
   const smtp = useQuery({ queryKey: queryKeys.instanceSmtp(), queryFn: getSmtpSettings, staleTime: Infinity });
@@ -27,6 +35,7 @@ export const InstanceSettingsTab: React.FC = () => {
       {failure && <p className="text-xs text-red-700">{failure.message}</p>}
       {sso.data && <SsoSettingsForm initial={sso.data} />}
       {smtp.data && <SmtpSettingsForm initial={smtp.data} />}
+      <ScimSettingsSection />
       <InstanceUsersList />
     </div>
   );

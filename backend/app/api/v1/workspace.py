@@ -34,6 +34,8 @@ from app.models.auth import (
     WorkspaceInvitation,
     WorkspaceMember,
 )
+from app.services.account_lifecycle import remove_from_workspace
+from app.services.admin_rights import notify_admin_change
 from app.services.email_service import send_workspace_invitation_email
 from app.services.workspace_policy import ensure_collaborative_workspace
 
@@ -265,7 +267,12 @@ def update_member_role(
     ctx: Annotated[AuthContext, Depends(require_permission(Permission.MEMBERS_MANAGE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> WorkspaceMemberResponse:
-    """Updates a member's RBAC role and immediately invalidates their cached permissions."""
+    """Updates a member's role; it applies on their next request.
+
+    Making someone owner or admin, or taking it away, is emailed to the workspace's other
+    owners and admins. In the self-hosted organization, owners and admins also administer the
+    instance (Settings > Instance).
+    """
     _ensure_same_workspace(ctx, workspace_id)
     new_role = payload.role.strip().lower()
     if new_role not in _VALID_ROLES:
@@ -286,6 +293,9 @@ def update_member_role(
         raise DomainError("Workspace member not found.", status_code=404)
 
     mem, user = pair
+    # [Hierarchy] An admin must not demote the owners who can remove them
+    if mem.role == WorkspaceRole.OWNER.value and ctx.role != WorkspaceRole.OWNER.value:
+        raise DomainError("Only a workspace owner can change an owner's role.", status_code=403)
     if mem.role == WorkspaceRole.OWNER.value and new_role != WorkspaceRole.OWNER.value:
         owner_count = (
             db.query(WorkspaceMember)
@@ -312,6 +322,7 @@ def update_member_role(
     )
     db.commit()
     auth_cache.invalidate_auth_context(member_user_id, workspace_id)
+    notify_admin_change(db, workspace_id, user, ctx.user_id, old_role, new_role)
 
     return WorkspaceMemberResponse(
         user_id=user.id,
@@ -330,42 +341,30 @@ def remove_member(
     ctx: Annotated[AuthContext, Depends(require_permission(Permission.MEMBERS_MANAGE.value))],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
-    """Removes a member from the workspace and invalidates their cached permissions."""
-    _ensure_same_workspace(ctx, workspace_id)
-    mem = (
-        db.query(WorkspaceMember)
-        .filter(
-            WorkspaceMember.workspace_id == workspace_id,
-            WorkspaceMember.user_id == member_user_id,
-        )
-        .first()
-    )
-    if not mem:
-        raise DomainError("Workspace member not found.", status_code=404)
-    if mem.role == WorkspaceRole.OWNER.value:
-        owner_count = (
-            db.query(WorkspaceMember)
-            .filter(
-                WorkspaceMember.workspace_id == workspace_id,
-                WorkspaceMember.role == WorkspaceRole.OWNER.value,
-            )
-            .count()
-        )
-        if owner_count <= 1:
-            raise DomainError("Cannot remove the sole owner of a workspace.", status_code=400)
+    """Removes someone from the workspace, as when they leave the company that owns it.
 
-    db.delete(mem)
-    record_audit_event(
-        db=db,
-        action="member.remove",
-        workspace_id=workspace_id,
+    Their membership, groups, API keys for this workspace and running agents end at once, and
+    their agents, skills, knowledge bases and MCP servers go to the workspace owner (or an
+    active admin). Their account and other workspaces are untouched.
+
+    Args:
+        workspace_id (str): The workspace.
+        member_user_id (str): Person to remove.
+        request (Request): Incoming request, for the audit log.
+        ctx (AuthContext): Caller, with members:manage.
+        db (Session): Database session.
+
+    Raises:
+        DomainError: 404 for a non-member, 400 for the sole owner.
+    """
+    _ensure_same_workspace(ctx, workspace_id)
+    remove_from_workspace(
+        db,
+        workspace_id,
+        member_user_id,
         actor_user_id=ctx.user_id,
-        resource_type="user",
-        resource_id=member_user_id,
         ip_address=request.client.host if request.client else None,
     )
-    db.commit()
-    auth_cache.invalidate_auth_context(member_user_id, workspace_id)
 
 
 @router.post(

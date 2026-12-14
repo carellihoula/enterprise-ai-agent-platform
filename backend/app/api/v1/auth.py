@@ -48,6 +48,7 @@ from app.models.entities import (
     ConversationSession,
     McpServer,
 )
+from app.services.admin_rights import is_instance_admin
 from app.services.email_service import send_password_reset_email, send_verification_email
 from app.services.instance import instance_needs_setup, instance_organization, oidc_redirect_uri
 from app.services.instance_settings import sso_config
@@ -99,6 +100,10 @@ class UserSummary(BaseModel):
     email: str
     full_name: str | None = None
     is_superadmin: bool
+    is_instance_admin: bool = Field(
+        default=False,
+        description="Operator, or owner/admin of the self-hosted organization: sees Settings > Instance.",
+    )
     auth_provider: str
     has_password: bool = False
 
@@ -663,6 +668,8 @@ def get_me(
             email=ctx.email,
             full_name=full_name,
             is_superadmin=ctx.is_superadmin,
+            is_instance_admin=ctx.auth_method == "jwt"
+            and is_instance_admin(db, ctx.user_id, ctx.is_superadmin),
             auth_provider=provider_name,
             has_password=has_password,
         ),
@@ -705,6 +712,7 @@ def update_my_profile(
             email=user.email,
             full_name=user.full_name,
             is_superadmin=user.is_superadmin,
+            is_instance_admin=is_instance_admin(db, user.id, user.is_superadmin),
             auth_provider=user.auth_provider,
             has_password=bool(user.password_hash),
         ),
@@ -960,6 +968,26 @@ def _get_social_oauth_config(provider: str) -> dict[str, str] | None:
     return None
 
 
+def _ensure_active(user: User) -> None:
+    """Refuses single sign-on for a deactivated account.
+
+    The identity provider may still know the person (or not yet have removed them); the
+    platform's own deactivation wins.
+
+    Args:
+        user (User): Account the provider matched.
+
+    Raises:
+        DomainError: 403 when the account is deactivated.
+    """
+    if not user.is_active:
+        raise DomainError(
+            "This account is deactivated. Contact your administrator.",
+            error_code="USER_INACTIVE",
+            status_code=403,
+        )
+
+
 def _complete_oauth_login(
     db: Session,
     request: Request,
@@ -994,6 +1022,7 @@ def _complete_oauth_login(
         db.flush()
         db.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role=WorkspaceRole.OWNER.value))
     else:
+        _ensure_active(user)
         if not user.email_verified:
             # [Security] Neutralize any unverified local password when a verified OAuth provider claims the email
             user.email_verified = True
@@ -1315,6 +1344,7 @@ async def oidc_callback(
         db.flush()
         db.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role=WorkspaceRole.OWNER.value))
     else:
+        _ensure_active(user)
         if not user.email_verified:
             user.email_verified = True
             user.password_hash = None

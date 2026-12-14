@@ -238,7 +238,7 @@ export const WorkspaceMembersTab: React.FC<WorkspaceMembersTabProps> = ({
                   onClick={() =>
                     confirm.ask({
                       title: `Remove ${m.full_name || m.email}?`,
-                      description: "They lose access to this workspace and its agents. You can invite them again later.",
+                      description: "They lose access to this workspace at once. Their agents go to the workspace owner.",
                       confirmLabel: "Remove",
                       onConfirm: () => handleRemove(m.user_id),
                     })

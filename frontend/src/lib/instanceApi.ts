@@ -6,8 +6,10 @@ import { API_BASE_URL, apiFetch } from "@/lib/api";
 import type {
   CheckResult,
   InstanceStatus,
+  DeactivationResult,
   InstanceUser,
   ResetLink,
+  ScimSettings,
   SmtpSettings,
   SmtpSettingsResponse,
   SsoSettings,
@@ -15,6 +17,16 @@ import type {
 } from "@/types/instance";
 
 const BASE = `${API_BASE_URL}/admin/instance`;
+
+/** Error from an instance administration request, with its HTTP status (403: not an admin). */
+export class InstanceApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * Sends a request and returns the parsed JSON, throwing the server message on failure.
@@ -33,7 +45,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       // [Non-JSON Error] Keep the generic message when the body is not JSON
     }
-    throw new Error(message);
+    throw new InstanceApiError(message, res.status);
   }
   return res.json();
 }
@@ -50,3 +62,10 @@ export const testSmtp = () => call<CheckResult>("/smtp/test", { method: "POST" }
 export const listInstanceUsers = () => call<InstanceUser[]>("/users");
 export const createResetLink = (userId: string) =>
   call<ResetLink>(`/users/${userId}/password-reset-link`, { method: "POST" });
+export const deactivateUser = (userId: string) =>
+  call<DeactivationResult>(`/users/${userId}/deactivate`, { method: "POST" });
+export const reactivateUser = (userId: string) =>
+  call<InstanceUser>(`/users/${userId}/reactivate`, { method: "POST" });
+export const getScimSettings = () => call<ScimSettings>("/scim");
+export const createScimToken = () => call<ScimSettings>("/scim/token", { method: "POST" });
+export const revokeScimToken = () => call<ScimSettings>("/scim/token", { method: "DELETE" });

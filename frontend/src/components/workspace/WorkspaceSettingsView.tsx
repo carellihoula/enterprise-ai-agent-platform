@@ -36,7 +36,9 @@ export const WorkspaceSettingsView: React.FC = () => {
   const canReadAudit = hasPermission("audit:read");
   // [Workspace Type] Personal workspaces have no collaborators, hence no groups or invites
   const isPersonal = activeWorkspace.plan_tier === "personal";
-  const isInstanceAdmin = user.is_superadmin;
+  const isInstanceAdmin = Boolean(user.is_instance_admin);
+  // [Lost Rights] Never leave an admin-only tab selected once the rights are gone
+  const shownTab = activeSubTab === "instance" && !isInstanceAdmin ? "members" : activeSubTab;
 
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-6">
@@ -85,14 +87,14 @@ export const WorkspaceSettingsView: React.FC = () => {
       <div className="space-y-4 w-full">
         <TabsList>
           <TabsTrigger
-            active={activeSubTab === "members"}
+            active={shownTab === "members"}
             onClick={() => setActiveSubTab("members")}
           >
             Members &amp; Roles
           </TabsTrigger>
           {!isPersonal && (
             <TabsTrigger
-              active={activeSubTab === "groups"}
+              active={shownTab === "groups"}
               onClick={() => setActiveSubTab("groups")}
             >
               Groups
@@ -100,7 +102,7 @@ export const WorkspaceSettingsView: React.FC = () => {
           )}
           {canManageApiKeys && (
             <TabsTrigger
-              active={activeSubTab === "apikeys"}
+              active={shownTab === "apikeys"}
               onClick={() => setActiveSubTab("apikeys")}
             >
               API Keys
@@ -108,7 +110,7 @@ export const WorkspaceSettingsView: React.FC = () => {
           )}
           {canReadAudit && (
             <TabsTrigger
-              active={activeSubTab === "audit"}
+              active={shownTab === "audit"}
               onClick={() => setActiveSubTab("audit")}
             >
               Audit Logs
@@ -116,7 +118,7 @@ export const WorkspaceSettingsView: React.FC = () => {
           )}
           {isInstanceAdmin && (
             <TabsTrigger
-              active={activeSubTab === "instance"}
+              active={shownTab === "instance"}
               onClick={() => setActiveSubTab("instance")}
             >
               Instance
@@ -124,7 +126,7 @@ export const WorkspaceSettingsView: React.FC = () => {
           )}
         </TabsList>
 
-        {activeSubTab === "members" && (
+        {shownTab === "members" && (
           <WorkspaceMembersTab
             workspaceId={activeWorkspaceId}
             currentUserId={user.id}
@@ -133,22 +135,22 @@ export const WorkspaceSettingsView: React.FC = () => {
           />
         )}
 
-        {activeSubTab === "groups" && !isPersonal && (
+        {shownTab === "groups" && !isPersonal && (
           <WorkspaceGroupsTab
             workspaceId={activeWorkspaceId}
             canManageGroups={canManageGroups}
           />
         )}
 
-        {activeSubTab === "apikeys" && canManageApiKeys && (
+        {shownTab === "apikeys" && canManageApiKeys && (
           <WorkspaceApiKeysTab workspaceId={activeWorkspaceId} />
         )}
 
-        {activeSubTab === "audit" && canReadAudit && (
+        {shownTab === "audit" && canReadAudit && (
           <WorkspaceAuditTab workspaceId={activeWorkspaceId} />
         )}
 
-        {activeSubTab === "instance" && isInstanceAdmin && <InstanceSettingsTab />}
+        {shownTab === "instance" && isInstanceAdmin && <InstanceSettingsTab />}
       </div>
     </div>
   );

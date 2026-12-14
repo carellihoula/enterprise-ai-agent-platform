@@ -21,8 +21,14 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import DomainError
 from app.models.auth import User
+from app.services.account_lifecycle import deactivate_account, reactivate_account
+from app.services.admin_rights import (
+    instance_admin_ids,
+    is_instance_admin,
+    managed_account_ids,
+)
 from app.services.email_service import send_email
-from app.services.instance import oidc_redirect_uri
+from app.services.instance import instance_organization, oidc_redirect_uri
 from app.services.instance_settings import (
     SMTP_SECTION,
     SSO_SECTION,
@@ -38,6 +44,7 @@ from app.services.instance_status import (
     database_status,
     storage_status,
 )
+from app.services.scim_tokens import create_scim_token, revoke_scim_token, scim_token_status
 
 router = APIRouter(prefix="/admin/instance", tags=["Instance Administration"])
 
@@ -46,24 +53,45 @@ _RESET_LINK_TTL_SECONDS = 86400
 
 def require_instance_admin(
     ctx: Annotated[AuthContext, Depends(get_auth_context)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> AuthContext:
-    """Allows only instance administrators.
+    """Allows only instance administrators: the operator, or a self-hosted company's owners
+    and admins.
 
     Args:
         ctx (AuthContext): Caller.
+        db (Session): Database session.
 
     Returns:
         AuthContext: The caller, when allowed.
 
     Raises:
-        DomainError: 403 for anyone else.
+        DomainError: 403 for anyone else, and for API keys.
     """
-    if not ctx.is_superadmin:
+    # [Interactive Only] A leaked API key must never reach instance-wide settings
+    if ctx.auth_method != "jwt" or not is_instance_admin(db, ctx.user_id, ctx.is_superadmin):
         raise DomainError("Only instance administrators can do this.", status_code=403)
     return ctx
 
 
 AdminContext = Annotated[AuthContext, Depends(require_instance_admin)]
+
+
+def _ensure_managed(db: Session, ctx: AuthContext, user_id: str) -> None:
+    """Refuses to act on an account outside the administrator's company.
+
+    Args:
+        db (Session): Database session.
+        ctx (AuthContext): Instance administrator.
+        user_id (str): Target account.
+
+    Raises:
+        DomainError: 404 when the account is not one the administrator manages.
+    """
+    managed = managed_account_ids(db, ctx.is_superadmin)
+    # [Tenant Boundary] Same answer as an unknown account: never confirm who exists elsewhere
+    if managed is not None and user_id not in managed:
+        raise DomainError("Account not found.", status_code=404)
 
 
 class ComponentDto(BaseModel):
@@ -138,8 +166,30 @@ class InstanceUser(BaseModel):
     full_name: str | None
     is_admin: bool
     is_active: bool
+    email_verified: bool
     auth_provider: str
     last_login_at: datetime | None
+
+
+class DeactivationRequest(BaseModel):
+    """Options for deactivating an account."""
+
+    transfer_work: bool = Field(
+        default=True,
+        description="Hand their agents, skills, knowledge bases and MCP servers to each "
+        "workspace's owner (or an active admin).",
+    )
+
+
+class DeactivationResponse(BaseModel):
+    """Result of deactivating an account: what was cut off and handed over."""
+
+    user: InstanceUser
+    sessions_closed: int
+    api_keys_revoked: int
+    runs_stopped: int
+    items_transferred: int
+    items_kept: int
 
 
 class ResetLinkResponse(BaseModel):
@@ -365,7 +415,8 @@ def test_smtp(ctx: AdminContext, db: Annotated[Session, Depends(get_db)]) -> Che
 
 @router.get("/users", response_model=list[InstanceUser])
 def list_users(ctx: AdminContext, db: Annotated[Session, Depends(get_db)]) -> list[InstanceUser]:
-    """Lists every account of the instance.
+    """Lists the accounts the administrator manages: every account for the operator, the
+    company's members for a company administrator.
 
     Args:
         ctx (AuthContext): Instance administrator.
@@ -374,19 +425,109 @@ def list_users(ctx: AdminContext, db: Annotated[Session, Depends(get_db)]) -> li
     Returns:
         list[InstanceUser]: Accounts, most recent first.
     """
-    users = db.query(User).order_by(User.created_at.desc()).all()
-    return [
-        InstanceUser(
-            id=user.id,
-            email=user.email,
-            full_name=user.full_name,
-            is_admin=user.is_superadmin,
-            is_active=user.is_active,
-            auth_provider=user.auth_provider,
-            last_login_at=user.last_login_at,
-        )
-        for user in users
-    ]
+    query = db.query(User).order_by(User.created_at.desc())
+    managed = managed_account_ids(db, ctx.is_superadmin)
+    if managed is not None:
+        query = query.filter(User.id.in_(managed))
+    users = query.all()
+    admins = instance_admin_ids(db)
+    return [_instance_user(user, user.id in admins) for user in users]
+
+
+def _instance_user(user: User, is_admin: bool) -> InstanceUser:
+    """Builds the administration view of an account.
+
+    Args:
+        user (User): The account.
+        is_admin (bool): Whether it administers the instance.
+
+    Returns:
+        InstanceUser: Its public fields.
+    """
+    return InstanceUser(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        is_admin=is_admin,
+        is_active=user.is_active,
+        email_verified=user.email_verified,
+        auth_provider=user.auth_provider,
+        last_login_at=user.last_login_at,
+    )
+
+
+@router.post("/users/{user_id}/deactivate", response_model=DeactivationResponse)
+def deactivate_user(
+    user_id: str,
+    request: Request,
+    ctx: AdminContext,
+    db: Annotated[Session, Depends(get_db)],
+    payload: DeactivationRequest | None = None,
+) -> DeactivationResponse:
+    """Blocks an account and ends its sessions, API keys and running agents.
+
+    Args:
+        user_id (str): Account to deactivate.
+        request (Request): Incoming request, for the audit log.
+        ctx (AuthContext): Instance administrator.
+        db (Session): Database session.
+        payload (DeactivationRequest | None, optional): Options; work is transferred by default.
+
+    Returns:
+        DeactivationResponse: The account, what was cut off and what was handed over.
+
+    Raises:
+        DomainError: 404 for an unknown account, 400 for one's own account or the last
+            active administrator.
+    """
+    _ensure_managed(db, ctx, user_id)
+    summary = deactivate_account(
+        db,
+        user_id,
+        actor_user_id=ctx.user_id,
+        actor_workspace_id=ctx.workspace_id,
+        ip_address=request.client.host if request.client else None,
+        transfer_work=payload.transfer_work if payload else True,
+    )
+    user = db.get(User, user_id)
+    assert user is not None
+    return DeactivationResponse(
+        user=_instance_user(user, user.id in instance_admin_ids(db)),
+        sessions_closed=summary.sessions_closed,
+        api_keys_revoked=summary.api_keys_revoked,
+        runs_stopped=summary.runs_stopped,
+        items_transferred=summary.items_transferred,
+        items_kept=summary.items_kept,
+    )
+
+
+@router.post("/users/{user_id}/reactivate", response_model=InstanceUser)
+def reactivate_user(
+    user_id: str, request: Request, ctx: AdminContext, db: Annotated[Session, Depends(get_db)]
+) -> InstanceUser:
+    """Lets a deactivated account sign in again.
+
+    Args:
+        user_id (str): Account to reactivate.
+        request (Request): Incoming request, for the audit log.
+        ctx (AuthContext): Instance administrator.
+        db (Session): Database session.
+
+    Returns:
+        InstanceUser: The reactivated account.
+
+    Raises:
+        DomainError: 404 for an unknown account.
+    """
+    _ensure_managed(db, ctx, user_id)
+    user = reactivate_account(
+        db,
+        user_id,
+        actor_user_id=ctx.user_id,
+        actor_workspace_id=ctx.workspace_id,
+        ip_address=request.client.host if request.client else None,
+    )
+    return _instance_user(user, user.id in instance_admin_ids(db))
 
 
 @router.post("/users/{user_id}/password-reset-link", response_model=ResetLinkResponse)
@@ -407,6 +548,7 @@ def create_reset_link(
     Raises:
         DomainError: 404 for an unknown account, 400 for a single sign-on account.
     """
+    _ensure_managed(db, ctx, user_id)
     user = db.get(User, user_id)
     if user is None:
         raise DomainError("Account not found.", status_code=404)
@@ -434,3 +576,113 @@ def create_reset_link(
     return ResetLinkResponse(
         url=f"{base}/?reset_token={raw_token}", expires_in_hours=_RESET_LINK_TTL_SECONDS // 3600
     )
+
+
+class ScimSettingsResponse(BaseModel):
+    """Directory provisioning (SCIM) settings."""
+
+    enabled: bool
+    available: bool = Field(
+        description="False without a self-hosted organization for provisioned people to join."
+    )
+    created_at: str | None
+    base_url: str
+    token: str | None = Field(default=None, description="Shown once, right after creation.")
+
+
+def _scim_settings(db: Session, token: str | None = None) -> ScimSettingsResponse:
+    """Builds the SCIM settings shown to administrators.
+
+    Args:
+        db (Session): Database session.
+        token (str | None, optional): A token just created, to show once. Defaults to None.
+
+    Returns:
+        ScimSettingsResponse: Status, the URL to give the directory, and the new token if any.
+    """
+    settings = get_settings()
+    status = scim_token_status()
+    return ScimSettingsResponse(
+        enabled=status.enabled,
+        available=instance_organization(db) is not None,
+        created_at=status.created_at,
+        base_url=f"{settings.frontend_url.rstrip('/')}{settings.api_v1_prefix}/scim/v2",
+        token=token,
+    )
+
+
+@router.get("/scim", response_model=ScimSettingsResponse)
+def get_scim_settings(
+    ctx: AdminContext, db: Annotated[Session, Depends(get_db)]
+) -> ScimSettingsResponse:
+    """Shows whether the company directory can provision accounts.
+
+    Args:
+        ctx (AuthContext): Instance administrator.
+        db (Session): Database session.
+
+    Returns:
+        ScimSettingsResponse: Status and the URL to give the directory.
+    """
+    return _scim_settings(db)
+
+
+@router.post("/scim/token", response_model=ScimSettingsResponse)
+def create_scim_settings_token(
+    request: Request, ctx: AdminContext, db: Annotated[Session, Depends(get_db)]
+) -> ScimSettingsResponse:
+    """Creates the token the directory uses, replacing any previous one.
+
+    Args:
+        request (Request): Incoming request, for the audit log.
+        ctx (AuthContext): Instance administrator.
+        db (Session): Database session.
+
+    Returns:
+        ScimSettingsResponse: Settings with the new token, shown only in this response.
+
+    Raises:
+        DomainError: 400 without a self-hosted organization, where provisioning cannot work.
+    """
+    # [No Dead Token] Every directory request would fail without an organization to join
+    if instance_organization(db) is None:
+        raise DomainError(
+            "Directory provisioning needs a self-hosted organization.",
+            error_code="SCIM_UNAVAILABLE",
+        )
+    token = create_scim_token(ctx.user_id)
+    record_audit_event(
+        db=db,
+        action="instance.scim_token_create",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        ip_address=request.client.host if request.client else None,
+        commit=True,
+    )
+    return _scim_settings(db, token)
+
+
+@router.delete("/scim/token", response_model=ScimSettingsResponse)
+def revoke_scim_settings_token(
+    request: Request, ctx: AdminContext, db: Annotated[Session, Depends(get_db)]
+) -> ScimSettingsResponse:
+    """Revokes the directory token: provisioning stops until a new one is created.
+
+    Args:
+        request (Request): Incoming request, for the audit log.
+        ctx (AuthContext): Instance administrator.
+        db (Session): Database session.
+
+    Returns:
+        ScimSettingsResponse: Settings, now disabled.
+    """
+    revoke_scim_token(ctx.user_id)
+    record_audit_event(
+        db=db,
+        action="instance.scim_token_revoke",
+        workspace_id=ctx.workspace_id,
+        actor_user_id=ctx.user_id,
+        ip_address=request.client.host if request.client else None,
+        commit=True,
+    )
+    return _scim_settings(db)

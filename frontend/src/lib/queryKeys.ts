@@ -70,4 +70,5 @@ export const queryKeys = {
   instanceSso: () => ["instance", "sso"] as const,
   instanceSmtp: () => ["instance", "smtp"] as const,
   instanceUsers: () => ["instance", "users"] as const,
+  instanceScim: () => ["instance", "scim"] as const,
 };

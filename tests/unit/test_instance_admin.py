@@ -190,3 +190,225 @@ def test_sso_refuses_accounts_outside_the_allowed_domains(
     assert response.status_code == 403
     with SessionLocal() as db:
         assert db.query(User).filter(User.email == "mallory@outsider.com").first() is None
+
+
+def test_deactivating_an_account_cuts_every_way_in() -> None:
+    """A deactivated person loses their session, refresh token, API keys and password sign-in."""
+    from app.core.auth import create_access_token, generate_api_key, issue_refresh_token
+    from app.models.auth import ApiKey, RefreshToken, WorkspaceMember
+    from app.models.entities import Agent
+    from tests.conftest import ensure_test_tenant_in_db
+
+    admin_ctx = ensure_test_tenant_in_db(SessionLocal)
+    ws_id = admin_ctx.workspace_id
+    email = f"leaver-{uuid.uuid4().hex[:8]}@example.com"
+    password = "Leaver-password-123"
+    with SessionLocal() as db:
+        user = User(
+            email=email,
+            password_hash=hash_password(password),
+            auth_provider="local",
+            email_verified=True,
+        )
+        db.add(user)
+        db.flush()
+        db.add(WorkspaceMember(workspace_id=ws_id, user_id=user.id, role="member"))
+        raw_key, prefix, key_hash = generate_api_key()
+        db.add(
+            ApiKey(
+                workspace_id=ws_id,
+                user_id=user.id,
+                name="leaver key",
+                key_prefix=prefix,
+                key_hash=key_hash,
+                scopes=[],
+            )
+        )
+        raw_refresh, _ = issue_refresh_token(db=db, user_id=user.id)
+        agent = Agent(
+            workspace_id=ws_id,
+            created_by=user.id,
+            name=f"Leaver agent {email}",
+            instructions="x",
+            provider_id="openai",
+            model_name="gpt-test",
+        )
+        db.add(agent)
+        db.commit()
+        user_id = user.id
+        agent_id = agent.id
+        access = create_access_token(user.id, user.token_version, workspace_id=ws_id)
+
+    client = TestClient(app)
+    as_session = {"Authorization": f"Bearer {access}", "X-Workspace-Id": ws_id}
+    as_key = {"Authorization": f"Bearer {raw_key}", "X-Workspace-Id": ws_id}
+    try:
+        auth_cache.reset_memory_store()
+        assert client.get("/api/v1/agents", headers=as_session).status_code == 200
+        assert client.get("/api/v1/agents", headers=as_key).status_code == 200
+
+        app.dependency_overrides[get_auth_context] = lambda: admin_ctx
+        own = client.post(f"{ADMIN}/users/{admin_ctx.user_id}/deactivate")
+        assert own.status_code == 400
+        done = client.post(f"{ADMIN}/users/{user_id}/deactivate")
+        app.dependency_overrides.pop(get_auth_context, None)
+        assert done.status_code == 200, done.text
+        body = done.json()
+        assert body["user"]["is_active"] is False
+        assert body["sessions_closed"] == 1 and body["api_keys_revoked"] == 1
+        assert body["items_transferred"] == 1
+        with SessionLocal() as db:
+            # [Handover] The agent goes to the workspace's owner, not to a deactivated account
+            handed = db.get(Agent, agent_id)
+            assert handed is not None and handed.created_by != user_id
+            successor = db.get(User, handed.created_by)
+            assert successor is not None and successor.is_active
+
+        # [No Grace Period] Cached permissions must not keep the account usable
+        assert client.get("/api/v1/agents", headers=as_session).status_code == 401
+        assert client.get("/api/v1/agents", headers=as_key).status_code == 401
+        refreshed = client.post("/api/v1/auth/refresh", json={"refresh_token": raw_refresh})
+        assert refreshed.status_code in (401, 403)
+        login = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+        assert login.status_code == 403
+
+        app.dependency_overrides[get_auth_context] = lambda: admin_ctx
+        back = client.post(f"{ADMIN}/users/{user_id}/reactivate")
+        app.dependency_overrides.pop(get_auth_context, None)
+        assert back.status_code == 200 and back.json()["is_active"] is True
+        # [Fresh Start] Reactivation does not bring old keys back
+        assert client.get("/api/v1/agents", headers=as_key).status_code == 401
+        assert (
+            client.post(
+                "/api/v1/auth/login", json={"email": email, "password": password}
+            ).status_code
+            == 200
+        )
+    finally:
+        app.dependency_overrides.pop(get_auth_context, None)
+        with SessionLocal() as db:
+            db.query(Agent).filter(Agent.id == agent_id).delete()
+            db.query(ApiKey).filter(ApiKey.user_id == user_id).delete()
+            db.query(RefreshToken).filter(RefreshToken.user_id == user_id).delete()
+            db.query(WorkspaceMember).filter(WorkspaceMember.user_id == user_id).delete()
+            db.query(User).filter(User.id == user_id).delete()
+            db.commit()
+
+
+def test_company_admins_are_the_organization_owners_and_admins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On self-hosted, the organization role grants Settings > Instance, at once and safely."""
+    from app.core.auth import create_access_token, generate_api_key
+    from app.models.auth import ApiKey, Workspace, WorkspaceMember
+    from app.services import admin_rights
+
+    sent: list[str] = []
+
+    def capture(to_email: str, subject: str, text_body: str) -> bool:
+        """Records who would be emailed instead of sending.
+
+        Args:
+            to_email (str): Recipient.
+            subject (str): Subject.
+            text_body (str): Body.
+
+        Returns:
+            bool: Always True, as if sent.
+        """
+        sent.append(to_email)
+        return True
+
+    monkeypatch.setattr(admin_rights, "send_email", capture)
+    suffix = uuid.uuid4().hex[:8]
+    with SessionLocal() as db:
+        boss, helper, witness = (
+            User(email=f"{n}-{suffix}@example.com", auth_provider="local", email_verified=True)
+            for n in ("boss", "helper", "witness")
+        )
+        db.add_all([boss, helper, witness])
+        db.flush()
+        org = Workspace(
+            name=f"Org {suffix}", slug=f"org-{suffix}", plan_tier="self_hosted", owner_id=boss.id
+        )
+        db.add(org)
+        db.flush()
+        db.add_all(
+            [
+                WorkspaceMember(workspace_id=org.id, user_id=boss.id, role="owner"),
+                WorkspaceMember(workspace_id=org.id, user_id=helper.id, role="member"),
+                WorkspaceMember(workspace_id=org.id, user_id=witness.id, role="admin"),
+            ]
+        )
+        raw_key, prefix, key_hash = generate_api_key()
+        db.add(
+            ApiKey(
+                workspace_id=org.id,
+                user_id=helper.id,
+                name="helper key",
+                key_prefix=prefix,
+                key_hash=key_hash,
+                scopes=[],
+            )
+        )
+        db.commit()
+        ids = {"boss": boss.id, "helper": helper.id, "witness": witness.id, "org": org.id}
+        org_id = org.id
+        boss_jwt = create_access_token(boss.id, boss.token_version, workspace_id=org.id)
+        helper_jwt = create_access_token(helper.id, helper.token_version, workspace_id=org.id)
+    monkeypatch.setattr(admin_rights, "instance_organization", lambda db: db.get(Workspace, org_id))
+
+    client = TestClient(app)
+    as_boss = {"Authorization": f"Bearer {boss_jwt}", "X-Workspace-Id": org_id}
+    as_helper = {"Authorization": f"Bearer {helper_jwt}", "X-Workspace-Id": org_id}
+    as_key = {"Authorization": f"Bearer {raw_key}", "X-Workspace-Id": org_id}
+    members = f"/api/v1/workspaces/{org_id}/members"
+    try:
+        auth_cache.reset_memory_store()
+        assert client.get(f"{ADMIN}/status", headers=as_boss).status_code == 200
+        assert client.get("/api/v1/auth/me", headers=as_boss).json()["user"]["is_instance_admin"]
+        assert client.get(f"{ADMIN}/status", headers=as_helper).status_code == 403
+        # [Tenant Boundary] A company admin only sees and acts on the company's people
+        listed = {u["id"] for u in client.get(f"{ADMIN}/users", headers=as_boss).json()}
+        assert listed == {ids["boss"], ids["helper"], ids["witness"]}
+        outsider = "00000000-0000-0000-0000-000000000001"
+        assert (
+            client.post(f"{ADMIN}/users/{outsider}/deactivate", headers=as_boss).status_code == 404
+        )
+        assert (
+            client.post(
+                f"{ADMIN}/users/{outsider}/password-reset-link", headers=as_boss
+            ).status_code
+            == 404
+        )
+
+        promoted = client.patch(
+            f"{members}/{ids['helper']}", json={"role": "admin"}, headers=as_boss
+        )
+        assert promoted.status_code == 200, promoted.text
+        # [No Grace Period] The new company admin gets the instance settings on the next request
+        assert client.get(f"{ADMIN}/status", headers=as_helper).status_code == 200
+        assert client.get("/api/v1/auth/me", headers=as_helper).json()["user"]["is_instance_admin"]
+        assert sent == [f"witness-{suffix}@example.com"]
+        # [Interactive Only] Their API key never reaches instance-wide settings
+        assert client.get(f"{ADMIN}/status", headers=as_key).status_code == 403
+        # [Hierarchy] An admin cannot demote the owner
+        coup = client.patch(f"{members}/{ids['boss']}", json={"role": "member"}, headers=as_helper)
+        assert coup.status_code == 403
+
+        demoted = client.patch(
+            f"{members}/{ids['helper']}", json={"role": "member"}, headers=as_boss
+        )
+        assert demoted.status_code == 200
+        assert client.get(f"{ADMIN}/status", headers=as_helper).status_code == 403
+        assert len(sent) == 2
+    finally:
+        from app.models.auth import AuditLog
+
+        with SessionLocal() as db:
+            db.query(ApiKey).filter(ApiKey.workspace_id == org_id).delete()
+            db.query(AuditLog).filter(AuditLog.workspace_id == org_id).delete()
+            db.query(WorkspaceMember).filter(WorkspaceMember.workspace_id == org_id).delete()
+            db.query(Workspace).filter(Workspace.id == org_id).delete()
+            db.query(User).filter(User.id.in_(list(ids.values())[:3])).delete()
+            db.commit()

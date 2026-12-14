@@ -20,6 +20,8 @@ from app.main import app
 def _create_auth_test_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Creates an isolated TestClient backed by an in-memory SQLite DB with real auth enabled."""
     monkeypatch.setenv("CHAT_UPLOADS_DIR", str(tmp_path / "uploads"))
+    # [Isolation] These flows are the SaaS sign-up; the developer's .env may be self-hosted
+    monkeypatch.setenv("DEPLOYMENT_MODE", "saas")
     auth_cache.reset_memory_store()
     app.dependency_overrides.clear()
 
