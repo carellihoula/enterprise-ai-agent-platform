@@ -21,6 +21,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import DomainError
 from app.models.auth import User
+from app.services.account_deletion import delete_account
 from app.services.account_lifecycle import deactivate_account, reactivate_account
 from app.services.admin_rights import (
     instance_admin_ids,
@@ -192,6 +193,16 @@ class DeactivationResponse(BaseModel):
     items_kept: int
 
 
+class DeletionResponse(BaseModel):
+    """Result of deleting an account: what went with it and what was handed over."""
+
+    email: str
+    workspaces_deleted: int
+    workspaces_transferred: int
+    conversations_deleted: int
+    items_transferred: int
+
+
 class ResetLinkResponse(BaseModel):
     """Password reset link to hand over to the person."""
 
@@ -235,8 +246,22 @@ def get_status(
             ok=sso.ready,
             detail=sso.issuer_url if sso.ready else "Not configured: email and password only",
         ),
-        users=db.query(User.id).count(),
+        users=_account_count(db, ctx),
     )
+
+
+def _account_count(db: Session, ctx: AuthContext) -> int:
+    """Counts the accounts the administrator manages, as listed under Accounts.
+
+    Args:
+        db (Session): Database session.
+        ctx (AuthContext): Instance administrator.
+
+    Returns:
+        int: Every account for the operator, the company's members otherwise.
+    """
+    managed = managed_account_ids(db, ctx.is_superadmin)
+    return db.query(User.id).count() if managed is None else len(managed)
 
 
 @router.get("/sso", response_model=SsoSettingsResponse)
@@ -528,6 +553,43 @@ def reactivate_user(
         ip_address=request.client.host if request.client else None,
     )
     return _instance_user(user, user.id in instance_admin_ids(db))
+
+
+@router.delete("/users/{user_id}", response_model=DeletionResponse)
+def delete_user(
+    user_id: str, request: Request, ctx: AdminContext, db: Annotated[Session, Depends(get_db)]
+) -> DeletionResponse:
+    """Deletes a deactivated account for good, keeping the company's work.
+
+    Args:
+        user_id (str): Account to delete.
+        request (Request): Incoming request, for the audit log.
+        ctx (AuthContext): Instance administrator.
+        db (Session): Database session.
+
+    Returns:
+        DeletionResponse: What was removed and handed over.
+
+    Raises:
+        DomainError: 404 for an unknown account; 400 for one's own or an active account, or a
+            shared workspace nobody can take over; 403 for an operator account.
+    """
+    _ensure_managed(db, ctx, user_id)
+    summary = delete_account(
+        db,
+        user_id,
+        actor_user_id=ctx.user_id,
+        actor_workspace_id=ctx.workspace_id,
+        actor_is_superadmin=ctx.is_superadmin,
+        ip_address=request.client.host if request.client else None,
+    )
+    return DeletionResponse(
+        email=summary.email,
+        workspaces_deleted=summary.workspaces_deleted,
+        workspaces_transferred=summary.workspaces_transferred,
+        conversations_deleted=summary.conversations_deleted,
+        items_transferred=summary.items_transferred,
+    )
 
 
 @router.post("/users/{user_id}/password-reset-link", response_model=ResetLinkResponse)

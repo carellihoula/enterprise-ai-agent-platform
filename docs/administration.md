@@ -95,7 +95,9 @@ so the instance is never stuck when someone leaves or is away.
   creates members.
 
 On the SaaS, the instance settings belong to the platform operator. Each company's owner and
-admins manage their own workspace in Members & Roles.
+admins manage their own workspace in Members & Roles: a team offboards someone with **Remove**,
+which hands their work in the team to its owner. Directory provisioning (SCIM) is not offered on
+the SaaS, where one directory would reach other companies' accounts.
 
 ### When someone leaves
 
@@ -116,6 +118,20 @@ their work. You cannot deactivate your own account, nor the last active instance
 **Reactivate** lets the person sign in again. Their former sessions and API keys stay revoked: they
 sign in and create new keys. Work handed over stays with its new owner.
 
+**Delete** appears once an account is deactivated, and removes it for good. It cannot be undone:
+
+- deleted: the person's conversations and chat files, what agents remembered about them, and the
+  workspaces only they used (such as their personal workspace), with everything in them;
+- handed over: their remaining agents, skills, knowledge bases and MCP servers, as above, and
+  each shared workspace they owned, which goes to its longest-standing active admin, who becomes
+  owner. If a shared workspace has no other active owner or admin, deletion is refused until you
+  make someone its admin;
+- kept, without the account: usage and cost figures, agent runs, and the audit log, which records
+  who deleted the account and its email address.
+
+Only the platform operator can delete an operator account. Directory deletions (SCIM) still only
+deactivate: deleting is a decision for an administrator.
+
 Removing someone from your identity provider alone is not enough: the platform does not learn about
 it until they try to sign in again. Deactivate the account here as part of your leaver process, or
 let your directory do it for you (below).
@@ -125,6 +141,8 @@ let your directory do it for you (below).
 Connect your company directory so accounts follow people automatically: the directory creates an
 account when someone is assigned to the platform, updates their name and email, and deactivates the
 account the moment they are unassigned or disabled, with the same effect as **Deactivate** above.
+It is available on self-hosted installs only; on the SaaS the section is hidden and the endpoint
+answers 404.
 The platform speaks SCIM 2.0 (RFC 7643/7644), which Microsoft Entra ID, Okta, OneLogin, JumpCloud
 and Google Workspace (through a third-party connector) support.
 

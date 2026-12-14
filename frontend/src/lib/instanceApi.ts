@@ -7,6 +7,7 @@ import type {
   CheckResult,
   InstanceStatus,
   DeactivationResult,
+  DeletionResult,
   InstanceUser,
   ResetLink,
   ScimSettings,
@@ -66,6 +67,8 @@ export const deactivateUser = (userId: string) =>
   call<DeactivationResult>(`/users/${userId}/deactivate`, { method: "POST" });
 export const reactivateUser = (userId: string) =>
   call<InstanceUser>(`/users/${userId}/reactivate`, { method: "POST" });
+export const deleteUser = (userId: string) =>
+  call<DeletionResult>(`/users/${userId}`, { method: "DELETE" });
 export const getScimSettings = () => call<ScimSettings>("/scim");
 export const createScimToken = () => call<ScimSettings>("/scim/token", { method: "POST" });
 export const revokeScimToken = () => call<ScimSettings>("/scim/token", { method: "DELETE" });

@@ -13,13 +13,13 @@ import { SsoSettingsForm } from "./SsoSettingsForm";
 
 /**
  * Instance administration: system status, sign-in, email server, directory provisioning
- * and accounts.
+ * (self-hosted only) and accounts.
  *
  * Returns:
  *   React.ReactElement: The tab content.
  */
 export const InstanceSettingsTab: React.FC = () => {
-  const { refreshProfile } = useAuth();
+  const { refreshProfile, deploymentMode } = useAuth();
   // [Fresh Rights] The profile loaded at sign-in may predate a removal of admin rights
   useEffect(() => {
     void refreshProfile().catch(() => undefined);
@@ -35,7 +35,8 @@ export const InstanceSettingsTab: React.FC = () => {
       {failure && <p className="text-xs text-red-700">{failure.message}</p>}
       {sso.data && <SsoSettingsForm initial={sso.data} />}
       {smtp.data && <SmtpSettingsForm initial={smtp.data} />}
-      <ScimSettingsSection />
+      {/* [Self-Hosted Only] On the SaaS one directory would reach every team's accounts */}
+      {deploymentMode === "self_hosted" && <ScimSettingsSection />}
       <InstanceUsersList />
     </div>
   );

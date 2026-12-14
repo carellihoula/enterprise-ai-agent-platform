@@ -135,6 +135,14 @@ def test_scim_requires_the_directory_token() -> None:
     assert response.json()["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
 
 
+def test_scim_is_off_on_the_saas(directory: Directory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On the SaaS, even a valid token is refused: one directory must not reach other teams."""
+    monkeypatch.setenv("DEPLOYMENT_MODE", "saas")
+    response = directory.client.get(f"{SCIM}/Users")
+    assert response.status_code == 404
+    assert response.json()["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
+
+
 def _entra_user(email: str) -> dict[str, Any]:
     """Builds a user as Microsoft Entra ID provisions it.
 

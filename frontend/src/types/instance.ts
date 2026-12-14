@@ -75,6 +75,18 @@ export interface DeactivationResult {
   items_kept: number;
 }
 
+/** What deleting an account removed and handed over. */
+export interface DeletionResult {
+  email: string;
+  /** Workspaces only this person used, deleted with the account. */
+  workspaces_deleted: number;
+  /** Shared workspaces they owned, now owned by another admin. */
+  workspaces_transferred: number;
+  conversations_deleted: number;
+  /** Agents, skills, knowledge bases and MCP servers handed to a workspace owner or admin. */
+  items_transferred: number;
+}
+
 export interface ResetLink {
   url: string;
   expires_in_hours: number;

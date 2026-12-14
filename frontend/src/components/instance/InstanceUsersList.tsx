@@ -8,33 +8,46 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   createResetLink,
   deactivateUser,
+  deleteUser,
   listInstanceUsers,
   reactivateUser,
 } from "@/lib/instanceApi";
 import { queryKeys } from "@/lib/queryKeys";
-import type { DeactivationResult, InstanceUser } from "@/types/instance";
+import type { DeactivationResult, DeletionResult, InstanceUser } from "@/types/instance";
 import { InstanceUserRow } from "./InstanceUserRow";
 import { SettingsSection } from "./SettingsSection";
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+const deactivationNotice = (r: DeactivationResult) =>
+  `${r.user.email} is deactivated: ${plural(r.sessions_closed, "session")} ended, ` +
+  `${plural(r.api_keys_revoked, "API key")} revoked, ${plural(r.runs_stopped, "run")} stopped, ` +
+  `${plural(r.items_transferred, "item")} handed over` +
+  (r.items_kept > 0 ? ` (${r.items_kept} kept: no other admin in their workspace).` : ".");
+
+const deletionNotice = (r: DeletionResult) =>
+  `${r.email} is deleted: ${plural(r.conversations_deleted, "conversation")} and ` +
+  `${plural(r.workspaces_deleted, "personal workspace")} removed, ` +
+  `${plural(r.items_transferred, "item")} and ${plural(r.workspaces_transferred, "workspace")} handed over.`;
+
 /**
  * Every account of the instance: hand over a password reset link, and deactivate the account
- * of someone who leaves (every session, API key and running agent stops at once).
+ * of someone who leaves (every session, API key and running agent stops at once), then delete
+ * it for good once the company no longer needs it.
  *
  * Returns:
  *   React.ReactElement: The accounts section.
  */
 export const InstanceUsersList: React.FC = () => {
   const queryClient = useQueryClient();
-  const { user: me } = useAuth();
+  const { user: me, deploymentMode } = useAuth();
   const confirm = useConfirmDialog();
   const { data: users = [], error } = useQuery({
     queryKey: queryKeys.instanceUsers(),
     queryFn: listInstanceUsers,
   });
   const [copiedFor, setCopiedFor] = useState<string | null>(null);
-  const [lastDeactivation, setLastDeactivation] = useState<DeactivationResult | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const replaceUser = (updated: InstanceUser) =>
     queryClient.setQueryData<InstanceUser[]>(queryKeys.instanceUsers(), (prev) =>
@@ -53,18 +66,27 @@ export const InstanceUsersList: React.FC = () => {
     mutationFn: deactivateUser,
     onSuccess: (result) => {
       replaceUser(result.user);
-      setLastDeactivation(result);
+      setNotice(deactivationNotice(result));
     },
   });
   const reactivate = useMutation({
     mutationFn: reactivateUser,
     onSuccess: (user) => {
       replaceUser(user);
-      setLastDeactivation(null);
+      setNotice(null);
+    },
+  });
+  const remove = useMutation({
+    mutationFn: deleteUser,
+    onSuccess: (result, userId) => {
+      queryClient.setQueryData<InstanceUser[]>(queryKeys.instanceUsers(), (prev) =>
+        (prev ?? []).filter((u) => u.id !== userId),
+      );
+      setNotice(deletionNotice(result));
     },
   });
   const failure = (reset.error ?? reactivate.error ?? error) as Error | null;
-  const busy = reset.isPending || deactivate.isPending || reactivate.isPending;
+  const busy = reset.isPending || deactivate.isPending || reactivate.isPending || remove.isPending;
 
   const askDeactivate = (user: InstanceUser) =>
     confirm.ask({
@@ -75,21 +97,25 @@ export const InstanceUsersList: React.FC = () => {
       onConfirm: () => deactivate.mutateAsync(user.id),
     });
 
+  const askDelete = (user: InstanceUser) =>
+    confirm.ask({
+      title: `Delete ${user.full_name || user.email}?`,
+      description:
+        "This cannot be undone. Their conversations, files, memories and personal workspace are deleted. Shared agents, skills, knowledge bases and workspaces go to an admin.",
+      confirmLabel: "Delete account",
+      onConfirm: () => remove.mutateAsync(user.id),
+    });
+
   return (
     <SettingsSection
       icon={Users}
       title="Accounts"
-      description="The people of your organization. A reset link is valid for 24 hours and can be used once."
+      description={`${
+        deploymentMode === "self_hosted" ? "The people of your organization." : "Every account on the platform."
+      } A reset link is valid for 24 hours and can be used once.`}
     >
       {failure && <p className="text-xs text-red-700">{failure.message}</p>}
-      {lastDeactivation && (
-        <p className="text-xs text-zinc-600">
-          {lastDeactivation.user.email} is deactivated: {plural(lastDeactivation.sessions_closed, "session")} ended,{" "}
-          {plural(lastDeactivation.api_keys_revoked, "API key")} revoked, {plural(lastDeactivation.runs_stopped, "run")} stopped,{" "}
-          {plural(lastDeactivation.items_transferred, "item")} handed over
-          {lastDeactivation.items_kept > 0 && ` (${lastDeactivation.items_kept} kept: no other admin in their workspace)`}.
-        </p>
-      )}
+      {notice && <p className="text-xs text-zinc-600">{notice}</p>}
       <div>
         {users.map((user) => (
           <InstanceUserRow
@@ -101,6 +127,7 @@ export const InstanceUsersList: React.FC = () => {
             onCopyResetLink={(u) => reset.mutate(u.id)}
             onDeactivate={askDeactivate}
             onReactivate={(u) => reactivate.mutate(u.id)}
+            onDelete={askDelete}
           />
         ))}
       </div>

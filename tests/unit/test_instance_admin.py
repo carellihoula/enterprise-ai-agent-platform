@@ -412,3 +412,76 @@ def test_company_admins_are_the_organization_owners_and_admins(
             db.query(Workspace).filter(Workspace.id == org_id).delete()
             db.query(User).filter(User.id.in_(list(ids.values())[:3])).delete()
             db.commit()
+
+
+def test_deleting_an_account_keeps_the_company_work() -> None:
+    """Deletion needs deactivation first, removes the personal workspace and hands over the
+    shared agent and the shared workspace the person owned."""
+    from app.models.auth import Workspace, WorkspaceMember
+    from app.models.entities import Agent
+    from tests.conftest import ensure_test_tenant_in_db
+
+    admin_ctx = ensure_test_tenant_in_db(SessionLocal)
+    suffix = uuid.uuid4().hex[:8]
+    with SessionLocal() as db:
+        user = User(email=f"gone-{suffix}@example.com", auth_provider="local", email_verified=True)
+        db.add(user)
+        db.flush()
+        personal = Workspace(name="Personal", slug=f"personal-{suffix}", owner_id=user.id)
+        shared = Workspace(name="Team", slug=f"team-{suffix}", plan_tier="team", owner_id=user.id)
+        db.add_all([personal, shared])
+        db.flush()
+        db.add_all(
+            [
+                WorkspaceMember(
+                    workspace_id=admin_ctx.workspace_id, user_id=user.id, role="member"
+                ),
+                WorkspaceMember(workspace_id=personal.id, user_id=user.id, role="owner"),
+                WorkspaceMember(workspace_id=shared.id, user_id=user.id, role="owner"),
+                WorkspaceMember(workspace_id=shared.id, user_id=admin_ctx.user_id, role="admin"),
+            ]
+        )
+        agent = Agent(
+            workspace_id=admin_ctx.workspace_id,
+            created_by=user.id,
+            name=f"Shared agent {suffix}",
+            instructions="x",
+            provider_id="openai",
+            model_name="gpt-test",
+        )
+        db.add(agent)
+        db.commit()
+        user_id, personal_id, shared_id, agent_id = user.id, personal.id, shared.id, agent.id
+
+    client = TestClient(app)
+    app.dependency_overrides[get_auth_context] = lambda: admin_ctx
+    try:
+        # [Two Steps] An active account cannot be deleted
+        assert client.delete(f"{ADMIN}/users/{user_id}").status_code == 400
+        assert client.delete(f"{ADMIN}/users/{admin_ctx.user_id}").status_code == 400
+        assert client.post(f"{ADMIN}/users/{user_id}/deactivate").status_code == 200
+        done = client.delete(f"{ADMIN}/users/{user_id}")
+        assert done.status_code == 200, done.text
+        body = done.json()
+        assert body["workspaces_deleted"] == 1 and body["workspaces_transferred"] == 1
+        with SessionLocal() as db:
+            assert db.get(User, user_id) is None
+            assert db.get(Workspace, personal_id) is None
+            team = db.get(Workspace, shared_id)
+            assert team is not None and team.owner_id == admin_ctx.user_id
+            role = (
+                db.query(WorkspaceMember.role)
+                .filter_by(workspace_id=shared_id, user_id=admin_ctx.user_id)
+                .scalar()
+            )
+            assert role == "owner"
+            handed = db.get(Agent, agent_id)
+            assert handed is not None and handed.created_by not in (None, user_id)
+    finally:
+        app.dependency_overrides.pop(get_auth_context, None)
+        with SessionLocal() as db:
+            db.query(Agent).filter(Agent.id == agent_id).delete()
+            db.query(Workspace).filter(Workspace.id.in_([personal_id, shared_id])).delete()
+            db.query(WorkspaceMember).filter(WorkspaceMember.user_id == user_id).delete()
+            db.query(User).filter(User.id == user_id).delete()
+            db.commit()

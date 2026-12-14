@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Check, Link2, RotateCcw, UserX } from "lucide-react";
+import { Check, Link2, RotateCcw, Trash2, UserX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { InstanceUser } from "@/types/instance";
@@ -15,11 +15,14 @@ interface InstanceUserRowProps {
   onCopyResetLink: (user: InstanceUser) => void;
   onDeactivate: (user: InstanceUser) => void;
   onReactivate: (user: InstanceUser) => void;
+  /** Offered once the account is deactivated: deletion is the second step. */
+  onDelete: (user: InstanceUser) => void;
 }
 
 /**
  * One account of the instance, with its sign-in method and the actions an administrator can
- * take: hand over a reset link, deactivate it when the person leaves, or reactivate it.
+ * take: hand over a reset link, deactivate it when the person leaves, then reactivate or
+ * delete it.
  */
 export const InstanceUserRow: React.FC<InstanceUserRowProps> = ({
   user,
@@ -29,6 +32,7 @@ export const InstanceUserRow: React.FC<InstanceUserRowProps> = ({
   onCopyResetLink,
   onDeactivate,
   onReactivate,
+  onDelete,
 }) => (
   <div className="flex items-center justify-between gap-3 py-2 border-b border-zinc-100 last:border-0">
     <div className="min-w-0">
@@ -68,10 +72,22 @@ export const InstanceUserRow: React.FC<InstanceUserRowProps> = ({
           </Button>
         )
       ) : (
-        <Button variant="outline" size="sm" className="text-xs gap-1.5" disabled={busy} onClick={() => onReactivate(user)}>
-          <RotateCcw className="w-3.5 h-3.5" />
-          Reactivate
-        </Button>
+        <>
+          <Button variant="outline" size="sm" className="text-xs gap-1.5" disabled={busy} onClick={() => onReactivate(user)}>
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reactivate
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-xs gap-1.5 text-red-700 hover:text-red-800"
+            disabled={busy}
+            onClick={() => onDelete(user)}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Delete
+          </Button>
+        </>
       )}
     </div>
   </div>

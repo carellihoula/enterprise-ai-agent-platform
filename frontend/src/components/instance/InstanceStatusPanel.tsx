@@ -60,6 +60,12 @@ export const InstanceStatusPanel: React.FC = () => {
               Version <span className="font-medium text-zinc-900">{data.version}</span>
             </span>
             <span>
+              Mode{" "}
+              <span className="font-medium text-zinc-900">
+                {data.deployment_mode === "self_hosted" ? "Self-hosted" : "SaaS"}
+              </span>
+            </span>
+            <span>
               Accounts <span className="font-medium text-zinc-900">{data.users}</span>
             </span>
             <span className="break-all">
