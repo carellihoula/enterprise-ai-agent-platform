@@ -66,7 +66,7 @@ export const RunPage: React.FC<RunPageProps> = ({ runId, onBack, onCompare }) =>
                 )}
                 {active && run.can_edit && (
                   <Button variant="outline" size="sm" className="text-xs gap-1.5" disabled={cancel.isPending} onClick={() => cancel.mutate(run.id)}>
-                    <Square className="w-3.5 h-3.5" /> Stop
+                    <Square className="w-3.5 h-3.5 fill-rose-600 text-rose-600" /> Stop
                   </Button>
                 )}
                 {!active && run.can_edit && (
@@ -106,7 +106,10 @@ export const RunPage: React.FC<RunPageProps> = ({ runId, onBack, onCompare }) =>
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{run.error}</p>
             )}
             {!active && (run.summary.attempts ?? 0) > 0 && <RunSummaryCards run={run} />}
-            <RunCasesTable rows={rows} />
+            <RunCasesTable
+              rows={rows}
+              activeAttempts={active && run.cases.length ? Math.round(run.total / run.cases.length) : null}
+            />
           </>
         )}
       </div>

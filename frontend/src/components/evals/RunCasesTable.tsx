@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertTriangle, CircleCheck, CircleDashed, CircleX } from "lucide-react";
+import { AlertTriangle, CircleCheck, CircleDashed, CircleX, Loader2 } from "lucide-react";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { CaseResultDialog } from "./CaseResultDialog";
@@ -9,7 +9,8 @@ import type { CaseRow } from "./runCases";
 type Filter = "all" | "failed" | "passed";
 
 /** Icon telling at a glance how a case went. */
-const CaseIcon: React.FC<{ row: CaseRow }> = ({ row }) => {
+const CaseIcon: React.FC<{ row: CaseRow; inProgress: boolean }> = ({ row, inProgress }) => {
+  if (inProgress) return <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-500" aria-label="Running" />;
   if (row.passed === null) return <CircleDashed className="w-3.5 h-3.5 text-zinc-300" />;
   if (row.hasError) return <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />;
   return row.passed ? (
@@ -19,10 +20,18 @@ const CaseIcon: React.FC<{ row: CaseRow }> = ({ row }) => {
   );
 };
 
+interface RunCasesTableProps {
+  rows: CaseRow[];
+  /** Attempts each case gets while the run is active; null once it is over. */
+  activeAttempts: number | null;
+}
+
 /**
  * The cases of a run with their outcome; clicking one opens its attempts.
  */
-export const RunCasesTable: React.FC<{ rows: CaseRow[] }> = ({ rows }) => {
+export const RunCasesTable: React.FC<RunCasesTableProps> = ({ rows, activeAttempts }) => {
+  // [Live Progress] A case still short of its attempts is shown as running until the run ends
+  const inProgress = (row: CaseRow) => activeAttempts !== null && row.attempts.length < activeAttempts;
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<CaseRow | null>(null);
   const failedCount = rows.filter((r) => r.passed === false).length;
@@ -58,10 +67,12 @@ export const RunCasesTable: React.FC<{ rows: CaseRow[] }> = ({ rows }) => {
                   onClick={() => row.attempts.length && setOpen(row)}
                   className={cn(row.attempts.length && "cursor-pointer hover:bg-zinc-50")}
                 >
-                  <td className="px-3 py-2"><CaseIcon row={row} /></td>
+                  <td className="px-3 py-2"><CaseIcon row={row} inProgress={inProgress(row)} /></td>
                   <td className="max-w-md px-3 py-2"><span className="line-clamp-2 text-zinc-900">{row.item.input}</span></td>
                   <td className="px-3 py-2 text-right tabular-nums text-zinc-600">
-                    {row.attempts.length ? `${row.attempts.filter((a) => a.status === "passed").length}/${row.attempts.length}` : "–"}
+                    {row.attempts.length
+                      ? `${row.attempts.filter((a) => a.status === "passed").length}/${row.attempts.length}`
+                      : inProgress(row) ? "Running…" : "–"}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums text-zinc-600">{row.avgSteps !== null ? row.avgSteps.toFixed(1) : "–"}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-zinc-600">{row.attempts.length ? formatCost(row.costUsd) : "–"}</td>

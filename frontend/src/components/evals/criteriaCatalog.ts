@@ -13,6 +13,8 @@ export interface CriterionSpec {
   label: string;
   description: string;
   valueKind: CriterionValueKind;
+  /** Label of the value field, saying what to type. */
+  valueLabel?: string;
   placeholder?: string;
 }
 
@@ -23,6 +25,7 @@ export const CRITERIA: CriterionSpec[] = [
     label: "Contains text",
     description: "The answer contains this text (case-insensitive).",
     valueKind: "text",
+    valueLabel: "Text to find",
     placeholder: "e.g. Sources:",
   },
   {
@@ -31,6 +34,7 @@ export const CRITERIA: CriterionSpec[] = [
     label: "Does not contain text",
     description: "The answer never contains this text.",
     valueKind: "text",
+    valueLabel: "Forbidden text",
     placeholder: "e.g. As an AI model",
   },
   {
@@ -39,6 +43,7 @@ export const CRITERIA: CriterionSpec[] = [
     label: "Matches a pattern",
     description: "The answer matches this regular expression.",
     valueKind: "text",
+    valueLabel: "Regular expression",
     placeholder: "e.g. \\d{4}-\\d{2}-\\d{2}",
   },
   {
@@ -54,6 +59,7 @@ export const CRITERIA: CriterionSpec[] = [
     label: "Cites sources",
     description: "The answer contains at least this many links.",
     valueKind: "number",
+    valueLabel: "Minimum links",
     placeholder: "1",
   },
   {
@@ -62,6 +68,7 @@ export const CRITERIA: CriterionSpec[] = [
     label: "Maximum length",
     description: "The answer has at most this many characters.",
     valueKind: "number",
+    valueLabel: "Maximum characters",
     placeholder: "2000",
   },
   {
@@ -70,6 +77,7 @@ export const CRITERIA: CriterionSpec[] = [
     label: "Maximum steps",
     description: "The agent calls at most this many tools (sub-agent work excluded).",
     valueKind: "number",
+    valueLabel: "Maximum tool calls",
     placeholder: "5",
   },
   {
@@ -85,6 +93,7 @@ export const CRITERIA: CriterionSpec[] = [
     label: "Maximum cost",
     description: "One answer costs at most this many USD (needs model prices).",
     valueKind: "number",
+    valueLabel: "Maximum USD",
     placeholder: "0.05",
   },
   {
@@ -93,21 +102,23 @@ export const CRITERIA: CriterionSpec[] = [
     label: "Maximum duration",
     description: "One answer takes at most this many seconds.",
     valueKind: "number",
+    valueLabel: "Maximum seconds",
     placeholder: "30",
   },
   {
     type: "judge_rubric",
     family: "judge",
     label: "Rubric",
-    description: "The judge answers a yes/no question about the answer.",
+    description: "The judge answers your yes/no question about each answer. Write it so that yes means pass.",
     valueKind: "text",
+    valueLabel: "Question for the judge",
     placeholder: "e.g. Does the answer cite at least one official source?",
   },
   {
     type: "judge_reference",
     family: "judge",
     label: "Matches the expected answer",
-    description: "The judge checks the answer agrees with each case's expected answer.",
+    description: "The judge checks the answer agrees with the case's expected answer.",
     valueKind: "none",
   },
   {
