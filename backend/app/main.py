@@ -22,6 +22,7 @@ from app.api.v1.instance_admin import router as instance_admin_router
 from app.api.v1.knowledge import router as knowledge_router
 from app.api.v1.mcp import router as mcp_router
 from app.api.v1.memories import router as memories_router
+from app.api.v1.model_catalog import router as model_catalog_router
 from app.api.v1.models import router as models_router
 from app.api.v1.observability import router as observability_router
 from app.api.v1.observability_pricing import router as observability_pricing_router
@@ -112,6 +113,8 @@ app.include_router(evals_router, prefix=settings.api_v1_prefix)
 app.include_router(eval_runs_router, prefix=settings.api_v1_prefix)
 app.include_router(mcp_router, prefix=settings.api_v1_prefix)
 app.include_router(memories_router, prefix=settings.api_v1_prefix)
+# [Route Order] Before the models router, whose /{provider_id} routes would match "catalog"
+app.include_router(model_catalog_router, prefix=settings.api_v1_prefix)
 app.include_router(models_router, prefix=settings.api_v1_prefix)
 app.include_router(tools_router, prefix=settings.api_v1_prefix)
 app.include_router(attachments_router, prefix=settings.api_v1_prefix)

@@ -47,6 +47,9 @@ export const ContextUsageBar: React.FC<ContextUsageBarProps> = ({ snapshot }) =>
         <span>
           {COUNTING_NOTE[snapshot.counting]} Older messages are summarized once the context passes{" "}
           {formatTokens(budget)} tokens{snapshot.model ? ` (${snapshot.model})` : ""}.
+          {snapshot.context_window
+            ? ` The model accepts up to ${formatTokens(snapshot.context_window)} tokens.`
+            : ""}
         </span>
       </p>
     </div>

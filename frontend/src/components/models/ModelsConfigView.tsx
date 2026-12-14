@@ -150,15 +150,19 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
     syncSelection("custom", allConfigs, customId);
   };
 
-  const handleAddModel = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const trimmed = newModelInput.trim();
+  const addModel = (name: string) => {
+    const trimmed = name.trim();
     if (!trimmed) return;
     if (!models.includes(trimmed)) {
       setModels((prev) => [...prev, trimmed]);
     }
     setActiveModel(trimmed);
     setNewModelInput("");
+  };
+
+  const handleAddModel = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    addModel(newModelInput);
   };
 
   const handleRemoveModel = (modelToRemove: string) => {
@@ -506,6 +510,7 @@ export const ModelsConfigView: React.FC<ModelsConfigViewProps> = ({ onBackToAgen
               setNewModelInput={setNewModelInput}
               onSetActiveModel={setActiveModel}
               onAddModel={handleAddModel}
+              onPickModel={addModel}
               onRemoveModel={handleRemoveModel}
               onResetProviderModels={() => {
                 setModels([]);

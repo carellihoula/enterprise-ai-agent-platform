@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.providers.llm.base import ChatMessage, MessageRole
+from app.services.model_catalog import find_model
 from app.services.session_service import SessionService
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,24 @@ def estimate_tools_tokens(tools: list[Any] | None) -> int:
         if isinstance(schema, type) and issubclass(schema, BaseModel):
             total_chars += len(json.dumps(schema.model_json_schema(), separators=(",", ":")))
     return (total_chars // _CHARS_PER_TOKEN_ESTIMATE) + (len(tools) * 12)
+
+
+def prompt_budget_for(provider_id: str | None, model_name: str | None) -> int:
+    """Returns the prompt size older messages are summarized at, for one model.
+
+    Args:
+        provider_id (str | None): Provider of the model.
+        model_name (str | None): Model answering the turn.
+
+    Returns:
+        int: The platform budget, lowered to the model's context window when the catalog
+            knows a smaller one.
+    """
+    entry = find_model(provider_id, model_name) if provider_id and model_name else None
+    # [Small Models] A 32K model would overflow long before the default 64K threshold
+    if entry is not None and entry.context_window:
+        return min(PROMPT_BUDGET_TOKENS, entry.context_window)
+    return PROMPT_BUDGET_TOKENS
 
 
 def resolve_history_token_budget(

@@ -10,6 +10,10 @@ import type { BreakdownDimension, ObservabilityWindow } from "@/types/observabil
 const ws = (workspaceId: string | null) => ["ws", workspaceId ?? "none"] as const;
 
 export const queryKeys = {
+  // [Global] The catalog ships with the platform and is the same for every workspace
+  modelCatalog: (providerId: string, mode: string) => ["model-catalog", providerId, mode] as const,
+  catalogModel: (providerId: string, model: string) =>
+    ["model-catalog", providerId, "model", model] as const,
   workspace: (workspaceId: string | null) => ws(workspaceId),
   members: (workspaceId: string | null) => [...ws(workspaceId), "members"] as const,
   groups: (workspaceId: string | null) => [...ws(workspaceId), "groups"] as const,

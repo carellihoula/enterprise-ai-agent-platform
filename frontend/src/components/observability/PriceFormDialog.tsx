@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ModelPriceUpsertPayload, ProviderOption } from "@/types/observability";
+import { useCatalogModel } from "@/hooks/useModelCatalog";
+import { CatalogPriceNote } from "./CatalogPriceNote";
 import { PriceConversionPreview } from "./PriceConversionPreview";
 import { PriceIdentity, PriceIdentityFields } from "./PriceIdentityFields";
 import { PRICE_UNITS, PriceUnit, toPerMillion } from "./priceUnits";
@@ -111,6 +113,27 @@ const PriceForm: React.FC<{
 
   const setField = (key: FieldKey, value: string) => setFields((f) => ({ ...f, [key]: value }));
 
+  const providerId =
+    identity.providerId ??
+    providers.find((p) => p.config_id === identity.providerConfigId)?.provider_id ??
+    null;
+  const isNewPrice = initial.input_per_mtok === undefined;
+  const { data: listed } = useCatalogModel(isNewPrice ? providerId : null, identity.model);
+  const [prefilledFor, setPrefilledFor] = useState<string | null>(null);
+  const untouched = Object.values(fields).every((v) => !v.trim());
+  const hasListPrice = Boolean(listed && listed.input !== null && listed.output !== null);
+  // [Prefill Once] Only a new price with empty fields is filled, never the person's own figures
+  if (listed && hasListPrice && untouched && prefilledFor !== listed.model) {
+    setPrefilledFor(listed.model);
+    setUnit("1M");
+    setFields({
+      input: toField(listed.input),
+      output: toField(listed.output),
+      cacheRead: toField(listed.cache_read),
+      cacheWrite: toField(listed.cache_write),
+    });
+  }
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     const input = parsePrice(fields.input, true);
@@ -193,6 +216,7 @@ const PriceForm: React.FC<{
         {priceInput("cacheRead", "Cached input (optional)", "Defaults to input")}
         {priceInput("cacheWrite", "Cache write (optional)", "Defaults to input")}
       </div>
+      {prefilledFor && <CatalogPriceNote />}
       {unit !== "1M" && (
         <PriceConversionPreview
           unit={unit}

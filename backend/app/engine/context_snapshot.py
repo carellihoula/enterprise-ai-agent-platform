@@ -84,6 +84,8 @@ def build_context_snapshot(
     context_start: int,
     model_name: str | None,
     captured_at: str,
+    budget_tokens: int = PROMPT_BUDGET_TOKENS,
+    context_window: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Measures each part of the context sent with a turn.
 
@@ -105,6 +107,8 @@ def build_context_snapshot(
         context_start (int): Earliest messages the user cleared from the context.
         model_name (str | None): Model answering the turn.
         captured_at (str): ISO timestamp of the turn, to match its recorded LLM call.
+        budget_tokens (int, optional): Prompt size older messages are summarized at.
+        context_window (int | None, optional): The model's context window, when known.
 
     Returns:
         tuple[dict[str, Any], dict[str, str]]: The JSON-serializable snapshot, and the full text
@@ -182,7 +186,8 @@ def build_context_snapshot(
         "model": model_name,
         "captured_at": captured_at,
         "counting": "estimated",
-        "budget_tokens": PROMPT_BUDGET_TOKENS,
+        "budget_tokens": budget_tokens,
+        "context_window": context_window,
         "reserved_output_tokens": reserved_output,
         "history_budget_tokens": history_budget,
         "used_tokens": sum(int(s["tokens"]) for s in sections),

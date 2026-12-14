@@ -41,6 +41,7 @@ from app.engine.short_term_memory import (
     build_short_term_context,
     extract_working_state_updates,
     maybe_update_rolling_summary,
+    prompt_budget_for,
     resolve_history_token_budget,
 )
 from app.engine.subagent_runner import build_delegate_tool
@@ -246,6 +247,7 @@ def _prepare_messages_context(
     db: Session,
     *,
     model_name: str | None = None,
+    provider_id: str | None = None,
     system_prompt: str | None = None,
     tools: list[Any] | None = None,
     max_output_tokens: int | None = None,
@@ -261,6 +263,7 @@ def _prepare_messages_context(
         session_id (str | None): Optional existing session UUID.
         db (Session): Database session instance.
         model_name (str | None, optional): Active LLM model identifier for window sizing.
+        provider_id (str | None, optional): Provider of the model, to find its context window.
         system_prompt (str | None, optional): Sanctuarized base system instructions.
         tools (list[Any] | None, optional): Bound tools whose schemas consume prompt tokens.
         max_output_tokens (int | None, optional): Requested max completion tokens.
@@ -302,6 +305,7 @@ def _prepare_messages_context(
     )
     history_budget = resolve_history_token_budget(
         model_name=model_name,
+        prompt_budget_tokens=prompt_budget_for(provider_id, model_name),
         system_prompt=effective_system_prompt,
         tools=tools,
         request_messages=request_messages,
@@ -340,6 +344,7 @@ def _prepare_messages_context(
     working_state = session.working_state or None
     history_budget = resolve_history_token_budget(
         model_name=model_name,
+        prompt_budget_tokens=prompt_budget_for(provider_id, model_name),
         system_prompt=effective_system_prompt,
         tools=tools,
         request_messages=request_messages,
@@ -980,6 +985,7 @@ async def generate_chat(
         payload.session_id,
         db,
         model_name=payload.model_name,
+        provider_id=payload.provider_name,
         system_prompt=resolved_system_prompt,
         tools=agent_tools,
         max_output_tokens=payload.max_tokens,
@@ -1186,6 +1192,7 @@ async def stream_chat(
         payload.session_id,
         db,
         model_name=payload.model_name,
+        provider_id=payload.provider_name,
         system_prompt=resolved_system_prompt,
         tools=agent_tools,
         max_output_tokens=payload.max_tokens,

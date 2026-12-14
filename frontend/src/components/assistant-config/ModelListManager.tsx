@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { RotateCcw, Plus, Trash2, Cpu } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ModelNameInput } from "@/components/models/ModelNameInput";
 import { ProviderDefinition } from "./types";
 
 interface ModelListManagerProps {
@@ -14,6 +15,8 @@ interface ModelListManagerProps {
   setNewModelInput: (val: string) => void;
   onSetActiveModel: (modelName: string) => void;
   onAddModel: (e?: React.FormEvent) => void;
+  /** Adds a name picked from the suggestions. */
+  onPickModel: (modelName: string) => void;
   onRemoveModel: (modelName: string) => void;
   onResetProviderModels: () => void;
 }
@@ -30,6 +33,7 @@ export const ModelListManager: React.FC<ModelListManagerProps> = ({
   setNewModelInput,
   onSetActiveModel,
   onAddModel,
+  onPickModel,
   onRemoveModel,
   onResetProviderModels,
 }) => {
@@ -59,12 +63,12 @@ export const ModelListManager: React.FC<ModelListManagerProps> = ({
 
       {/* Add Model Input Bar */}
       <form onSubmit={onAddModel} className="flex items-center gap-2">
-        <input
-          type="text"
-          placeholder="Type a model ID (e.g. gpt-4o, gemini-2.5-flash, claude-3-5-sonnet)..."
+        <ModelNameInput
+          providerId={currentProviderDef.id}
           value={newModelInput}
-          onChange={(e) => setNewModelInput(e.target.value)}
-          className="flex-1 px-3 py-1.5 text-xs font-mono bg-white border border-zinc-300 rounded-md focus:outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900 transition-colors"
+          onChange={setNewModelInput}
+          onPick={onPickModel}
+          exclude={currentModelList}
         />
         <Button
           type="submit"

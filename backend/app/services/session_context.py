@@ -16,10 +16,12 @@ from sqlalchemy.orm import Session
 from app.core.database import SessionLocal
 from app.core.errors import DomainError
 from app.engine.context_snapshot import build_context_snapshot
+from app.engine.short_term_memory import prompt_budget_for
 from app.engine.token_counting import exact_token_counter
 from app.models.entities import ConversationSession, current_utc_time
 from app.models.observability import LlmCall
 from app.providers.llm.base import ChatMessage
+from app.services.model_catalog import find_model
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,20 @@ ContextResetTarget = Literal["summary", "working_state", "all"]
 
 # [Task Anchors] Background counting tasks are kept referenced until they finish
 _COUNTING_TASKS: set[asyncio.Task[None]] = set()
+
+
+def _context_window(provider_id: str | None, model_name: str | None) -> int | None:
+    """Returns the model's context window from the catalog.
+
+    Args:
+        provider_id (str | None): Provider of the model.
+        model_name (str | None): Model answering the turn.
+
+    Returns:
+        int | None: Window in tokens, or None when the catalog does not know the model.
+    """
+    entry = find_model(provider_id, model_name) if provider_id and model_name else None
+    return entry.context_window if entry else None
 
 
 def record_context_snapshot(
@@ -90,6 +106,8 @@ def record_context_snapshot(
             context_start=session.context_start or 0,
             model_name=model_name,
             captured_at=captured_at,
+            budget_tokens=prompt_budget_for(provider_id, model_name),
+            context_window=_context_window(provider_id, model_name),
         )
         session.context_snapshot = snapshot
         db.commit()

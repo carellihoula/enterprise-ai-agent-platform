@@ -31,6 +31,8 @@ export interface ContextSnapshot {
   /** Input tokens the provider reported for the turn, when known. */
   reported_input_tokens?: number;
   budget_tokens: number;
+  /** The model's context window from the catalog, when known. */
+  context_window?: number | null;
   reserved_output_tokens: number;
   history_budget_tokens: number;
   used_tokens: number;
