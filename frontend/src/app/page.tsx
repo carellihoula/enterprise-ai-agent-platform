@@ -30,6 +30,7 @@ import { WorkspaceSettingsView } from "@/components/workspace";
 import { SkillsView } from "@/components/skills";
 import { SubagentsView } from "@/components/subagents";
 import { EvaluationsView } from "@/components/evals";
+import { WorkflowsView } from "@/components/workflows";
 import { ProfileView } from "@/components/profile";
 import { ObservabilityAccessGuard, TracesView, UsageView } from "@/components/observability";
 import { useAuth } from "@/contexts/AuthContext";
@@ -389,6 +390,23 @@ function AuthenticatedAppShell({
           </div>
         )}
 
+        {/* 3d. Workflows: agent chains drawn on a canvas, and their runs */}
+        {activeTab === "workflows" && (
+          <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <PermissionGuard permission={TAB_PERMISSIONS.workflows} feature="Workflows">
+              <WorkflowsView
+                agents={agents.map((agent) => ({
+                  id: agent.id,
+                  name: agent.name,
+                  avatar: agent.avatar,
+                  published: Boolean(agent.active_version_id),
+                }))}
+                onOpenAgents={() => setActiveTab("agents")}
+              />
+            </PermissionGuard>
+          </div>
+        )}
+
         {/* 4. MCP Servers Configuration View */}
         {activeTab === "mcp" && (
           <div className="flex-1 flex flex-col h-full overflow-hidden">
@@ -473,6 +491,7 @@ function AuthenticatedAppShell({
           activeTab !== "agents" &&
           activeTab !== "subagents" &&
           activeTab !== "evaluations" &&
+          activeTab !== "workflows" &&
           activeTab !== "mcp" &&
           activeTab !== "tools" &&
           activeTab !== "models" &&

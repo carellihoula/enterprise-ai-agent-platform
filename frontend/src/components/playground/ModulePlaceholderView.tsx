@@ -2,7 +2,6 @@ import React from "react";
 import { Button } from "@/components/ui/button";
 import {
   Bot,
-  Workflow,
   Wrench,
   Network,
   Cpu,
@@ -19,7 +18,7 @@ interface ModulePlaceholderViewProps {
 }
 
 /**
- * Placeholder view for upcoming modules (agents, workflows, knowledge, etc.).
+ * Placeholder view for upcoming modules (knowledge, etc.).
  */
 export const ModulePlaceholderView: React.FC<ModulePlaceholderViewProps> = ({
   activeTab,
@@ -30,7 +29,6 @@ export const ModulePlaceholderView: React.FC<ModulePlaceholderViewProps> = ({
     <div className="flex-1 overflow-y-auto p-8 max-w-4xl mx-auto w-full flex flex-col justify-center items-center text-center space-y-5">
       <div className="w-12 h-12 rounded-md bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-900 shadow-xs">
         {activeTab === "agents" && <Bot className="w-6 h-6" />}
-        {activeTab === "workflows" && <Workflow className="w-6 h-6" />}
         {activeTab === "tools" && <Wrench className="w-6 h-6" />}
         {activeTab === "mcp" && <Network className="w-6 h-6" />}
         {activeTab === "models" && <Cpu className="w-6 h-6" />}

@@ -83,7 +83,8 @@ export interface AssistantConfigViewProps {
   assistantToEdit?: Assistant | null;
   onSaveConfig: (updatedConfig: ModelConfigState) => void;
   onNavigateToPlayground: () => void;
-  onCreateAssistant?: (payload: AssistantCreatePayload) => Promise<void>;
+  /** Creates the agent and resolves with it, so it can be published right after. */
+  onCreateAssistant?: (payload: AssistantCreatePayload) => Promise<{ id: string } | void>;
   onUpdateAssistant?: (id: string, payload: AssistantUpdatePayload) => Promise<void>;
   onOpenModelsConfig?: () => void;
   /** Opens the Skills page to create or edit skills. */

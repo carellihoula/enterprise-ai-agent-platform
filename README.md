@@ -47,8 +47,8 @@ platform on its own infrastructure, with its own models, keys and data.
   and an instance page for single sign-on, the email server, system health and accounts.
 - **Observability**: traces, usage and cost dashboards, editable model prices, optional export to
   your own OpenTelemetry collector.
-
-Visual workflows are planned and not available yet.
+- **Workflows**: link agents on a visual canvas, with parallel branches that merge again, run
+  them on any text and follow each step. Conditions, schedules and triggers come later.
 
 ## Two ways to use it
 

@@ -159,7 +159,7 @@ async def run_agent_on_case(target: AttemptTarget, result_id: str, question: str
             )
             with eval_sandbox(block_side_effects=target.block_side_effects):
                 async with run_time_limit(limits.timeout_seconds):
-                    await _drive(
+                    await drive_agent(
                         db, runtime, model.provider, system_prompt, question, limits, outcome
                     )
     except TimeoutError:
@@ -174,7 +174,7 @@ async def run_agent_on_case(target: AttemptTarget, result_id: str, question: str
     return outcome
 
 
-async def _drive(
+async def drive_agent(
     db: Session,
     runtime: Any,
     provider: Any,

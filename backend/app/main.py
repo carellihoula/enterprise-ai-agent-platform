@@ -34,6 +34,7 @@ from app.api.v1.sessions import router as sessions_router
 from app.api.v1.setup import router as setup_router
 from app.api.v1.skills import router as skills_router
 from app.api.v1.tools import router as tools_router
+from app.api.v1.workflows import router as workflows_router
 from app.api.v1.workspace import router as workspace_router
 from app.core.config import get_settings
 from app.core.database import init_db
@@ -46,6 +47,7 @@ from app.services.knowledge.ingestion import (
     resume_pending_ingestions,
 )
 from app.services.scim_users import ScimRequestError
+from app.services.workflows import runner as workflow_runner
 
 # [Initialization] Load global settings singleton
 settings = get_settings()
@@ -67,6 +69,9 @@ async def lifespan(app: FastAPI) -> Any:
     # [Evaluations] Runs live in the process that started them; a restart ends them
     fail_interrupted_runs()
     bind_event_loop(asyncio.get_running_loop())
+    # [Workflows] Same lifetime as evaluations: runs end with the process that started them
+    workflow_runner.fail_interrupted_runs()
+    workflow_runner.bind_event_loop(asyncio.get_running_loop())
     # [Knowledge] Cached page descriptions expire after a period without use
     cache_purge = asyncio.create_task(purge_vision_cache_periodically())
     yield
@@ -113,6 +118,7 @@ app.include_router(agents_router, prefix=settings.api_v1_prefix)
 app.include_router(agent_versions_router, prefix=settings.api_v1_prefix)
 app.include_router(evals_router, prefix=settings.api_v1_prefix)
 app.include_router(eval_runs_router, prefix=settings.api_v1_prefix)
+app.include_router(workflows_router, prefix=settings.api_v1_prefix)
 app.include_router(mcp_router, prefix=settings.api_v1_prefix)
 app.include_router(memories_router, prefix=settings.api_v1_prefix)
 # [Route Order] Before the models router, whose /{provider_id} routes would match "catalog"

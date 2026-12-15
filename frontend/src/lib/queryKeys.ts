@@ -56,6 +56,13 @@ export const queryKeys = {
   knowledgeDocuments: (workspaceId: string | null, kbId: string) =>
     [...ws(workspaceId), "knowledge", "documents", kbId] as const,
   evals: (workspaceId: string | null) => [...ws(workspaceId), "evals"] as const,
+  workflows: (workspaceId: string | null) => [...ws(workspaceId), "workflows"] as const,
+  workflow: (workspaceId: string | null, workflowId: string) =>
+    [...ws(workspaceId), "workflows", workflowId] as const,
+  workflowRuns: (workspaceId: string | null, workflowId: string) =>
+    [...ws(workspaceId), "workflows", workflowId, "runs"] as const,
+  workflowRun: (workspaceId: string | null, workflowId: string, runId: string) =>
+    [...ws(workspaceId), "workflows", workflowId, "runs", runId] as const,
   evalDatasets: (workspaceId: string | null, agentId: string | null) =>
     [...ws(workspaceId), "evals", "datasets", agentId ?? "all"] as const,
   evalDataset: (workspaceId: string | null, datasetId: string) =>

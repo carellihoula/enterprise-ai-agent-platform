@@ -23,6 +23,7 @@ its own infrastructure or on a hosted instance.
 - [Sub-agents and skills](subagents-and-skills.md): delegation and reusable know-how.
 - [Evaluations](evaluations.md): golden datasets, LLM judge, trajectories and regressions
   before publishing.
+- [Workflows](workflows.md): link agents on a canvas, in parallel or one after the other.
 
 ## Trust and operations
 
@@ -48,7 +49,8 @@ its own infrastructure or on a hosted instance.
 | Self-hosted install with Docker Compose, SSO, instance administration, backups | Available |
 | Local (stdio) MCP servers on self-hosted | Disabled by default (needs Docker socket access) |
 | Agent evaluations (datasets, LLM judge, regressions) | Available |
-| Visual workflows | Planned |
+| Workflows: agents linked on a canvas, parallel branches, run on demand | Available (v1) |
+| Workflow conditions, approval steps, schedules and triggers | Planned |
 | Offline mode, Ollama profile with recommended models | Planned |
 | Several backend replicas, Kubernetes (Helm) | Planned |
 | Vector databases other than pgvector (Qdrant first) | Planned |

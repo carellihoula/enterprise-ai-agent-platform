@@ -37,6 +37,7 @@ from app.models.runs import AgentRun, AgentRunEvent, ToolApproval
 from app.models.skills import AgentSkill, Skill, SkillResource
 from app.models.subagents import AgentSubagent
 from app.models.versions import AgentVersion
+from app.models.workflows import Workflow, WorkflowRun
 
 __all__ = [
     "Agent",
@@ -78,4 +79,6 @@ __all__ = [
     "Workspace",
     "WorkspaceInvitation",
     "WorkspaceMember",
+    "Workflow",
+    "WorkflowRun",
 ]

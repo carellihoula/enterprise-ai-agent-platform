@@ -1,0 +1,74 @@
+/* Workflow canvas: theme of the React Flow controls, minimap and handles. */
+.workflow-canvas {
+  background: #fbfbfc;
+}
+
+.workflow-canvas .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.06);
+}
+
+.workflow-canvas .react-flow__controls-button {
+  width: 28px;
+  height: 28px;
+  border-bottom: 1px solid #f4f4f5;
+  background: #ffffff;
+  color: #52525b;
+}
+
+.workflow-canvas .react-flow__controls-button:hover {
+  background: #f4f4f5;
+}
+
+.workflow-canvas .react-flow__minimap {
+  overflow: hidden;
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.06);
+}
+
+/* Handles: small white rings that fill in on hover, like a port to plug a link into. */
+.workflow-canvas .react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #a1a1aa;
+  background: #ffffff;
+  transition: border-color 120ms, background-color 120ms, transform 120ms;
+}
+
+.workflow-canvas .react-flow__handle:hover,
+.workflow-canvas .react-flow__handle.connectingfrom {
+  border-color: #18181b;
+  background: #18181b;
+  transform: translate(-50%, var(--handle-shift, 0)) scale(1.25);
+}
+
+.workflow-canvas .react-flow__handle-top {
+  --handle-shift: -50%;
+}
+
+.workflow-canvas .react-flow__handle-bottom {
+  --handle-shift: 50%;
+}
+
+.workflow-canvas .react-flow__edge.selected .react-flow__edge-path,
+.workflow-canvas .react-flow__edge:hover .react-flow__edge-path {
+  stroke: #52525b;
+}
+
+/* A step that is running pulses softly so progress is visible at a glance. */
+@keyframes workflow-step-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(59, 130, 246, 0);
+  }
+}
+
+.workflow-step-running {
+  animation: workflow-step-pulse 1.6s ease-in-out infinite;
+}

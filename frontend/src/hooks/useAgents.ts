@@ -136,11 +136,12 @@ export function useAgents({ onSyncModelConfig }: UseAgentsProps = {}) {
 
   // [Errors] Create and update reject on failure: the editor shows the message inline and
   // must not publish or leave after a failed save. Success needs no toast, the view changes.
-  const createAgent = async (payload: AgentCreatePayload) => {
+  const createAgent = async (payload: AgentCreatePayload): Promise<Agent> => {
     const created = await createAgentApi(payload);
     setAgents((prev) => [created, ...prev]);
     selectAgent(created);
     setAgentToEdit(null);
+    return created;
   };
 
   /** Writes a fresh copy of an agent into the list, the selection and the editor. */

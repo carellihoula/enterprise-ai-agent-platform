@@ -21,7 +21,7 @@ interface UseAssistantConfigProps {
   assistantToEdit?: Agent | null;
   onSaveConfig: (updatedConfig: ModelConfigState) => void;
   onNavigateToPlayground: () => void;
-  onCreateAssistant?: (payload: any) => Promise<void>;
+  onCreateAssistant?: (payload: any) => Promise<{ id: string } | void>;
   onUpdateAssistant?: (id: string, payload: any) => Promise<void>;
   /** `subagent` edits a sub-agent: description required, run limits, no chat-only settings. */
   kind?: AgentKind;
@@ -446,6 +446,7 @@ export function useAssistantConfig({
         api_key: apiKeyToSubmit || undefined,
       };
 
+      let createdId: string | undefined;
       if (assistantToEdit && onUpdateAssistant) {
         await onUpdateAssistant(assistantToEdit.id, {
           name: name.trim(),
@@ -467,7 +468,7 @@ export function useAssistantConfig({
           shared_user_ids: visibility === "shared" || visibility === "groups" ? sharedUserIds : [],
         });
       } else if (onCreateAssistant) {
-        await onCreateAssistant({
+        const created = await onCreateAssistant({
           name: name.trim(),
           description: description.trim(),
           avatar,
@@ -486,6 +487,7 @@ export function useAssistantConfig({
           shared_group_ids: visibility === "shared" || visibility === "groups" ? sharedGroupIds : [],
           shared_user_ids: visibility === "shared" || visibility === "groups" ? sharedUserIds : [],
         });
+        createdId = created ? created.id : undefined;
       }
 
       // [Playground Sync] Sub-agents are never chatted with, so they leave the playground as is
@@ -501,7 +503,9 @@ export function useAssistantConfig({
       });
 
       clearDraft();
-      if (afterSave && assistantToEdit) await afterSave(assistantToEdit.id);
+      // [Publish] Both "Save & publish" and "Create & publish" publish once the agent is saved
+      const savedId = assistantToEdit?.id ?? createdId;
+      if (afterSave && savedId) await afterSave(savedId);
       onNavigateToPlayground();
     } catch (err: any) {
       setValidationError(err.message || "Failed to save agent");

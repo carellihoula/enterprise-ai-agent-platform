@@ -13,6 +13,8 @@ interface ConfigFooterProps {
   onSave: () => void;
   /** Opens the publish dialog; only offered when editing an existing agent. */
   onSaveAndPublish?: () => void;
+  /** Creates the agent and publishes its first version; only offered for a new agent. */
+  onCreateAndPublish?: () => void;
 }
 
 /**
@@ -27,7 +29,9 @@ export const ConfigFooter: React.FC<ConfigFooterProps> = ({
   onCancel,
   onSave,
   onSaveAndPublish,
+  onCreateAndPublish,
 }) => {
+  const publishAction = onSaveAndPublish ?? onCreateAndPublish;
   const saveLabel = isSubmitting
     ? "Saving..."
     : isEditing
@@ -36,6 +40,8 @@ export const ConfigFooter: React.FC<ConfigFooterProps> = ({
       : "Save Changes"
     : isSubagent
     ? "Create Sub-agent"
+    : onCreateAndPublish
+    ? "Save as draft"
     : "Create Agent";
 
   return (
@@ -50,12 +56,12 @@ export const ConfigFooter: React.FC<ConfigFooterProps> = ({
       </Button>
 
       <Button
-        variant={onSaveAndPublish ? "outline" : "default"}
+        variant={publishAction ? "outline" : "default"}
         size="sm"
         disabled={isSubmitting || !canSave}
         onClick={onSave}
         className={
-          onSaveAndPublish
+          publishAction
             ? "text-xs rounded-md border-zinc-200 text-zinc-800 px-4 py-1.5 gap-1.5 shadow-none"
             : "bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 shadow-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         }
@@ -70,15 +76,15 @@ export const ConfigFooter: React.FC<ConfigFooterProps> = ({
         <span>{saveLabel}</span>
       </Button>
 
-      {onSaveAndPublish && (
+      {publishAction && (
         <Button
           size="sm"
           disabled={isSubmitting || !canSave}
-          onClick={onSaveAndPublish}
+          onClick={publishAction}
           className="bg-zinc-900 hover:bg-zinc-800 text-white text-xs rounded-md font-medium px-4 py-1.5 gap-1.5 shadow-none disabled:opacity-50 cursor-pointer"
         >
           <Rocket className="w-3.5 h-3.5 text-white" />
-          <span>Save & publish</span>
+          <span>{onSaveAndPublish ? "Save & publish" : "Create & publish"}</span>
         </Button>
       )}
     </div>

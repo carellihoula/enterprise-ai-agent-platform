@@ -289,6 +289,11 @@ export const AssistantConfigView: React.FC<AssistantConfigViewProps> = ({
             onCancel={handleCancelAssistant}
             onSave={() => handleSubmitAssistant()}
             onSaveAndPublish={editingId ? () => setIsPublishOpen(true) : undefined}
+            onCreateAndPublish={
+              !editingId && !isSubagent
+                ? () => handleSubmitAssistant((id) => publishSaved(id, "First version"))
+                : undefined
+            }
           />
           </>
         )}
