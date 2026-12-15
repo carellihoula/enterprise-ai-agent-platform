@@ -7,6 +7,7 @@ configures exception handlers, and defines baseline system health endpoints.
 import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -43,6 +44,7 @@ from app.core.errors import register_exception_handlers
 from app.core.observability import setup_telemetry, shutdown_telemetry
 from app.core.rate_limit import limiter
 from app.services.evals.runner import bind_event_loop, fail_interrupted_runs
+from app.services.instance_status import app_version
 from app.services.knowledge.ingestion import (
     purge_vision_cache_periodically,
     resume_pending_ingestions,
@@ -84,16 +86,35 @@ async def lifespan(app: FastAPI) -> Any:
 # [Application] Instantiate primary FastAPI app instance
 app = FastAPI(
     title=settings.app_name,
-    version="0.1.0",
+    version=app_version(),
     docs_url="/docs",
     redoc_url="/redoc",
     lifespan=lifespan,
 )
 
-# [CORS] Configure Cross-Origin Resource Sharing for frontend access
+
+def cors_origins(frontend_url: str, environment: str) -> list[str]:
+    """Lists the browser origins allowed to call the API with the user's cookies.
+
+    Args:
+        frontend_url (str): Public address of the app (``FRONTEND_URL``).
+        environment (str): Deployment profile; ``development`` also allows the local dev servers.
+
+    Returns:
+        list[str]: Origins such as ``https://ai.example.com``, without duplicates.
+    """
+    parts = urlsplit(frontend_url)
+    origins = [f"{parts.scheme}://{parts.netloc}"] if parts.scheme and parts.netloc else []
+    if environment == "development":
+        origins += ["http://localhost:3000", "http://127.0.0.1:3000"]
+    return list(dict.fromkeys(origins))
+
+
+# [CORS] Only the app's own origin: credentials are allowed, so a wildcard would let any
+# site (a sibling subdomain included) call the API with the user's refresh cookie
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "*"],
+    allow_origins=cors_origins(settings.frontend_url, settings.environment),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

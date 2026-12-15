@@ -12,6 +12,9 @@ RUN npm ci
 FROM node:20-alpine AS build
 WORKDIR /app
 ARG NEXT_PUBLIC_API_URL=/api/v1
+# [Version] Set by the release workflow from the Git tag; next.config.ts falls back to package.json
+ARG APP_VERSION
+ENV APP_VERSION=$APP_VERSION
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
