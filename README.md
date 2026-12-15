@@ -45,8 +45,8 @@ platform on its own infrastructure, with its own models, keys and data.
 - **Memory**: per-session working memory and long-term memory across conversations.
 - **Administration**: workspaces, roles and groups, invitations, audit log,
   and an instance page for single sign-on, the email server, system health and accounts.
-- **Observability**: traces, usage and cost dashboards, editable model prices, optional export to
-  your own OpenTelemetry collector.
+- **Observability**: traces, usage and cost dashboards, editable model prices and, on a
+  self-hosted install, export of every trace to Langfuse, Arize Phoenix or any OpenTelemetry tool.
 - **Workflows**: link agents on a visual canvas, with parallel branches that merge again, run
   them on any text and follow each step. Conditions, schedules and triggers come later.
 
@@ -105,7 +105,7 @@ All guides are in [`docs/`](docs/README.md):
 
 - Getting started: [concepts and first agent](docs/getting-started.md)
 - Running it: [self-hosted](docs/self-hosted.md), [hosted version](docs/saas.md), [configuration reference](docs/configuration.md)
-- Building agents: [agents](docs/agents.md), [models and providers](docs/models.md), [knowledge (RAG)](docs/knowledge.md), [tools and MCP](docs/tools-and-mcp.md), [sub-agents and skills](docs/subagents-and-skills.md), [evaluations](docs/evaluations.md)
+- Building agents: [agents](docs/agents.md), [models and providers](docs/models.md), [knowledge (RAG)](docs/knowledge.md), [tools and MCP](docs/tools-and-mcp.md), [sub-agents and skills](docs/subagents-and-skills.md), [evaluations](docs/evaluations.md), [workflows](docs/workflows.md)
 - Trust: [agent runtime](docs/harness.md), [security](docs/security.md)
 - Operating it: [administration](docs/administration.md), [observability](docs/observability.md), [API](docs/api.md)
 - Contributing: [development](docs/development.md)

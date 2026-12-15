@@ -1,6 +1,6 @@
 # Enterprise adoption roadmap
 
-What a company needs before it adopts the platform, checked against the code on 2026-12-14.
+What a company needs before it adopts the platform, checked against the code on 2026-12-15.
 Items are ordered by impact: each phase removes the blocker that would stop a company at that
 stage (trying it, getting it approved, getting value, buying it).
 
@@ -12,12 +12,13 @@ Status legend: **Done** (in the code), **Partial**, **Missing**.
 |---|---|---|
 | Self-hosted install | Done | `deploy/self-hosted/install.sh`, Caddy with automatic HTTPS, backup and restore scripts, own PostgreSQL supported |
 | Published images | **Missing** | `release.yml` builds multi-arch images on `v*` tags, but no tag was ever pushed: the images the install pulls do not exist yet |
-| Public repository | **Missing** | The GitHub repository is private |
+| Public repository | Partial | The GitHub repository is public; no `SECURITY.md`, `CONTRIBUTING.md` or `CHANGELOG.md` yet |
 | SSO | Partial | OIDC (Entra ID, Google, Okta, Keycloak) with domain restriction, tested from the admin page; no SAML, no SCIM |
 | Roles and sharing | Done | Five roles, groups, agent sharing with users and groups |
 | Audit log | Mostly done | About 60 actions (auth, members, groups, keys, agents and versions, skills, knowledge, MCP, evals, tool approvals, instance, exports), filters, pages, CSV/JSON export. Missing: retention setting, SIEM streaming |
 | Local models | Done | Ollama, vLLM, LM Studio, any OpenAI-compatible endpoint; local embeddings |
 | Cost tracking | Done | Every model call traced with tokens, latency and cost, per agent and workspace |
+| Observability export | Done | Self-hosted: every trace sent to Langfuse, Arize Phoenix or any OpenTelemetry tool, content optional and masked |
 | Spending limits | **Missing** | Costs are visible but nothing stops a workspace or agent at a budget |
 | Evaluations, versions, approvals | Done | Datasets and LLM judge, published versions, human approval of sensitive tools |
 | Knowledge sources | Partial | File uploads (PDF, Office, spreadsheets as SQL tables); no connector that syncs a company source |
@@ -25,28 +26,27 @@ Status legend: **Done** (in the code), **Partial**, **Missing**.
 | Agent templates | **Missing** | Every agent starts blank |
 | Chat channels | **Missing** | Agents are reachable in the web app and through the API only |
 | Kubernetes, replicas | Missing | Listed as planned in `docs/README.md` |
-| Security hygiene | **Missing** | No `SECURITY.md`; about 90 open Dependabot alerts, 5 critical (`next`, `cross-spawn`, `certifi`) |
+| Security hygiene | Partial | Critical and high Dependabot alerts fixed (5 open: 4 medium, 1 low); no `SECURITY.md` |
 
 ## Phase 1: anyone can try it (blockers)
 
 Without these, a company cannot install the platform at all, whatever its features.
 
-1. **Fix the critical and high Dependabot alerts.** Upgrade `next`, `cross-spawn`, `certifi`,
-   `pyasn1`, `filelock`, `virtualenv`, `zod`, `sharp`. A security team looks at this first.
+1. ~~**Fix the critical and high Dependabot alerts.**~~ Done; the remaining medium and low alerts
+   are next. A security team looks at this first.
 2. **Publish the first release.** Tag `v0.1.0`, let `release.yml` push the images, make the GHCR
    packages public, and pin `PLATFORM_VERSION` in `.env.example` instead of `latest`.
 3. **Test the install from scratch** on a clean VM with the published images, following
    `docs/self-hosted.md` word for word.
-4. **Make the repository public**, with `SECURITY.md` (how to report a vulnerability, supported
+4. **Add the community files** to the now public repository: `SECURITY.md` (how to report a vulnerability, supported
    versions), `CONTRIBUTING.md` and a `CHANGELOG.md`.
 5. **Show it in the README**: a 30-second GIF (create an agent, attach a knowledge base, chat, open
    the trace and the cost), and the install in three commands at the top.
 
 ## Phase 2: IT and security can approve it
 
-6. **Complete the audit log.** Record agent updates and publications, knowledge base changes,
-   skill changes, tool approvals and denials, and data exports. Add a CSV/JSON export and a
-   retention setting.
+6. **Finish the audit log.** Actions, filters and the CSV/JSON export are done; a retention
+   setting is missing.
 7. **Stream audit events to a SIEM**: a webhook or syslog target (Splunk, Elastic, Sentinel).
 8. **Spending limits** per workspace and per agent (monthly budget, alert at 80%, block at 100%).
    Cost tracking already gives the figures.
@@ -90,6 +90,6 @@ Without these, a company cannot install the platform at all, whatever its featur
 
 ## If only three things get done
 
-1. Phase 1 entirely: published images, fixed alerts, public repository.
+1. Phase 1 entirely: published images, a tested install, `SECURITY.md`.
 2. A complete audit log with spending limits.
 3. Five agent templates with their evaluation datasets.

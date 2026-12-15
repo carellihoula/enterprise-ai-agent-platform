@@ -21,6 +21,11 @@ its provider directly.
 Open **Models**, pick the provider, paste the key (and a base URL for local or compatible servers).
 Keys are encrypted with the instance secret key and never displayed again in full.
 
+The model field suggests the provider's known models from a built-in catalog (context window,
+maximum output, tool, vision and reasoning support, list prices, retirement date), and still
+accepts any name, for fine-tuned and self-hosted models. When a model's context window is
+smaller than 64K tokens, older messages are summarized earlier to fit it.
+
 Good practice:
 
 - Create a **dedicated key** for the platform, with a **spending limit** at the provider.
@@ -52,4 +57,5 @@ support reasoning parameters are detected and called without them.
 ## Costs
 
 Every model call is recorded with its tokens. **Usage** turns them into costs with a price list
-you can edit (for negotiated prices or new models). See [observability](observability.md).
+you can edit (for negotiated prices or new models). A new price is pre-filled with the catalog's
+list price; prices you saved are never overwritten. See [observability](observability.md).
