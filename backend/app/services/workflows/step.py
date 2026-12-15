@@ -9,6 +9,8 @@ refused rather than left waiting.
 import logging
 import time
 
+from opentelemetry.context import Context
+
 from app.core.database import SessionLocal
 from app.engine.mcp_sessions import mcp_run_sessions
 from app.engine.run_clock import run_time_limit
@@ -19,7 +21,10 @@ from app.services.agent_versions import resolve_runtime_agent
 from app.services.evals.attempt import AgentOutcome, drive_agent
 from app.services.observability import (
     TelemetryContext,
+    group_span,
+    mark_span_failed,
     provider_display_name,
+    set_span_io,
     set_telemetry_context,
 )
 from app.services.skills import with_skills_catalog
@@ -31,7 +36,11 @@ WORKFLOW_KIND = "workflow"
 
 
 async def run_agent_step(
-    workspace_id: str, user_id: str | None, agent_id: str, message: str
+    workspace_id: str,
+    user_id: str | None,
+    agent_id: str,
+    message: str,
+    parent: Context | None = None,
 ) -> AgentOutcome:
     """Sends one message to the published version of an agent and returns its answer.
 
@@ -42,6 +51,8 @@ async def run_agent_step(
         user_id (str | None): User who launched the run, for usage attribution.
         agent_id (str): Agent of the step.
         message (str): Rendered step prompt.
+        parent (Context | None, optional): Trace context of the workflow run, so the step
+            nests under it. Defaults to None.
 
     Returns:
         AgentOutcome: Answer, steps and timing; ``error`` is set when the agent failed.
@@ -76,6 +87,7 @@ async def run_agent_step(
                     agent_id=agent.id,
                     agent_version_id=runtime.version_id,
                     kind=WORKFLOW_KIND,
+                    otel_parent=parent,
                     provider_config_id=provider_config.id if provider_config else None,
                     provider_name=(
                         provider_display_name(provider_config)
@@ -87,10 +99,22 @@ async def run_agent_step(
             limits = AgentRunLimits.model_validate(
                 agent.run_limits if isinstance(agent.run_limits, dict) else {}
             )
-            async with run_time_limit(limits.timeout_seconds):
-                await drive_agent(
-                    db, runtime, model.provider, system_prompt, message, limits, outcome
-                )
+            with group_span(
+                f"invoke_agent {agent.name}",
+                "agent",
+                "AGENT",
+                {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": agent.name},
+            ) as step_span:
+                set_span_io(step_span, input_text=message)
+                try:
+                    async with run_time_limit(limits.timeout_seconds):
+                        await drive_agent(
+                            db, runtime, model.provider, system_prompt, message, limits, outcome
+                        )
+                finally:
+                    set_span_io(step_span, output_text=outcome.output)
+                    if outcome.error:
+                        mark_span_failed(step_span, outcome.error)
     except TimeoutError:
         outcome.error = "The agent did not answer within its time limit."
     except Exception as exc:

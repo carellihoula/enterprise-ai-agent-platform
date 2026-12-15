@@ -30,7 +30,14 @@ from app.providers.llm.langchain_provider import LangChainModelProvider
 from app.services.agent_models import build_agent_model
 from app.services.agent_versions import resolve_runtime_agent
 from app.services.knowledge.search import build_knowledge_tools
-from app.services.observability import provider_display_name, telemetry_scope
+from app.services.observability import (
+    error_description,
+    group_span,
+    mark_span_failed,
+    provider_display_name,
+    set_span_io,
+    telemetry_scope,
+)
 from app.services.skills import build_skill_tools, with_skills_catalog
 from app.services.subagents import DELEGATE_TOOL, SUBAGENT_KIND, subagent_settings_of
 
@@ -233,15 +240,32 @@ async def stream_subagent_task(
             logger.warning(f"[Sub-agent] Could not start '{subagent_id}': {exc}")
             yield {"type": "result", "output": f"Sub-agent could not start: {exc}", "ok": False}
             return
-        with telemetry_scope(**run.telemetry):
+        # [Trace Tree] The sub-agent's calls nest under its own agent span, so the export
+        # tool shows the delegation as one step instead of mixing it with the main agent's
+        with (
+            telemetry_scope(**run.telemetry),
+            group_span(
+                f"invoke_agent {run.name}",
+                "agent",
+                "AGENT",
+                {
+                    "gen_ai.operation.name": "invoke_agent",
+                    "gen_ai.agent.name": run.name,
+                    "platform.subagent": True,
+                },
+            ) as agent_span,
+        ):
+            set_span_io(agent_span, input_text=task)
             try:
                 async with run_time_limit(run.settings.timeout_seconds):
                     async for evt in _run_events(run, task):
                         if evt["type"] == "result":
+                            set_span_io(agent_span, output_text=str(evt.get("output") or ""))
                             yield {**evt, "ok": True}
                             return
                         yield evt
             except TimeoutError:
+                mark_span_failed(agent_span, f"Stopped after {run.settings.timeout_seconds} s")
                 yield {
                     "type": "result",
                     "output": (
@@ -252,6 +276,7 @@ async def stream_subagent_task(
                 }
             except Exception as exc:
                 logger.warning(f"[Sub-agent] '{run.name}' failed: {exc}")
+                mark_span_failed(agent_span, error_description(exc))
                 yield {
                     "type": "result",
                     "output": f"Sub-agent '{run.name}' failed: {exc}",

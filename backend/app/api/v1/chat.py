@@ -75,6 +75,7 @@ from app.services.observability import (
     end_span,
     provider_display_name,
     set_telemetry_context,
+    set_turn_io,
     start_turn_span,
     telemetry_scope,
 )
@@ -509,6 +510,18 @@ def _inject_spreadsheet_tool_if_needed(
         tool = build_builtin_structured_tool("analyze_spreadsheet")
         if tool:
             agent_tools.append(tool)
+
+
+def _latest_user_text(messages: list[ChatMessage]) -> str:
+    """Returns the text of the latest user message of a request.
+
+    Args:
+        messages (list[ChatMessage]): Request messages.
+
+    Returns:
+        str: Latest user message text, empty when there is none.
+    """
+    return next((m.content for m in reversed(messages) if m.role == MessageRole.USER), "")
 
 
 def _attach_files_to_last_user_message(
@@ -1038,7 +1051,9 @@ async def generate_chat(
         ctx, target_agent, target_session_id, db, payload.provider_name, version_id
     )
     turn_span, turn_parent = start_turn_span(
-        base_telemetry, target_agent.name if target_agent else None
+        base_telemetry,
+        target_agent.name if target_agent else None,
+        _latest_user_text(payload.messages),
     )
     set_telemetry_context(replace(base_telemetry, otel_parent=turn_parent))
     turn_error: BaseException | None = None
@@ -1067,6 +1082,7 @@ async def generate_chat(
                     else:
                         record_trace_event(recorded_steps, evt)
             final_text = "".join(collected_parts)
+            set_turn_io(turn_span, answer=final_text)
             if target_session_id:
                 await _persist_chat_turn(
                     db=db,
@@ -1096,6 +1112,7 @@ async def generate_chat(
             system_instruction=resolved_system_prompt,
         )
 
+        set_turn_io(turn_span, answer=model_response.content)
         # [Persistence] If session_id provided, store user prompt and assistant response
         if target_session_id:
             await _persist_chat_turn(
@@ -1270,7 +1287,9 @@ async def stream_chat(
             f"[Stream] Starting run for provider='{payload.provider_name}', model='{payload.model_name}'"
         )
         # [Tracing] Set inside the run task, which outlives the request
-        turn_span, turn_parent = start_turn_span(base_telemetry, agent_name)
+        turn_span, turn_parent = start_turn_span(
+            base_telemetry, agent_name, _latest_user_text(payload.messages)
+        )
         set_telemetry_context(replace(base_telemetry, otel_parent=turn_parent))
         turn_error: BaseException | None = None
         try:
@@ -1334,6 +1353,7 @@ async def stream_chat(
         finally:
             # [Cleanup] Runs on stop and timeout too: closes the span and the turn's sandboxes
             await run_sessions.aclose()
+            set_turn_io(turn_span, answer=state.content)
             end_span(turn_span, turn_error)
 
     async def finish_turn(state: TurnState, status: str) -> None:

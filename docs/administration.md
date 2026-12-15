@@ -87,6 +87,9 @@ manage their own people in **Members & Roles**, which only shows their workspace
   587 with STARTTLS, or port 465, which is always encrypted. The server's certificate must be
   valid: for an internal relay signed by your own authority, add that authority to the backend
   container's trusted certificates.
+- **Observability export** (self-hosted only): a copy of every trace to your own tool (Langfuse,
+  Arize Phoenix, any OpenTelemetry receiver), with or without prompts and answers; a test trace.
+  See [observability](observability.md#export-to-your-own-tools).
 - **Accounts**: all accounts with their sign-in method; **Copy reset link** creates a single-use
   password reset link valid 24 hours, to hand over when there is no email server;
   **Deactivate** cuts off someone who leaves (see below).

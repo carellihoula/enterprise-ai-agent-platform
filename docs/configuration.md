@@ -91,8 +91,9 @@ saved there take precedence over the variables below.
 | Variable | Default | Description |
 |---|---|---|
 | `TELEMETRY_ENABLED` | `true` | Record traces (runs, model calls, tools) for the in-app trace view. Nothing is sent outside unless an exporter is set. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | Also export traces to your OpenTelemetry collector (OTLP/HTTP), for example `http://collector:4318`. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | — | Self-hosted only: also export traces to your own tool (OTLP/HTTP), for example `http://collector:4318`. Initial value of **Settings > Instance > Observability export**, ignored once that section is saved. See [observability](observability.md#export-to-your-own-tools). |
 | `OTEL_EXPORTER_OTLP_HEADERS` | — | Headers for the exporter, as `key=value,key2=value2`. |
+| `OTEL_EXPORT_CONTENT` | `false` | Self-hosted only: also export prompts, answers and tool inputs and outputs, with secrets and emails masked. Never stored in the in-app trace view. See [observability](observability.md#prompts-and-answers). |
 | `OTEL_SERVICE_NAME` | `enterprise-ai-agent-platform` | Service name in exported traces. |
 
 ## Self-hosted only (`deploy/self-hosted/.env`)

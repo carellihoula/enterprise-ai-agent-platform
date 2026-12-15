@@ -188,7 +188,9 @@ def test_run_scores_every_case_and_compares_draft_with_live(
     started: list[str] = []
     monkeypatch.setattr("app.services.evals.datasets.start_run", started.append)
 
-    async def fake_agent(target: Any, result_id: str, question: str) -> AgentOutcome:
+    async def fake_agent(
+        target: Any, result_id: str, question: str, parent: Any = None
+    ) -> AgentOutcome:
         # [Fake Agent] The live version answers in French, the draft forgot to
         answer = "Bonjour" if target.version_id else "Hello"
         return AgentOutcome(output=f"{answer}: {question}", latency_ms=10)

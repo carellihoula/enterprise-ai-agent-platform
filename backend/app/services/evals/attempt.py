@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from opentelemetry.context import Context
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,7 @@ from app.services.agent_versions import resolve_runtime_agent
 from app.services.knowledge.search import SEARCH_TOOL_NAME, build_knowledge_tools
 from app.services.observability import (
     TelemetryContext,
+    group_span,
     provider_display_name,
     set_telemetry_context,
 )
@@ -103,7 +105,9 @@ def _retrieved_passages(steps: list[dict[str, Any]]) -> list[str]:
     return [passage for passage in passages if passage.strip()]
 
 
-async def run_agent_on_case(target: AttemptTarget, result_id: str, question: str) -> AgentOutcome:
+async def run_agent_on_case(
+    target: AttemptTarget, result_id: str, question: str, parent: Context | None = None
+) -> AgentOutcome:
     """Runs the agent on one question and records its answer and trajectory.
 
     Must run in its own asyncio task: it sets the telemetry context of the attempt.
@@ -112,6 +116,8 @@ async def run_agent_on_case(target: AttemptTarget, result_id: str, question: str
         target (AttemptTarget): What to run.
         result_id (str): Attempt id, stored on its LLM calls.
         question (str): Case question.
+        parent (Context | None, optional): Trace context of the attempt, so the agent's
+            calls nest under it. Defaults to None.
 
     Returns:
         AgentOutcome: Answer, steps and timing; ``error`` is set when the agent failed.
@@ -146,6 +152,7 @@ async def run_agent_on_case(target: AttemptTarget, result_id: str, question: str
                     agent_version_id=runtime.version_id,
                     eval_result_id=result_id,
                     kind=EVAL_KIND,
+                    otel_parent=parent,
                     provider_config_id=provider_config.id if provider_config else None,
                     provider_name=(
                         provider_display_name(provider_config)
@@ -157,7 +164,15 @@ async def run_agent_on_case(target: AttemptTarget, result_id: str, question: str
             limits = AgentRunLimits.model_validate(
                 agent.run_limits if isinstance(agent.run_limits, dict) else {}
             )
-            with eval_sandbox(block_side_effects=target.block_side_effects):
+            with (
+                eval_sandbox(block_side_effects=target.block_side_effects),
+                group_span(
+                    f"invoke_agent {agent.name}",
+                    "agent",
+                    "AGENT",
+                    {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": agent.name},
+                ),
+            ):
                 async with run_time_limit(limits.timeout_seconds):
                     await drive_agent(
                         db, runtime, model.provider, system_prompt, question, limits, outcome

@@ -63,16 +63,28 @@ def record_trace_event(recorded_steps: list[dict[str, Any]], evt: dict[str, Any]
         )
     elif evt_type == "tool_end" and evt.get("tool_name"):
         tool_name = str(evt["tool_name"])
+        call_id = evt.get("call_id")
+        # [Parallel Calls] Match by call id first: two delegations share the same tool name
+        started = next(
+            (
+                step
+                for step in reversed(recorded_steps)
+                if step.get("status") == "running"
+                and (step.get("callId") == call_id if call_id else step.get("name") == tool_name)
+            ),
+            None,
+        )
         # [Tracing] Single hook shared by sync and streaming turns for tool latency spans
         record_tool_span(
             get_telemetry_context(),
             tool_name,
             evt.get("latency_ms"),
             ok=evt.get("ok") is not False,
+            arguments=started.get("arguments") if started else None,
+            output=evt.get("output"),
+            error=str(evt.get("output") or "") if evt.get("ok") is False else None,
         )
-        call_id = evt.get("call_id")
         for step in reversed(recorded_steps):
-            # [Parallel Calls] Match by call id first: two delegations share the same tool name
             same_call = step.get("callId") == call_id if call_id else step.get("name") == tool_name
             if same_call and step.get("status") == "running":
                 step["status"] = "error" if evt.get("ok") is False else "done"

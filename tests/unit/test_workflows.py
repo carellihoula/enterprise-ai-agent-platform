@@ -156,7 +156,7 @@ def test_parallel_branches_run_together_and_merge(
     in_flight, peak = 0, 0
 
     async def fake_step(
-        workspace_id: str, user_id: Any, agent_id: str, message: str
+        workspace_id: str, user_id: Any, agent_id: str, message: str, parent: Any = None
     ) -> AgentOutcome:
         nonlocal in_flight, peak
         in_flight += 1
@@ -213,7 +213,7 @@ def test_run_chains_answers_and_stops_at_a_failed_step(
         assert saved["runnable"] is True and saved["step_count"] == 2
 
         async def fake_step(
-            workspace_id: str, user_id: Any, agent_id: str, message: str
+            workspace_id: str, user_id: Any, agent_id: str, message: str, parent: Any = None
         ) -> AgentOutcome:
             return AgentOutcome(output=f"<{message}>", latency_ms=5)
 
@@ -234,7 +234,7 @@ def test_run_chains_answers_and_stops_at_a_failed_step(
         assert run["output"] == "<Reply to <Summarize: printer broken>>"
 
         async def failing_step(
-            workspace_id: str, user_id: Any, agent_id: str, message: str
+            workspace_id: str, user_id: Any, agent_id: str, message: str, parent: Any = None
         ) -> AgentOutcome:
             return AgentOutcome(error="The model is unreachable.")
 

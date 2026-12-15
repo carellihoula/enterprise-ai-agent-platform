@@ -8,6 +8,8 @@ import type {
   InstanceStatus,
   DeactivationResult,
   DeletionResult,
+  ExportSettings,
+  ExportSettingsResponse,
   InstanceUser,
   ResetLink,
   ScimSettings,
@@ -60,6 +62,14 @@ export const getSmtpSettings = () => call<SmtpSettingsResponse>("/smtp");
 export const saveSmtpSettings = (body: SmtpSettings) =>
   call<SmtpSettingsResponse>("/smtp", { method: "PUT", body: JSON.stringify(body) });
 export const testSmtp = () => call<CheckResult>("/smtp/test", { method: "POST" });
+export const getExportSettings = () => call<ExportSettingsResponse>("/observability-export");
+export const saveExportSettings = (body: ExportSettings) =>
+  call<ExportSettingsResponse>("/observability-export", {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+export const testExport = () =>
+  call<CheckResult>("/observability-export/test", { method: "POST" });
 export const listInstanceUsers = () => call<InstanceUser[]>("/users");
 export const createResetLink = (userId: string) =>
   call<ResetLink>(`/users/${userId}/password-reset-link`, { method: "POST" });

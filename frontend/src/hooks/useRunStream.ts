@@ -140,6 +140,14 @@ export function useRunStream({
         void follow(runId, lastSeqRef.current);
         return;
       }
+      if (!aborted) {
+        // [Partial Results] Same note as the saved answer, so a cut-off reply never looks complete
+        setMessages(
+          updateLastAssistant((m) =>
+            m.content ? { ...m, content: `${m.content}\n\n_(Stopped by an error.)_` } : m,
+          ),
+        );
+      }
       end();
       if (!aborted) {
         toast.add({

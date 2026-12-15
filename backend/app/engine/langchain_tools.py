@@ -54,7 +54,7 @@ from app.models.mcp import McpServerPayload
 from app.providers.llm.langchain_provider import LangChainModelProvider
 from app.services.mcp_catalog import runtime_stdio_payload
 from app.services.mcp_secrets import decrypt_secret_map
-from app.services.observability import get_telemetry_context
+from app.services.observability import add_turn_event, get_telemetry_context
 
 logger = logging.getLogger(__name__)
 
@@ -1275,6 +1275,9 @@ async def run_agent_tool_loop(
                     untrusted_seen=untrusted.seen,
                 )
                 if policy_decision.decision == "deny":
+                    add_turn_event(
+                        "policy.blocked", {"tool.name": tc_name, "reason": policy_decision.reason}
+                    )
                     result_str = json.dumps(
                         {
                             "error": f"Blocked by governance policy: {policy_decision.reason}",
@@ -1300,6 +1303,10 @@ async def run_agent_tool_loop(
                             workspace_id=run_ctx.workspace_id if run_ctx else None,
                             user_id=run_ctx.user_id if run_ctx else None,
                         )
+                        add_turn_event(
+                            "approval.requested",
+                            {"tool.name": tc_name, "reason": policy_decision.reason},
+                        )
                         yield {
                             "type": "approval_required",
                             "approval_id": req.approval_id,
@@ -1313,6 +1320,14 @@ async def run_agent_tool_loop(
                         )
                         # [Human Time] Deciding is not the agent working: the run keeps its time
                         extend_run_deadlines(time.monotonic() - waiting_since)
+                        add_turn_event(
+                            "approval.decided",
+                            {
+                                "tool.name": tc_name,
+                                "decision": operator_decision,
+                                "wait_ms": int((time.monotonic() - waiting_since) * 1000),
+                            },
+                        )
                         if operator_decision != "approve":
                             result_str = json.dumps(
                                 {

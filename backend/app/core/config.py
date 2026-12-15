@@ -273,6 +273,13 @@ class Settings(BaseSettings):
         default=None,
         description="Optional comma-separated 'key=value' headers sent with OTLP exports",
     )
+    otel_export_content: bool = Field(
+        default=False,
+        description=(
+            "Also send prompts, answers and tool inputs/outputs to the OTLP collector "
+            "(secrets and emails masked). Never stored in the in-app trace view"
+        ),
+    )
     ollama_base_url: str = Field(
         default="http://localhost:11434",
         description="Ollama server URL used for local embeddings and vision when no provider URL is set",

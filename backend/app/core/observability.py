@@ -4,8 +4,8 @@ OpenTelemetry is the tracing backbone: every chat turn, LLM call, and tool execu
 span. Spans fan out in-process to:
 
 * the ``PostgresSpanExporter`` (always on), which feeds the in-app trace view, and
-* an optional OTLP/HTTP exporter, which forwards to a collector for Langfuse, Phoenix,
-  Jaeger, or any OTLP-compatible backend chosen by self-hosted operators.
+* on self-hosted installs, an optional copy to the company's own tool (Langfuse, Phoenix,
+  Jaeger, or any OTLP/HTTP receiver), see ``app.services.observability.export``.
 
 Usage and cost accounting deliberately does not depend on this pipeline; see
 ``app.models.observability.LlmCall``.
@@ -15,7 +15,7 @@ import logging
 
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
@@ -26,44 +26,6 @@ logger = logging.getLogger(__name__)
 TRACER_NAME = "enterprise_ai_agent_platform"
 
 _provider: TracerProvider | None = None
-
-
-def _parse_otlp_headers(raw: str | None) -> dict[str, str]:
-    """Parses OTLP headers in the standard ``key=value,key2=value2`` format.
-
-    Args:
-        raw (str | None): Raw header string from configuration.
-
-    Returns:
-        dict[str, str]: Parsed header mapping; malformed pairs are ignored.
-    """
-    headers: dict[str, str] = {}
-    for pair in (raw or "").split(","):
-        key, sep, value = pair.partition("=")
-        if sep and key.strip():
-            headers[key.strip()] = value.strip()
-    return headers
-
-
-def _build_otlp_processor(endpoint: str, raw_headers: str | None) -> SpanProcessor:
-    """Builds a batching processor that forwards spans to an OTLP/HTTP collector.
-
-    Args:
-        endpoint (str): Collector base URL or full ``/v1/traces`` URL.
-        raw_headers (str | None): Optional ``key=value`` comma-separated headers.
-
-    Returns:
-        SpanProcessor: Batch processor wrapping the OTLP exporter.
-    """
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-
-    # [OTLP Spec] An explicit endpoint is used verbatim, so append the signal path ourselves
-    url = endpoint.rstrip("/")
-    if not url.endswith("/v1/traces"):
-        url = f"{url}/v1/traces"
-    return BatchSpanProcessor(
-        OTLPSpanExporter(endpoint=url, headers=_parse_otlp_headers(raw_headers))
-    )
 
 
 def setup_telemetry() -> TracerProvider | None:
@@ -92,16 +54,13 @@ def setup_telemetry() -> TracerProvider | None:
     )
     provider.add_span_processor(BatchSpanProcessor(PostgresSpanExporter()))
 
-    if settings.otel_exporter_otlp_endpoint:
-        headers = (
-            settings.otel_exporter_otlp_headers.get_secret_value()
-            if settings.otel_exporter_otlp_headers
-            else None
-        )
-        provider.add_span_processor(
-            _build_otlp_processor(settings.otel_exporter_otlp_endpoint, headers)
-        )
-        logger.info("[Telemetry] OTLP export enabled to %s", settings.otel_exporter_otlp_endpoint)
+    # [Self-Hosted Only] The copy to the company's own tool (Langfuse, Phoenix...) is set in
+    # Settings > Instance and can change at runtime; the SaaS keeps traces in the platform
+    if settings.deployment_mode == "self_hosted":
+        from app.services.observability.export import export_processor
+
+        provider.add_span_processor(export_processor)
+        export_processor.start_polling()
 
     _provider = provider
     return provider
