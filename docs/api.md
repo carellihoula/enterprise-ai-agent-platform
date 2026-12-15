@@ -28,9 +28,9 @@ manager.
 
 `POST /api/v1/chat` returns the complete answer. Pass the agent's id and the model it is configured
 with; the agent's instructions, tools, knowledge, skills, sub-agents, limits and policies apply.
-Once the agent is published, its live [version](agents.md#versions) answers and its model, prompt
-and temperature override the ones in the request; editors can pass `"use_draft": true` to test
-the draft.
+The agent's live [version](agents.md#versions) answers, and its model, prompt and temperature
+override the ones in the request. An agent that was never published is refused with `409`;
+test drafts with [evaluations](evaluations.md).
 
 ```bash
 curl -s https://ai.example.com/api/v1/chat \
@@ -51,6 +51,9 @@ Response:
 ```
 
 - Pass `session_id` to keep a conversation across calls (it is stored like a Playground session).
+  A conversation keeps the agent it started with: another `agent_id` on the same session is
+  refused with `409`.
+- A private agent, or one not shared with the key's creator, answers `404`.
 - Actions that need a **human approval** cannot pause in this synchronous call: they are refused
   and the agent says so. Use the streaming endpoint, or adjust the agent's policies for automated
   use.

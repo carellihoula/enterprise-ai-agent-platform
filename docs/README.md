@@ -31,7 +31,8 @@ its own infrastructure or on a hosted instance.
 - [Security](security.md): governance policies, approvals, prompt injection, secrets, isolation.
 - [Administration](administration.md): workspaces, roles, groups, invitations, audit,
   instance settings.
-- [Observability](observability.md): traces, usage and costs, OpenTelemetry export.
+- [Observability](observability.md): traces, usage and costs, export to Langfuse, Phoenix or any
+  OpenTelemetry tool.
 - [API](api.md): call agents from your own systems.
 
 ## Contribute
@@ -49,6 +50,7 @@ its own infrastructure or on a hosted instance.
 | Self-hosted install with Docker Compose, SSO, instance administration, backups | Available |
 | Local (stdio) MCP servers on self-hosted | Disabled by default (needs Docker socket access) |
 | Agent evaluations (datasets, LLM judge, regressions) | Available |
+| Trace export to Langfuse, Arize Phoenix or any OpenTelemetry tool | Available (self-hosted only) |
 | Workflows: agents linked on a canvas, parallel branches, run on demand | Available (v1) |
 | Workflow conditions, approval steps, schedules and triggers | Planned |
 | Offline mode, Ollama profile with recommended models | Planned |

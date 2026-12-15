@@ -29,9 +29,12 @@
    upload your documents (PDF, Markdown, ODT, CSV, Excel). Wait until they are indexed.
 5. **Give it tools** (optional). Enable built-in tools such as web search, or connect an
    [MCP server](tools-and-mcp.md).
-6. **Talk to it.** Open the **Playground**, select the agent and ask a question. You see its
+6. **Publish it.** **Save & publish** makes the first version live; until then the agent cannot be
+   chatted with. Later saves stay in the draft until the next publish (see
+   [versions](agents.md#versions)).
+7. **Talk to it.** Open the **Playground**, select the agent and ask a question. You see its
    reasoning, each tool call and its result live, then the answer.
-7. **Check what it cost.** **Logs & Traces** shows each model call with its tokens and cost;
+8. **Check what it cost.** **Logs & Traces** shows each model call with its tokens and cost;
    **Usage** sums it up per agent.
 
 ## Next steps

@@ -15,6 +15,11 @@ Tools are what an agent can do besides writing text. Enable them per agent.
 | `json_query` | Queries JSON data. | |
 | `get_current_datetime` | Returns the current date and time. | |
 
+Each built-in tool has a detail page in **Tools**: what it is for, example requests, requirements
+and limits, its arguments, the description the model reads, and a **Try it** panel. File tools
+only read files attached in the current workspace by the current user, never files of the server.
+`fetch_webpage` checks every redirect against internal addresses and reads at most 3 MB of text.
+
 The runtime also gives agents tools of its own when relevant: `search_knowledge` and
 `query_tables` (knowledge bases), `delegate_task` (sub-agents), `load_skill` and
 `read_skill_resource` (skills), `update_task_list` (multi-step plans), and a reader for large tool

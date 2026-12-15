@@ -89,14 +89,13 @@ offers:
 | **Discard draft changes** | Puts the live version back into the draft. |
 | **Compare** | Shows the changed settings and the instructions line by line, between any two versions or a version and the draft. |
 
-In the **Playground**, an editor of a published agent can switch between **Live** and **Draft**
-to try unpublished changes; everyone else always gets the live version. Runs, conversations and
-model calls record the version that produced them (draft runs record none), so
-[Logs & Traces](observability.md) can tell which version gave an answer.
+The **Playground** and the API only serve the live version: an agent that was never published
+cannot be chatted with yet, and the Playground says so. To try unpublished changes, run an
+[evaluation](evaluations.md) on the draft. Runs, conversations and model calls record the version
+that produced them, so [Logs & Traces](observability.md) can tell which version gave an answer.
 
 Every version has a UUID, used by runs and the API, and a number for people. The API accepts
-both (`/agents/{id}/versions/3` or `/agents/{id}/versions/{uuid}`). An agent that was never
-published runs its draft, as before versioning existed.
+both (`/agents/{id}/versions/3` or `/agents/{id}/versions/{uuid}`).
 
 ## Kinds of agents
 
@@ -106,6 +105,12 @@ published runs its draft, as before versioning existed.
 
 ## Testing an agent
 
-Use the **Playground**: you see each step live (reasoning, tool calls with their arguments and
-results, delegations, the task list) and the final answer. **Logs & Traces** keeps every run with
+Before publishing, check the draft with an [evaluation](evaluations.md). Once it is published,
+use the **Playground**: you see each step live (reasoning, tool calls with their arguments and
+results, delegations, the task list) and the final answer. A conversation keeps the agent it
+started with; picking another agent opens a new conversation. Any past question can be edited
+(the conversation then continues from its new answer), and **See what the agent receives** opens
+the context panel: what each turn sent to the model (instructions, skills, sub-agents, tools,
+memories, summary, history), with token counts and the room left before older messages are
+summarized. **Logs & Traces** keeps every run with
 its model calls, tokens, latency and cost, to understand a wrong answer after the fact.
