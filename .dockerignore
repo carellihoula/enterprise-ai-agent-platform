@@ -25,3 +25,20 @@ ENV
 # OS Files
 .DS_Store
 Thumbs.db
+
+# [Secrets & Local Data] Never bake a developer's settings, database or uploaded files into an image
+.env
+**/.env
+**/.env.*
+!**/.env.example
+backend/platform.db
+**/*.db
+backend/uploads
+uploads
+deploy/self-hosted/backups
+deploy/self-hosted/certs
+.claude
+.coverage
+.mypy_cache
+.ruff_cache
+*.pem

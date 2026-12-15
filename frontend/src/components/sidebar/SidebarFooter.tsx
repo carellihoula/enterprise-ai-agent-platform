@@ -48,7 +48,7 @@ export const SidebarFooter: React.FC<SidebarFooterProps> = ({
 
       <div className="text-[11px] text-zinc-400 px-1 flex items-center justify-between gap-2">
         <span className="truncate">{activeWorkspace?.name || "Enterprise Cloud"}</span>
-        <span className="font-mono text-zinc-500 shrink-0">v0.2.0</span>
+        <span className="font-mono text-zinc-500 shrink-0">v{process.env.NEXT_PUBLIC_APP_VERSION}</span>
       </div>
     </div>
   );
