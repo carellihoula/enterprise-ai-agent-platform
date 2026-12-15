@@ -80,6 +80,7 @@ export const queryKeys = {
   instanceStatus: () => ["instance", "status"] as const,
   instanceSso: () => ["instance", "sso"] as const,
   instanceSmtp: () => ["instance", "smtp"] as const,
+  instanceExport: () => ["instance", "observability-export"] as const,
   instanceUsers: () => ["instance", "users"] as const,
   instanceScim: () => ["instance", "scim"] as const,
 };

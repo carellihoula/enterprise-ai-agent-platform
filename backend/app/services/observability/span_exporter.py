@@ -23,13 +23,17 @@ from app.services.observability.tracing import (
     ATTR_SESSION_ID,
     ATTR_SPAN_KIND,
     ATTR_WORKSPACE_ID,
+    CONTENT_ATTRIBUTES,
 )
 
 logger = logging.getLogger(__name__)
 
 # [Privacy] Only these content-free attribute namespaces are persisted
 _PERSISTED_PREFIXES = ("gen_ai.", "platform.")
-_DROPPED_KEYS = frozenset({ATTR_WORKSPACE_ID, ATTR_SESSION_ID, ATTR_AGENT_ID, ATTR_SPAN_KIND})
+# [Privacy] Prompts and answers exported to the customer's collector are not stored here
+_DROPPED_KEYS = frozenset(
+    {ATTR_WORKSPACE_ID, ATTR_SESSION_ID, ATTR_AGENT_ID, ATTR_SPAN_KIND, *CONTENT_ATTRIBUTES}
+)
 
 
 def span_to_row(span: ReadableSpan) -> TraceSpan | None:

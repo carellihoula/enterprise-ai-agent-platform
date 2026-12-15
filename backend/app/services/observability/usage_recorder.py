@@ -12,6 +12,7 @@ tools such as Langfuse can never disagree on token counts.
 """
 
 import asyncio
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from uuid import UUID
 
 from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.messages import BaseMessage
-from langchain_core.outputs import ChatGenerationChunk, GenerationChunk, LLMResult
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, GenerationChunk, LLMResult
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 
 from app.core.database import SessionLocal
@@ -34,7 +35,18 @@ from app.services.observability.pricing import (
     compute_cost_usd,
     resolve_rates,
 )
-from app.services.observability.tracing import ATTR_SPAN_KIND, format_span_ids, tenant_attributes
+from app.services.observability.tracing import (
+    ATTR_INPUT_MESSAGES,
+    ATTR_OPENINFERENCE_KIND,
+    ATTR_OUTPUT_MESSAGES,
+    ATTR_SPAN_KIND,
+    content_export_enabled,
+    error_description,
+    format_span_ids,
+    messages_attribute,
+    set_content,
+    tenant_attributes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +90,82 @@ class NormalizedUsage:
     counts: UsageCounts
     reasoning_tokens: int
     estimated: bool
+
+
+def _response_messages(response: LLMResult | None) -> list[Any]:
+    """Collects the messages a model returned, for content export.
+
+    Args:
+        response (LLMResult | None): Result passed to ``on_llm_end``, None on errors.
+
+    Returns:
+        list[Any]: LangChain messages of the first generation batch.
+    """
+    if response is None or not response.generations:
+        return []
+    # [Typing] Only chat generations carry a message; plain text completions are skipped
+    return [g.message for g in response.generations[0] if isinstance(g, ChatGeneration)]
+
+
+# [Request Params] Sampling settings the export tools show next to a generation
+_REQUEST_PARAMS = {
+    "temperature": "gen_ai.request.temperature",
+    "max_tokens": "gen_ai.request.max_tokens",
+    "max_output_tokens": "gen_ai.request.max_tokens",
+    "top_p": "gen_ai.request.top_p",
+    "top_k": "gen_ai.request.top_k",
+    "seed": "gen_ai.request.seed",
+}
+
+
+def _request_attributes(invocation_params: Any) -> dict[str, Any]:
+    """Maps the model's request settings to GenAI and OpenInference attributes.
+
+    Args:
+        invocation_params (Any): ``invocation_params`` LangChain passes to the callback.
+
+    Returns:
+        dict[str, Any]: Request attributes; empty when the provider reports none.
+    """
+    if not isinstance(invocation_params, dict):
+        return {}
+    picked = {
+        name: value
+        for name, value in invocation_params.items()
+        if name in _REQUEST_PARAMS
+        and isinstance(value, int | float)
+        and not isinstance(value, bool)
+    }
+    attrs: dict[str, Any] = {_REQUEST_PARAMS[name]: value for name, value in picked.items()}
+    if picked:
+        attrs["llm.invocation_parameters"] = json.dumps(picked)
+    return attrs
+
+
+def _finish_reasons(response: LLMResult | None) -> list[str]:
+    """Reads why the model stopped (``stop``, ``length``, ``tool_calls``...).
+
+    Args:
+        response (LLMResult | None): Final model result.
+
+    Returns:
+        list[str]: One reason per generation that reports it.
+    """
+    if response is None or not response.generations:
+        return []
+    reasons: list[str] = []
+    for generation in response.generations[0]:
+        info = generation.generation_info or {}
+        metadata = getattr(getattr(generation, "message", None), "response_metadata", None) or {}
+        reason = (
+            info.get("finish_reason")
+            or metadata.get("finish_reason")
+            or metadata.get("stop_reason")
+        )
+        if reason:
+            # [Enums] Some SDKs return enum members; the export needs the plain name
+            reasons.append(str(getattr(reason, "name", reason)).lower())
+    return reasons
 
 
 def _content_chars(content: Any) -> int:
@@ -246,8 +334,21 @@ class UsageRecorderCallback(AsyncCallbackHandler):
                 "gen_ai.operation.name": "chat",
                 "gen_ai.provider.name": self.provider_id,
                 "gen_ai.request.model": self.model_name,
+                ATTR_OPENINFERENCE_KIND: "LLM",
+                "llm.model_name": self.model_name,
+                "llm.provider": self.provider_id,
+                **_request_attributes(kwargs.get("invocation_params")),
+                # [Background Calls] A call outside any turn is its own trace: name it after
+                # its purpose (memory maintenance, connection test...) instead of the model
+                **(
+                    {"langfuse.trace.name": ctx.kind, "langfuse.trace.tags": [ctx.kind]}
+                    if ctx.otel_parent is None
+                    else {}
+                ),
             },
         )
+        if content_export_enabled() and span.is_recording() and messages:
+            set_content(span, ATTR_INPUT_MESSAGES, messages_attribute(messages[0]))
         self._runs[run_id] = _CallState(
             ctx=ctx,
             span=span,
@@ -392,6 +493,9 @@ class UsageRecorderCallback(AsyncCallbackHandler):
             {
                 "gen_ai.usage.input_tokens": usage.counts.input_tokens,
                 "gen_ai.usage.output_tokens": usage.counts.output_tokens,
+                "llm.token_count.prompt": usage.counts.input_tokens,
+                "llm.token_count.completion": usage.counts.output_tokens,
+                "llm.token_count.total": usage.counts.input_tokens + usage.counts.output_tokens,
                 "gen_ai.usage.cache_read.input_tokens": usage.counts.cached_input_tokens,
                 "gen_ai.usage.cache_creation.input_tokens": usage.counts.cache_write_tokens,
                 "platform.usage.reasoning_tokens": usage.reasoning_tokens,
@@ -402,11 +506,26 @@ class UsageRecorderCallback(AsyncCallbackHandler):
         )
         if ttft_ms is not None:
             span.set_attribute("platform.ttft_ms", ttft_ms)
+        output_messages = _response_messages(response)
+        if output_messages and content_export_enabled() and span.is_recording():
+            set_content(span, ATTR_OUTPUT_MESSAGES, messages_attribute(output_messages))
+        reasons = _finish_reasons(response)
+        if reasons:
+            span.set_attribute("gen_ai.response.finish_reasons", reasons)
         if cost is not None:
-            span.set_attribute("platform.cost_usd", float(cost))
+            # [Own Prices] The tools cannot price every model (Phoenix showed $0): send ours
+            span.set_attributes(
+                {
+                    "platform.cost_usd": float(cost),
+                    "gen_ai.usage.cost": float(cost),
+                    "llm.cost.total": float(cost),
+                }
+            )
         if error is not None and status == "error":
-            span.set_status(Status(StatusCode.ERROR, type(error).__name__))
+            span.set_status(Status(StatusCode.ERROR, error_description(error)))
             span.record_exception(error)
+        elif status == "ok":
+            span.set_status(Status(StatusCode.OK))
         trace_id, span_id = format_span_ids(span)
         span.end()
 

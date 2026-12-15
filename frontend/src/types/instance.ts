@@ -47,6 +47,24 @@ export interface SmtpSettingsResponse extends SmtpSettings {
   source: "app" | "env";
 }
 
+export type ExportTool = "langfuse" | "phoenix" | "otlp";
+
+/** Copy of the traces sent to the company's own observability tool (self-hosted only). */
+export interface ExportSettings {
+  enabled: boolean;
+  tool: ExportTool;
+  endpoint: string;
+  public_key: string;
+  secret_key: string;
+  api_key: string;
+  headers: string;
+  include_content: boolean;
+}
+
+export interface ExportSettingsResponse extends ExportSettings {
+  source: "app" | "env";
+}
+
 export interface CheckResult {
   ok: boolean;
   message: string;

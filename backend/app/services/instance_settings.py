@@ -1,13 +1,14 @@
 """Effective instance settings: values saved by the administrator, else the ``.env`` ones.
 
-A section saved from the app (``sso``, ``smtp``) replaces the matching environment variables
+A section saved from the app (``sso``, ``smtp``, ``observability_export``) replaces the matching environment variables
 as a whole, so an administrator never has to edit ``.env`` after installation, and an
 instance configured through ``.env`` keeps working unchanged. Secrets are encrypted at rest
 and only ever returned masked.
 """
 
+import base64
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
@@ -16,6 +17,9 @@ from app.models.instance import InstanceSetting
 
 SSO_SECTION = "sso"
 SMTP_SECTION = "smtp"
+EXPORT_SECTION = "observability_export"
+
+ExportTool = Literal["langfuse", "phoenix", "otlp"]
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,70 @@ class SmtpConfig:
     def ready(self) -> bool:
         """Whether emails can be sent."""
         return self.enabled and bool(self.host)
+
+
+@dataclass(frozen=True)
+class ExportConfig:
+    """Copy of the traces sent to the company's own observability tool (self-hosted only).
+
+    Attributes:
+        enabled (bool): Whether traces are exported.
+        tool (ExportTool): Preset that decides how credentials become headers.
+        endpoint (str): Base URL of the OTLP/HTTP receiver.
+        public_key (str): Langfuse public key.
+        secret_key (str): Langfuse secret key.
+        api_key (str): Phoenix API key, empty when its authentication is off.
+        raw_headers (str): Other tools: ``key=value,key2=value2`` headers.
+        include_content (bool): Whether prompts, answers and tool data are sent too.
+        source (str): ``app`` when saved by an administrator, ``env`` otherwise.
+    """
+
+    enabled: bool = False
+    tool: ExportTool = "otlp"
+    endpoint: str = ""
+    public_key: str = ""
+    secret_key: str = ""
+    api_key: str = ""
+    raw_headers: str = ""
+    include_content: bool = False
+    source: str = "env"
+
+    @property
+    def ready(self) -> bool:
+        """Whether traces can be sent: enabled with an endpoint."""
+        return self.enabled and bool(self.endpoint)
+
+    @property
+    def headers(self) -> dict[str, str]:
+        """Builds the HTTP headers of the export from the tool's credentials.
+
+        Returns:
+            dict[str, str]: Authentication headers, empty when the tool needs none.
+        """
+        if self.tool == "langfuse":
+            # [Langfuse] Basic auth with the project's key pair, as its OTLP endpoint expects
+            pair = f"{self.public_key}:{self.secret_key}".encode()
+            return {"Authorization": f"Basic {base64.b64encode(pair).decode()}"}
+        if self.tool == "phoenix":
+            return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        return parse_headers(self.raw_headers)
+
+
+def parse_headers(raw: str | None) -> dict[str, str]:
+    """Parses headers in the OpenTelemetry ``key=value,key2=value2`` format.
+
+    Args:
+        raw (str | None): Raw header string.
+
+    Returns:
+        dict[str, str]: Header mapping; malformed pairs are ignored.
+    """
+    headers: dict[str, str] = {}
+    for pair in (raw or "").split(","):
+        key, sep, value = pair.partition("=")
+        if sep and key.strip():
+            headers[key.strip()] = value.strip()
+    return headers
 
 
 def _load_section(key: str) -> dict[str, Any] | None:
@@ -158,6 +226,43 @@ def smtp_config() -> SmtpConfig:
         password=settings.smtp_password.get_secret_value() if settings.smtp_password else "",
         from_address=settings.smtp_from,
         use_tls=settings.smtp_use_tls,
+    )
+
+
+def export_config() -> ExportConfig:
+    """Returns the trace export settings in effect.
+
+    Returns:
+        ExportConfig: Saved settings, else the ``OTEL_*`` environment variables. Always
+        disabled on the SaaS.
+    """
+    settings = get_settings()
+    # [Tenant Isolation] On the SaaS every company shares the instance: one export target
+    # would receive every company's traces, so only the built-in observability exists there
+    if settings.deployment_mode != "self_hosted":
+        return ExportConfig()
+    saved = _load_section(EXPORT_SECTION)
+    if saved is not None:
+        tool = saved.get("tool")
+        return ExportConfig(
+            enabled=bool(saved.get("enabled")),
+            tool=tool if tool in ("langfuse", "phoenix", "otlp") else "otlp",
+            endpoint=str(saved.get("endpoint") or ""),
+            public_key=str(saved.get("public_key") or ""),
+            secret_key=_decrypt(saved.get("secret_key")),
+            api_key=_decrypt(saved.get("api_key")),
+            raw_headers=_decrypt(saved.get("headers")),
+            include_content=bool(saved.get("include_content")),
+            source="app",
+        )
+    endpoint = settings.otel_exporter_otlp_endpoint or ""
+    return ExportConfig(
+        enabled=bool(endpoint),
+        endpoint=endpoint,
+        raw_headers=settings.otel_exporter_otlp_headers.get_secret_value()
+        if settings.otel_exporter_otlp_headers
+        else "",
+        include_content=settings.otel_export_content,
     )
 
 

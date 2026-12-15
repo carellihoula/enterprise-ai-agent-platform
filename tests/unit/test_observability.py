@@ -35,6 +35,7 @@ from app.models.entities import WorkspaceProviderConfig
 from app.models.observability import LlmCall, ModelPrice, TraceSpan
 from app.services.observability import usage_recorder
 from app.services.observability.context import TelemetryContext, set_telemetry_context
+from app.services.observability.export import export_processor
 from app.services.observability.pricing import (
     PriceRates,
     UsageCounts,
@@ -42,7 +43,12 @@ from app.services.observability.pricing import (
     price_cache,
 )
 from app.services.observability.span_exporter import span_to_row
-from app.services.observability.tracing import start_turn_span
+from app.services.observability.tracing import (
+    ATTR_INPUT_MESSAGES,
+    ATTR_OUTPUT_MESSAGES,
+    CONTENT_ATTRIBUTES,
+    start_turn_span,
+)
 from app.services.observability.usage_recorder import UsageRecorderCallback
 
 WS_A = "aaaaaaaa-0000-0000-0000-000000000001"
@@ -234,6 +240,58 @@ async def test_streamed_call_records_usage_row_and_llm_span(
     assert llm_span.parent.span_id == turn_span.get_span_context().span_id
 
 
+async def _run_chat_call(question: str) -> None:
+    """Runs one fake chat call inside a turn; spans land in the test exporter.
+
+    Args:
+        question (str): User message sent to the model.
+    """
+    base = TelemetryContext(workspace_id=WS_A, user_id=USER_ID)
+    turn_span, parent = start_turn_span(base, "Support Agent", question)
+    set_telemetry_context(TelemetryContext(workspace_id=WS_A, user_id=USER_ID, otel_parent=parent))
+    model = _UsageReportingChatModel(callbacks=[UsageRecorderCallback("anthropic", "model-x")])
+    async for _ in model.astream([HumanMessage(content=question)]):
+        pass
+    turn_span.end()
+
+
+@pytest.mark.asyncio
+async def test_content_is_not_exported_by_default(
+    isolated_db: sessionmaker[Session],
+    span_exporter: InMemorySpanExporter,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without "Include prompts and answers", exported spans carry no prompt or answer."""
+    monkeypatch.setattr(export_processor, "include_content", False)
+    await _run_chat_call("What is our refund policy?")
+    for span in span_exporter.get_finished_spans():
+        attrs = dict(span.attributes or {})
+        assert ATTR_INPUT_MESSAGES not in attrs and ATTR_OUTPUT_MESSAGES not in attrs
+
+
+@pytest.mark.asyncio
+async def test_exported_content_is_masked_and_never_stored(
+    isolated_db: sessionmaker[Session],
+    span_exporter: InMemorySpanExporter,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With content export on, the tool gets masked prompts and answers; the app stores none."""
+    monkeypatch.setattr(export_processor, "include_content", True)
+    await _run_chat_call("Write to jane.doe@example.com about the refund")
+
+    spans = span_exporter.get_finished_spans()
+    llm = next(s for s in spans if s.name.startswith("chat "))
+    turn = next(s for s in spans if s.name.startswith("invoke_agent"))
+    llm_input = str(dict(llm.attributes or {})[ATTR_INPUT_MESSAGES])
+    assert "refund" in llm_input and "jane.doe@example.com" not in llm_input
+    assert "Hello world!" in str(dict(llm.attributes or {})[ATTR_OUTPUT_MESSAGES])
+    assert "refund" in str(dict(turn.attributes or {})[ATTR_INPUT_MESSAGES])
+    for span in (llm, turn):
+        row = span_to_row(span)
+        assert row is not None
+        assert not set(row.attributes) & CONTENT_ATTRIBUTES
+
+
 @pytest.mark.asyncio
 async def test_cancelled_stream_still_records_partial_usage(
     isolated_db: sessionmaker[Session], span_exporter: InMemorySpanExporter
@@ -269,6 +327,52 @@ def test_span_exporter_ignores_spans_without_tenant(span_exporter: InMemorySpanE
 
     get_tracer().start_span("SELECT users").end()
     assert span_to_row(span_exporter.get_finished_spans()[0]) is None
+
+
+def test_background_job_trace_nests_steps_and_keeps_failures(
+    span_exporter: InMemorySpanExporter,
+) -> None:
+    """Verifies a job trace groups its agent and tool spans and reports why a step failed."""
+    from opentelemetry.trace import StatusCode
+
+    from app.services.observability.tracing import (
+        end_span,
+        group_span,
+        mark_span_failed,
+        record_tool_span,
+        start_root_span,
+    )
+
+    root, parent = start_root_span("Workflow Triage", WS_A, "workflow", "CHAIN")
+    set_telemetry_context(TelemetryContext(workspace_id=WS_A, kind="workflow", otel_parent=parent))
+    try:
+        with group_span("invoke_agent Support", "agent", "AGENT") as step:
+            from app.services.observability.context import get_telemetry_context
+
+            record_tool_span(get_telemetry_context(), "calculator", 5, ok=True)
+            mark_span_failed(step, "The model is unreachable.")
+    finally:
+        set_telemetry_context(None)
+    end_span(root, RuntimeError("503 UNAVAILABLE for jane.doe@example.com"))
+
+    spans = {span.name: span for span in span_exporter.get_finished_spans()}
+    workflow, agent, tool = (
+        spans["Workflow Triage"],
+        spans["invoke_agent Support"],
+        spans["execute_tool calculator"],
+    )
+    assert agent.parent is not None and agent.parent.span_id == workflow.context.span_id
+    assert tool.parent is not None and tool.parent.span_id == agent.context.span_id
+    assert tool.status.status_code == StatusCode.OK
+    # [Regression] Closing the step must not turn the failure it recorded into a success
+    assert agent.status.status_code == StatusCode.ERROR
+    assert agent.status.description == "The model is unreachable."
+    description = workflow.status.description or ""
+    assert description.startswith("RuntimeError: 503 UNAVAILABLE")
+    assert "jane.doe@example.com" not in description
+    # [Tenant] The job trace lands in its workspace only
+    row = span_to_row(workflow)
+    assert row is not None and row.workspace_id == WS_A
 
 
 def _seed_two_workspaces(factory: sessionmaker[Session]) -> None:

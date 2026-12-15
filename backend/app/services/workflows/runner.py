@@ -14,7 +14,13 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.database import SessionLocal
 from app.models.entities import current_utc_time
-from app.models.workflows import WorkflowRun
+from app.models.workflows import Workflow, WorkflowRun
+from app.services.observability import (
+    end_span,
+    mark_span_failed,
+    set_span_io,
+    start_root_span,
+)
 from app.services.workflows.graph import combine, render_prompt
 from app.services.workflows.step import run_agent_step
 
@@ -201,6 +207,39 @@ async def execute_run(run_id: str) -> None:
         db.commit()
         workspace_id, user_id = run.workspace_id, run.created_by
         run_input, steps = run.input, [dict(step) for step in run.steps]
+        workflow_id = run.workflow_id
+        name = db.query(Workflow.name).filter(Workflow.id == workflow_id).scalar()
+    # [Trace Tree] One trace per run: every step's agent span nests under it
+    root, parent = start_root_span(
+        f"Workflow {name or 'run'}",
+        workspace_id,
+        "workflow",
+        "CHAIN",
+        {
+            "platform.user_id": user_id,
+            "user.id": user_id,
+            "platform.workflow_id": workflow_id,
+            "platform.workflow_run_id": run_id,
+            "langfuse.trace.tags": ["workflow", name or "workflow"],
+        },
+    )
+    set_span_io(root, input_text=run_input)
+
+    def finish(status: str, output: str | None, error: str | None) -> None:
+        """Saves the end of the run and closes its trace.
+
+        Args:
+            status (str): Final status.
+            output (str | None): Final answer.
+            error (str | None): Failure message.
+        """
+        _finish(run_id, status, output, error)
+        root.set_attribute("platform.status", status)
+        set_span_io(root, output_text=output)
+        if status == "failed":
+            mark_span_failed(root, error or "failed")
+        end_span(root)
+
     index_of = {step["node_id"]: index for index, step in enumerate(steps)}
     pending = set(index_of)
     running: dict[asyncio.Task[Any], int] = {}
@@ -237,7 +276,11 @@ async def execute_run(run_id: str) -> None:
                     # [Telemetry] Each step sets its own telemetry context, so it runs in its own task
                     task = asyncio.create_task(
                         run_agent_step(
-                            workspace_id, user_id, str(steps[index]["agent_id"]), message
+                            workspace_id,
+                            user_id,
+                            str(steps[index]["agent_id"]),
+                            message,
+                            parent=parent,
                         )
                     )
                     running[task] = index
@@ -261,13 +304,13 @@ async def execute_run(run_id: str) -> None:
                 if failed and failure is None:
                     failure = f"Step {steps[index]['number']} failed: {outcome.error}"
         if failure is not None:
-            _finish(run_id, "failed", None, failure)
+            finish("failed", None, failure)
         elif cancelled or pending:
-            _finish(run_id, "cancelled", None, None)
+            finish("cancelled", None, None)
         else:
-            _finish(run_id, "completed", _result(steps), None)
+            finish("completed", _result(steps), None)
     except Exception as exc:
         logger.exception("[Workflows] Run %s crashed", run_id)
         for task in running:
             task.cancel()
-        _finish(run_id, "failed", None, f"The run failed: {exc}")
+        finish("failed", None, f"The run failed: {exc}")

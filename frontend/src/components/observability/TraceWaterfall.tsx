@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { Bot, Cpu, Wrench } from "lucide-react";
+import { Bot, Cpu, FlaskConical, Scale, Workflow, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TraceSpanItem } from "@/types/observability";
 import { formatCost, formatCount, formatDuration } from "./format";
@@ -19,12 +19,20 @@ interface PositionedSpan {
 
 const KIND_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   turn: Bot,
+  agent: Bot,
   llm: Cpu,
   tool: Wrench,
+  workflow: Workflow,
+  evaluation: FlaskConical,
+  judge: Scale,
 };
 
 const KIND_BAR: Record<string, string> = {
   turn: "bg-zinc-300",
+  agent: "bg-zinc-400",
+  workflow: "bg-zinc-300",
+  evaluation: "bg-zinc-300",
+  judge: "bg-amber-500",
   llm: "bg-zinc-800",
   tool: "bg-sky-600",
 };
