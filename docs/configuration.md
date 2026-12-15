@@ -18,6 +18,7 @@ saved there take precedence over the variables below.
 | `FRONTEND_URL` | `http://localhost:3000` | Public address of the app, used in email links. Self-hosted: `PUBLIC_URL`. |
 | `BACKEND_URL` | `http://localhost:8000` | Public address of the API, used for sign-in callbacks. Self-hosted: `PUBLIC_URL`. |
 | `API_V1_PREFIX` | `/api/v1` | API path prefix. |
+| `NEXT_PUBLIC_DOCS_URL` | `/docs` | Frontend, at build time: where the landing page's documentation links point, for example `https://docs.example.com`. |
 
 ## Database, cache and files
 

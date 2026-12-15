@@ -23,7 +23,7 @@ jobs:
             context: .
             dockerfile: backend/Dockerfile
           - image: frontend
-            context: frontend
+            context: .
             dockerfile: frontend/Dockerfile
 
     steps:

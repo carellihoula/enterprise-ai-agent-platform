@@ -1,0 +1,14 @@
+/* [Docs Site] Fumadocs theme, loaded by the documentation layout only so the app keeps its look */
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@source "../../../node_modules/fumadocs-ui/dist/**/*.js";
+@source "../../components/docs";
+
+/* [Theme] The app's body rule (Arial, fixed colors) would override the docs theme and break dark
+   mode; the docs use the app's Geist font and the colors of their light / dark theme */
+body {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--color-fd-background);
+  color: var(--color-fd-foreground);
+}

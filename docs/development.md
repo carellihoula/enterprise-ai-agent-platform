@@ -65,6 +65,8 @@ The full rules are in [`AGENTS.md`](../AGENTS.md). The essentials:
   uv run alembic upgrade head
   ```
 
+- **Documentation**: the `docs/` Markdown files are the documentation site. A page listed in
+  `docs/README.md` is published at `/docs/<file name>` and on `docs.localhost:3000` in development.
 - **Tests** for critical logic only: security and permissions, multi-provider behavior, essential
   endpoints, the harness.
 

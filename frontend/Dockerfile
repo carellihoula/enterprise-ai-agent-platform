@@ -1,10 +1,12 @@
 # Frontend image published for self-hosted deployments.
 # The API is reached on the same origin (/api/v1, routed by the reverse proxy), so one image
 # works on any domain without rebuilding. Override NEXT_PUBLIC_API_URL only for a split setup.
+# Built from the repository root (docker build -f frontend/Dockerfile .) so the documentation
+# pages under /docs are generated from the docs/ folder.
 
 FROM node:20-alpine AS deps
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 
 FROM node:20-alpine AS build
@@ -13,7 +15,9 @@ ARG NEXT_PUBLIC_API_URL=/api/v1
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
-COPY . ./
+COPY frontend/ ./
+# [Docs Site] Read at build time from ../docs, next to the app as in the repository
+COPY docs/ /docs/
 RUN npm run build
 
 FROM node:20-alpine AS runtime

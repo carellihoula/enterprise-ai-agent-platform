@@ -171,6 +171,21 @@ On other proxies, look for the same settings: response buffering off (Azure Appl
 F5 "response chunking"), idle timeout of 60 seconds or more (AWS ALB: 60 by default), and
 `X-Forwarded-For` insertion.
 
+## Documentation on your instance
+
+Every instance serves this documentation at `/docs` (for example `https://ai.example.com/docs`),
+so your users can read it without internet access. The pages are built into the frontend image
+from the `docs/` folder of the release.
+
+To serve it on its own subdomain as well, point `docs.<your domain>` at the server and list both
+names in `SITE_ADDRESS`:
+
+```bash
+SITE_ADDRESS="ai.example.com, docs.ai.example.com"
+```
+
+A request to `docs.ai.example.com/agents` then shows the agents page.
+
 ## Use your own PostgreSQL
 
 Remove the `postgres` service from `docker-compose.yml` and set `DATABASE_URL` in `.env`:

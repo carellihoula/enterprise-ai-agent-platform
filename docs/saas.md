@@ -44,5 +44,8 @@ Things the operator configures:
 - `MCP_STDIO_MODE=catalog`: only approved MCP servers, pinned in the sandbox image.
 - Rate limits stay enabled (`RATE_LIMIT_ENABLED=true`).
 - Object storage for uploads (`STORAGE_BACKEND=s3` with any S3-compatible service).
+- The public documentation on `docs.<domain>`: point the subdomain at the frontend, which serves
+  the docs pages for any host starting with `docs.`, and build the frontend with
+  `NEXT_PUBLIC_DOCS_URL=https://docs.<domain>` so the landing page links to it.
 
 See the [configuration reference](configuration.md) for every variable.

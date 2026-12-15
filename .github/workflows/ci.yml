@@ -91,4 +91,4 @@ jobs:
 
       - name: Build Frontend Docker Image
         run: |
-          docker build -t enterprise-ai-platform-frontend:ci ./frontend
+          docker build -f frontend/Dockerfile -t enterprise-ai-platform-frontend:ci .

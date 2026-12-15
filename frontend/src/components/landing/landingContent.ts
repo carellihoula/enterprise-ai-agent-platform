@@ -28,6 +28,10 @@ export const BRAND_SHORT = "Agent Platform";
 // [Self-Host] Public repository used in the quick start; change it if the repository moves
 export const REPOSITORY_URL = "https://github.com/carellihoula/enterprise-ai-agent-platform.git";
 
+// [Docs Site] The public site sets NEXT_PUBLIC_DOCS_URL to its docs subdomain
+// (https://docs.example.com); any instance also serves the same pages under /docs
+export const DOCS_URL = process.env.NEXT_PUBLIC_DOCS_URL || "/docs";
+
 export interface NavLink {
   label: string;
   href: string;
@@ -40,6 +44,7 @@ export const NAV_LINKS: NavLink[] = [
   { label: "Security", href: "#security" },
   { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
+  { label: "Docs", href: DOCS_URL },
 ];
 
 export interface Capability {
@@ -348,6 +353,14 @@ export const FOOTER_COLUMNS: { title: string; links: NavLink[] }[] = [
       { label: "Security", href: "#security" },
       { label: "Deployment", href: "#deployment" },
       { label: "FAQ", href: "#faq" },
+    ],
+  },
+  {
+    title: "Resources",
+    links: [
+      { label: "Documentation", href: DOCS_URL },
+      { label: "Self-hosted guide", href: `${DOCS_URL}/self-hosted` },
+      { label: "GitHub", href: REPOSITORY_URL.replace(/\.git$/, "") },
     ],
   },
 ];
