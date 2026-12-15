@@ -90,17 +90,17 @@ export const ScimSettingsSection: React.FC = () => {
             {data.enabled ? (
               <>
                 <Button type="button" size="sm" variant="outline" onClick={askReplace} disabled={busy}>
-                  <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                  <RefreshCw className="w-3.5 h-3.5" />
                   Replace token
                 </Button>
                 <Button type="button" size="sm" variant="outline" onClick={askRevoke} disabled={busy}>
-                  <Trash2 className="w-3.5 h-3.5 mr-1.5 text-red-600" />
+                  <Trash2 className="w-3.5 h-3.5 text-red-600" />
                   Turn off
                 </Button>
               </>
             ) : (
               <Button type="button" size="sm" onClick={() => create.mutate()} disabled={busy}>
-                <KeyRound className="w-3.5 h-3.5 mr-1.5" />
+                <KeyRound className="w-3.5 h-3.5" />
                 Create token
               </Button>
             )}

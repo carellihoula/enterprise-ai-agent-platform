@@ -164,7 +164,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="rounded-md border-zinc-200 bg-white text-xs font-medium text-zinc-700 shadow-none hover:bg-zinc-100 shrink-0 cursor-pointer"
           >
             <span>View Gateway Providers</span>
-            <ChevronRight className="w-3.5 h-3.5 ml-1 text-zinc-400" />
+            <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
           </Button>
         </div>
       </div>

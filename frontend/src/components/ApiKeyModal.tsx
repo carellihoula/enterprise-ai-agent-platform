@@ -148,7 +148,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                   onClick={() => setIsCustomModelMode(!isCustomModelMode)}
                   className="h-5 px-1.5 text-[11px] text-zinc-500 hover:text-zinc-900"
                 >
-                  <Edit3 className="w-3 h-3 mr-1" />
+                  <Edit3 className="w-3 h-3" />
                   {isCustomModelMode ? 'Presets' : 'Custom'}
                 </Button>
               </div>

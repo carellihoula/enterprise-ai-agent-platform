@@ -58,7 +58,7 @@ export const ApprovalPromptCard: React.FC<ApprovalPromptCardProps> = ({
               onClick={() => onDecision("reject")}
               className="h-7 px-2.5 text-xs border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-800"
             >
-              <X className="w-3.5 h-3.5 mr-1" />
+              <X className="w-3.5 h-3.5" />
               Reject
             </Button>
             <Button
@@ -68,7 +68,7 @@ export const ApprovalPromptCard: React.FC<ApprovalPromptCardProps> = ({
               onClick={() => onDecision("approve")}
               className="h-7 px-2.5 text-xs bg-zinc-900 hover:bg-zinc-800 text-white"
             >
-              <Check className="w-3.5 h-3.5 mr-1" />
+              <Check className="w-3.5 h-3.5" />
               Approve
             </Button>
           </div>
