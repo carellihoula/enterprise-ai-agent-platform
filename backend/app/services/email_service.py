@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import smtplib
+import ssl
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
@@ -11,6 +12,40 @@ from app.core.config import get_settings
 from app.services.instance_settings import smtp_config
 
 logger = logging.getLogger(__name__)
+
+# [Implicit TLS] Port 465 (SMTPS) expects TLS from the first byte; STARTTLS there would hang
+IMPLICIT_TLS_PORT = 465
+
+
+def _open_smtp(host: str, port: int, use_tls: bool) -> smtplib.SMTP:
+    """Opens an encrypted or plain connection to the SMTP server, depending on its port.
+
+    Args:
+        host (str): SMTP server hostname.
+        port (int): SMTP server port. 465 always uses implicit TLS.
+        use_tls (bool): Whether to upgrade a plain connection with STARTTLS (port 587).
+
+    Returns:
+        smtplib.SMTP: The open connection, ready for login and sending.
+
+    Raises:
+        OSError: If the server cannot be reached.
+        smtplib.SMTPException: If the TLS handshake or STARTTLS upgrade fails.
+        ssl.SSLError: If the server's certificate cannot be verified.
+    """
+    # [Security] Verify the server certificate: the stdlib default context does not, which
+    # would let anyone on the network read the SMTP password and password-reset links
+    context = ssl.create_default_context()
+    if port == IMPLICIT_TLS_PORT:
+        return smtplib.SMTP_SSL(host, port, timeout=10, context=context)
+    server = smtplib.SMTP(host, port, timeout=10)
+    if use_tls:
+        try:
+            server.starttls(context=context)
+        except Exception:
+            server.close()
+            raise
+    return server
 
 
 def send_email(
@@ -44,9 +79,7 @@ def send_email(
         msg.add_alternative(html_body, subtype="html")
 
     try:
-        with smtplib.SMTP(smtp.host, smtp.port, timeout=10) as server:
-            if smtp.use_tls:
-                server.starttls()
+        with _open_smtp(smtp.host, smtp.port, smtp.use_tls) as server:
             if smtp.username and smtp.password:
                 server.login(smtp.username, smtp.password)
             server.send_message(msg)

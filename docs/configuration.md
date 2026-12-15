@@ -52,10 +52,10 @@ saved there take precedence over the variables below.
 | Variable | Default | Description |
 |---|---|---|
 | `SMTP_HOST` | — | SMTP server. Without it, invitation and reset links are shown to copy. |
-| `SMTP_PORT` | `1025` | SMTP port (587 for most providers). |
+| `SMTP_PORT` | `1025` | SMTP port: 587 with STARTTLS for most providers, or 465, which is always encrypted (implicit TLS). |
 | `SMTP_USER`, `SMTP_PASSWORD` | — | SMTP login. |
 | `SMTP_FROM` | `noreply@enterprise-ai.local` | Sender address. |
-| `SMTP_USE_TLS` | `false` | Use STARTTLS. |
+| `SMTP_USE_TLS` | `false` | Upgrade the connection with STARTTLS (port 587). Ignored on port 465. Keep it off only for a local test server such as Mailpit. |
 
 ## Models and tools
 

@@ -92,10 +92,20 @@ export const SmtpSettingsForm: React.FC<SmtpSettingsFormProps> = ({ initial }) =
         <SettingsField label="Sender address" hint="For example ai-platform@acme.com">
           <Input value={form.from_address} onChange={(e) => set({ from_address: e.target.value })} />
         </SettingsField>
-        <label className="flex items-center gap-2 text-xs text-zinc-700">
-          <Switch checked={form.use_tls} onCheckedChange={(use_tls) => set({ use_tls })} />
-          Use STARTTLS
-        </label>
+        {/* [Implicit TLS] Port 465 is encrypted from the start, so STARTTLS does not apply */}
+        {form.port === 465 ? (
+          <p className="text-xs text-zinc-500">Port 465 is always encrypted (implicit TLS).</p>
+        ) : (
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-xs text-zinc-700">
+              <Switch checked={form.use_tls} onCheckedChange={(use_tls) => set({ use_tls })} />
+              Use STARTTLS
+            </label>
+            <p className="text-xs text-zinc-500">
+              Encrypts the connection, usually on port 587. Turn it off only for a local test server.
+            </p>
+          </div>
+        )}
         <CheckResultNote result={result} />
         <div className="flex gap-2">
           <Button type="submit" size="sm" disabled={saving}>
