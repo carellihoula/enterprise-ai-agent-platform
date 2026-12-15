@@ -121,6 +121,12 @@ class Settings(BaseSettings):
         default="saas",
         description="Deployment profile ('saas' for multi-tenant cloud, 'self_hosted' for on-prem)",
     )
+    # [On Hold] Directory provisioning is kept out of the first release until it is tested
+    # with real directories (Entra ID, Okta); the code stays, switched off by default
+    scim_enabled: bool = Field(
+        default=False,
+        description="Enable SCIM directory provisioning (self-hosted only, on hold for now)",
+    )
     allow_public_signup: bool = Field(
         default=True,
         description="Allow self-service registration after initial admin bootstrap",

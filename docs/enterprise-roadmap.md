@@ -54,7 +54,8 @@ Without these, a company cannot install the platform at all, whatever its featur
 10. **Security page** in the docs: where data goes with each provider, what is encrypted, what is
     logged, and how the audit log and human approvals help with GDPR and the EU AI Act.
 11. **SAML and SCIM** for companies whose identity provider only offers SAML, and so leavers lose
-    access automatically. Good candidates for the paid edition (see phase 4).
+    access automatically. SCIM is built but on hold until it is tested with Entra ID and Okta
+    (see `docs/on-hold/scim.md` in the repository). Good candidates for the paid edition (see phase 4).
 
 ## Phase 3: value on the first day
 

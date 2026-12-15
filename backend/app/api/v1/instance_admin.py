@@ -652,6 +652,20 @@ class ScimSettingsResponse(BaseModel):
     token: str | None = Field(default=None, description="Shown once, right after creation.")
 
 
+def _require_scim_enabled() -> None:
+    """Refuses the SCIM settings while directory provisioning is switched off.
+
+    Raises:
+        DomainError: 404 when ``SCIM_ENABLED`` is false (the feature is on hold).
+    """
+    if not get_settings().scim_enabled:
+        raise DomainError(
+            "Directory provisioning is not available in this version.",
+            error_code="SCIM_DISABLED",
+            status_code=404,
+        )
+
+
 def _scim_settings(db: Session, token: str | None = None) -> ScimSettingsResponse:
     """Builds the SCIM settings shown to administrators.
 
@@ -685,7 +699,11 @@ def get_scim_settings(
 
     Returns:
         ScimSettingsResponse: Status and the URL to give the directory.
+
+    Raises:
+        DomainError: 404 while directory provisioning is switched off.
     """
+    _require_scim_enabled()
     return _scim_settings(db)
 
 
@@ -704,8 +722,10 @@ def create_scim_settings_token(
         ScimSettingsResponse: Settings with the new token, shown only in this response.
 
     Raises:
-        DomainError: 400 without a self-hosted organization, where provisioning cannot work.
+        DomainError: 404 while directory provisioning is switched off, 400 without a
+            self-hosted organization, where provisioning cannot work.
     """
+    _require_scim_enabled()
     # [No Dead Token] Every directory request would fail without an organization to join
     if instance_organization(db) is None:
         raise DomainError(

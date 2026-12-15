@@ -83,12 +83,13 @@ manage their own people in **Members & Roles**, which only shows their workspace
   cache, file storage (with a write test), email and SSO, number of accounts.
 - **Single sign-on**: OpenID Connect issuer URL, client ID and secret, button label, allowed email
   domains; the redirect URI to register at your provider; a provider test.
-- **Email server**: SMTP host, port, login, sender, STARTTLS; a test email to yourself.
+- **Email server**: SMTP host, port, login, sender, STARTTLS; a test email to yourself. Use port
+  587 with STARTTLS, or port 465, which is always encrypted. The server's certificate must be
+  valid: for an internal relay signed by your own authority, add that authority to the backend
+  container's trusted certificates.
 - **Accounts**: all accounts with their sign-in method; **Copy reset link** creates a single-use
   password reset link valid 24 hours, to hand over when there is no email server;
   **Deactivate** cuts off someone who leaves (see below).
-- **Directory provisioning (SCIM)**: the tenant URL and token your directory (Entra ID, Okta...)
-  uses to create and deactivate accounts automatically (see below).
 
 Settings saved here take precedence over `.env`; the page shows "From .env" when they do not exist
 yet. Every change is recorded in the audit log.
@@ -106,13 +107,11 @@ so the instance is never stuck when someone leaves or is away.
 - Only an owner can change an owner's role, and a workspace always keeps one owner. When an
   administrator leaves, name their successor before deactivating them; the last active
   administrator cannot be deactivated.
-- API keys never give access to the instance settings. Directory provisioning (SCIM) only
-  creates members.
+- API keys never give access to the instance settings.
 
 On the SaaS, the instance settings belong to the platform operator. Each company's owner and
 admins manage their own workspace in Members & Roles: a team offboards someone with **Remove**,
-which hands their work in the team to its owner. Directory provisioning (SCIM) is not offered on
-the SaaS, where one directory would reach other companies' accounts.
+which hands their work in the team to its owner.
 
 ### When someone leaves
 
@@ -144,57 +143,7 @@ sign in and create new keys. Work handed over stays with its new owner.
 - kept, without the account: usage and cost figures, agent runs, and the audit log, which records
   who deleted the account and its email address.
 
-Only the platform operator can delete an operator account. Directory deletions (SCIM) still only
-deactivate: deleting is a decision for an administrator.
+Only the platform operator can delete an operator account.
 
 Removing someone from your identity provider alone is not enough: the platform does not learn about
-it until they try to sign in again. Deactivate the account here as part of your leaver process, or
-let your directory do it for you (below).
-
-### Directory provisioning (SCIM)
-
-Connect your company directory so accounts follow people automatically: the directory creates an
-account when someone is assigned to the platform, updates their name and email, and deactivates the
-account the moment they are unassigned or disabled, with the same effect as **Deactivate** above.
-It is available on self-hosted installs only; on the SaaS the section is hidden and the endpoint
-answers 404.
-The platform speaks SCIM 2.0 (RFC 7643/7644), which Microsoft Entra ID, Okta, OneLogin, JumpCloud
-and Google Workspace (through a third-party connector) support.
-
-1. In **Settings > Instance > Directory provisioning (SCIM)**, click **Create token**. Copy the
-   tenant URL and the token: the token is shown only once.
-2. In your directory, set up provisioning for the platform's application with that URL and token
-   (see below), and assign the people or groups who should have an account.
-3. Keep single sign-on on for the same directory: provisioned accounts have no password and sign in
-   through it, with the same email.
-
-Cloud directories call the tenant URL from the internet. If the platform is only reachable on your
-internal network, let the directory's address ranges reach `/api/v1/scim/v2` through your firewall
-or reverse proxy, or use Microsoft's on-premises provisioning agent.
-
-**Microsoft Entra ID**: in your enterprise application, open **Provisioning**, set the mode to
-**Automatic**, paste the URL as **Tenant URL** and the token as **Secret Token**, then **Test
-Connection**. In the attribute mappings, map `userPrincipalName` (or `mail`) to `userName` and keep
-`mail` mapped to `emails[type eq "work"].value`.
-
-**Okta**: in the application, under **General > Provisioning**, choose **SCIM**. Use the URL as
-**SCIM connector base URL**, `email` as the unique identifier field, check **Push New Users** and
-**Push Profile Updates** (not **Push Groups**), and pick **HTTP Header** authentication with the
-token. Then, under **To App**, enable **Create Users**, **Update User Attributes** and
-**Deactivate Users**.
-
-How the platform behaves:
-
-| The directory | The platform |
-| --- | --- |
-| creates a person | creates the account as a member of the organization, or takes over an existing account with the same email |
-| changes a name or email | updates the account |
-| disables or unassigns a person (`active: false`) | deactivates the account: sessions, API keys and running agents cut, work handed over |
-| deletes a person | deactivates the account and hides it from the directory; the account, its work and the audit log are kept |
-| re-creates a deleted person | restores the same account |
-
-Only users are provisioned: groups, roles and workspace membership are managed in the platform.
-The directory only sees and manages the organization's members; other accounts are invisible to it. The
-platform stores the name, email and directory identifier, and ignores the other attributes a
-directory sends (job title, phone, department...). A directory cannot deactivate the last active
-instance administrator. **Turn off** revokes the token; existing accounts are kept.
+it until they try to sign in again. Deactivate the account here as part of your leaver process.

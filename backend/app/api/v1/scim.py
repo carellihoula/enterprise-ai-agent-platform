@@ -133,11 +133,13 @@ def require_directory(authorization: Annotated[str | None, Header()] = None) -> 
         authorization (str | None): ``Authorization: Bearer <token>`` header.
 
     Raises:
-        ScimRequestError: 404 outside a self-hosted install, 401 without a valid token.
+        ScimRequestError: 404 outside a self-hosted install or while provisioning is switched
+            off, 401 without a valid token.
     """
     # [Self-Hosted Only] On the SaaS every team shares the instance: one directory must not
     # provision or deactivate accounts that belong to other companies
-    if get_settings().deployment_mode != "self_hosted":
+    settings = get_settings()
+    if settings.deployment_mode != "self_hosted" or not settings.scim_enabled:
         raise ScimRequestError(
             ScimErrorModel(status=404, detail="Directory provisioning is not available here.")
         )

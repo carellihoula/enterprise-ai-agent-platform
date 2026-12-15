@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSmtpSettings, getSsoSettings } from "@/lib/instanceApi";
 import { useAuth } from "@/contexts/AuthContext";
+import { FEATURES } from "@/lib/features";
 import { queryKeys } from "@/lib/queryKeys";
 import { InstanceStatusPanel } from "./InstanceStatusPanel";
 import { InstanceUsersList } from "./InstanceUsersList";
@@ -12,8 +13,8 @@ import { SmtpSettingsForm } from "./SmtpSettingsForm";
 import { SsoSettingsForm } from "./SsoSettingsForm";
 
 /**
- * Instance administration: system status, sign-in, email server, directory provisioning
- * (self-hosted only) and accounts.
+ * Instance administration: system status, sign-in, email server and accounts. Directory
+ * provisioning (self-hosted only) is on hold in this release.
  *
  * Returns:
  *   React.ReactElement: The tab content.
@@ -35,8 +36,9 @@ export const InstanceSettingsTab: React.FC = () => {
       {failure && <p className="text-xs text-red-700">{failure.message}</p>}
       {sso.data && <SsoSettingsForm initial={sso.data} />}
       {smtp.data && <SmtpSettingsForm initial={smtp.data} />}
-      {/* [Self-Hosted Only] On the SaaS one directory would reach every team's accounts */}
-      {deploymentMode === "self_hosted" && <ScimSettingsSection />}
+      {/* [Self-Hosted Only] On the SaaS one directory would reach every team's accounts;
+          [On Hold] hidden in this release, see lib/features.ts */}
+      {FEATURES.scim && deploymentMode === "self_hosted" && <ScimSettingsSection />}
       <InstanceUsersList />
     </div>
   );

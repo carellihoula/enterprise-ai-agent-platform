@@ -79,8 +79,9 @@ def directory(monkeypatch: pytest.MonkeyPatch) -> Generator[Directory, None, Non
     Yields:
         Directory: The connected directory.
     """
-    # [Mode] SCIM is self-hosted only; CI runs without a .env, in the SaaS default
+    # [Mode] SCIM is self-hosted only and switched off by default; CI runs without a .env
     monkeypatch.setenv("DEPLOYMENT_MODE", "self_hosted")
+    monkeypatch.setenv("SCIM_ENABLED", "true")
     ctx = ensure_test_tenant_in_db(SessionLocal)
     with SessionLocal() as db:
         before = {u for (u,) in db.query(User.id)}
@@ -133,6 +134,7 @@ def test_scim_server_passes_the_scim2_tester_compliance_checks(directory: Direct
 def test_scim_requires_the_directory_token(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the instance's SCIM token, the directory gets a SCIM 401."""
     monkeypatch.setenv("DEPLOYMENT_MODE", "self_hosted")
+    monkeypatch.setenv("SCIM_ENABLED", "true")
     response = TestClient(app).get(f"{SCIM}/Users", headers={"Authorization": "Bearer nope"})
     assert response.status_code == 401
     assert response.json()["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
@@ -141,6 +143,14 @@ def test_scim_requires_the_directory_token(monkeypatch: pytest.MonkeyPatch) -> N
 def test_scim_is_off_on_the_saas(directory: Directory, monkeypatch: pytest.MonkeyPatch) -> None:
     """On the SaaS, even a valid token is refused: one directory must not reach other teams."""
     monkeypatch.setenv("DEPLOYMENT_MODE", "saas")
+    response = directory.client.get(f"{SCIM}/Users")
+    assert response.status_code == 404
+    assert response.json()["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
+
+
+def test_scim_is_off_unless_enabled(directory: Directory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """While provisioning is on hold, even a valid token on a self-hosted install is refused."""
+    monkeypatch.setenv("SCIM_ENABLED", "false")
     response = directory.client.get(f"{SCIM}/Users")
     assert response.status_code == 404
     assert response.json()["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
