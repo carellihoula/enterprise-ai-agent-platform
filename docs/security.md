@@ -2,12 +2,17 @@
 
 ## Governance policies
 
-Each agent has policies, enforced by the [runtime](harness.md) on every tool call:
+Each agent has policies, enforced by the [runtime](harness.md) on every tool call. Set them in the
+agent's editor, in **Governance & Guardrail Policies**, then save the agent: policies are part of
+the [version](agents.md#versions) you publish.
+
+The section has two modes that edit the same settings: **Form** (switches and three text fields)
+and **JSON** (the whole policy as one object). A change in one mode shows in the other.
 
 | Policy | Default | Effect |
 |---|---|---|
-| `blocked_tools` | empty | These tools are always refused. Patterns allowed (for example `github_*`). |
-| `allowed_tools` | empty | When set, only these tools may run. |
+| `blocked_tools` | empty | These tools are always refused. |
+| `allowed_tools` | empty | When set, only these tools may run; every other tool is refused. |
 | `require_approval_tools` | empty | These tools always wait for a human approval. |
 | `require_human_approval` | off | High-impact actions (tools declared destructive, or mutating SQL) wait for approval. |
 | `read_only_sql` | off | SQL statements that modify data are refused. |
@@ -16,6 +21,99 @@ Each agent has policies, enforced by the [runtime](harness.md) on every tool cal
 
 A refused call is returned to the agent as an error with an instruction not to retry; it never
 reaches the tool.
+
+### The form
+
+- **Mandatory Human-in-the-Loop Approval** is `require_human_approval`.
+- **Read-Only SQL Enforcement** is `read_only_sql`.
+- **Automated DLP & Sensitive Data Redaction** is `dlp_filter_active`.
+- **Untrusted Content Guard** is `untrusted_content_guard`.
+- **Tool Access Lists** are the three lists: **Blocked Tools** (`blocked_tools`), **Require
+  Approval Tools** (`require_approval_tools`) and **Allowed Tools (Allowlist)** (`allowed_tools`).
+  Type tool names or patterns separated by commas, for example `jira__*, *delete*`.
+
+### Tool names
+
+A list entry is compared with the name the agent uses to call the tool:
+
+| Tool | Name | Example |
+|---|---|---|
+| Built-in tool | its name on the **Tools** page | `web_search`, `fetch_webpage`, `calculator` |
+| MCP server tool | `<server>__<tool>`: the server name, two underscores, the tool name | `jira__create_issue` |
+| Knowledge base | `search_knowledge`, and `query_tables` for spreadsheets | |
+| Skills | `load_skill` | |
+| Sub-agents | `delegate_task` | |
+
+In MCP names, any character other than a letter, a digit, `_` or `-` becomes `_`: a server named
+`my jira` gives `my_jira__create_issue`. Open the server's tools on the **MCP** page to see its tool
+names. A trace in **Logs & Traces** shows the exact name of every tool an agent called.
+
+### Patterns
+
+An entry without a wildcard must match the whole name. With a wildcard, it matches every name of
+that shape:
+
+| Wildcard | Means | Example | Matches |
+|---|---|---|---|
+| `*` | any characters, or none | `jira__*` | every tool of the `jira` server |
+| `*` on both sides | the text anywhere in the name | `*delete*` | `jira__delete_issue`, `github__delete_branch`, `delete_file` |
+| `*` at the start | names that end with the text | `*__search` | the `search` tool of every MCP server |
+| `?` | exactly one character | `report_v?` | `report_v1`, `report_v2`, not `report_v10` |
+
+Matching ignores upper and lower case and the spaces around an entry. Be careful with broad
+patterns: `*write*` in **Blocked Tools** also blocks `rewrite_text`, and `*` alone blocks every
+tool.
+
+### Order of the checks
+
+For each call, the first rule that applies decides:
+
+1. In `blocked_tools`: refused.
+2. `allowed_tools` is set and the tool is not in it: refused.
+3. Mutating SQL while `read_only_sql` is on: refused.
+4. In `require_approval_tools`: waits for approval.
+5. `untrusted_content_guard` applies (see above): waits for approval.
+6. `require_human_approval` is on and the action is high impact: waits for approval.
+7. Otherwise the tool runs.
+
+A tool both blocked and allowed is therefore refused: blocking always wins.
+
+### The JSON mode
+
+**JSON** shows the same policy as one object, to read it at a glance, copy it from one agent to
+another, or keep it with your other configuration. Every key is optional; a missing key takes its
+default from the table above. Lists are arrays of strings, switches are `true` or `false`.
+
+```json
+{
+  "require_human_approval": true,
+  "read_only_sql": true,
+  "dlp_filter_active": true,
+  "untrusted_content_guard": true,
+  "blocked_tools": ["*delete*", "github__merge_pull_request"],
+  "require_approval_tools": ["jira__*", "send_email"],
+  "allowed_tools": []
+}
+```
+
+- The root must be an object (`{ ... }`). Invalid JSON is shown in red and not applied until it is
+  fixed; **Format** re-indents it, the copy button copies it.
+- Unknown keys are ignored, so a typo such as `"blocked_tool"` silently does nothing: check the
+  key names against the table.
+- An empty list (`[]`) is the same as leaving the key out.
+
+### Examples
+
+**Support agent that reads Jira but never changes it**: allowed tools
+`jira__search*, jira__get_*, search_knowledge`. Every other tool, including the Jira tools that
+write, is refused.
+
+**Finance agent on a database**: switch on **Read-Only SQL Enforcement**; add `*export*` to
+**Require Approval Tools** so a person confirms every export.
+
+**Agent with sub-agents and skills behind an allowlist**: an allowlist refuses everything it does
+not list, the platform's own tools too. Add `delegate_task`, `load_skill` and `search_knowledge`
+(and `query_tables` for spreadsheets) when the agent uses sub-agents, skills or knowledge.
 
 ## Human approval
 
