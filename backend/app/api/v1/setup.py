@@ -1,8 +1,9 @@
 """First-run setup of a self-hosted instance: creates the first administrator and organization.
 
 Available only while a self-hosted instance has no account at all; afterwards people join on
-invitation. The first administrator is signed in directly: there may be no mail server yet to
-verify an address.
+invitation. It requires the setup code printed by the installer and in the backend logs, so
+whoever reaches the address first cannot take over a fresh instance. The first administrator is
+signed in directly: there may be no mail server yet to verify an address.
 """
 
 from datetime import UTC, datetime
@@ -29,7 +30,7 @@ from app.core.errors import DomainError
 from app.core.permissions import WorkspaceRole
 from app.core.rate_limit import limiter
 from app.models.auth import User, Workspace, WorkspaceMember
-from app.services.instance import instance_needs_setup, lock_setup
+from app.services.instance import instance_needs_setup, lock_setup, setup_code_matches
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -42,8 +43,10 @@ class SetupRequest(BaseModel):
         full_name (str): Administrator's name.
         email (str): Administrator's email, used to sign in.
         password (str): Administrator's password.
+        setup_code (str): Code shown at the end of the installation and in the backend logs.
     """
 
+    setup_code: str = Field(..., min_length=1, max_length=64)
     organization_name: str = Field(..., min_length=1, max_length=120)
     full_name: str = Field(..., min_length=1, max_length=150)
     email: str = Field(..., min_length=3, max_length=255)
@@ -70,13 +73,20 @@ def setup_instance(
         AuthTokenResponse: Session of the new administrator.
 
     Raises:
-        DomainError: 404 outside self-hosted mode, 409 once the instance is set up, 400 for an
-            invalid email.
+        DomainError: 404 outside self-hosted mode, 409 once the instance is set up, 403 for a
+            wrong setup code, 400 for an invalid email.
     """
     settings = get_settings()
     if settings.deployment_mode != "self_hosted":
         raise DomainError(
             "Instance setup is only available on self-hosted deployments.", status_code=404
+        )
+    if not setup_code_matches(payload.setup_code):
+        raise DomainError(
+            "This setup code is not right. It is shown at the end of the installation, and in "
+            "the server logs: docker compose logs backend | grep 'Setup code'",
+            error_code="INVALID_SETUP_CODE",
+            status_code=403,
         )
     lock_setup(db)
     # [Single Use] Checked under the lock: two browsers cannot both become the first admin

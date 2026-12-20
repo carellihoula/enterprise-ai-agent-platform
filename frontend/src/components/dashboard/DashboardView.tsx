@@ -16,6 +16,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { listProviderConfigs } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import type { Agent, WorkspaceProviderConfigDto } from "@/types/agent";
+import { GettingStartedCard } from "./getting-started";
 
 const NO_CONFIGS: WorkspaceProviderConfigDto[] = [];
 
@@ -73,6 +74,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </h1>
           </div>
         </div>
+
+        <GettingStartedCard onNavigate={onNavigate} />
 
         {/* 4 Core Platform Metrics Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

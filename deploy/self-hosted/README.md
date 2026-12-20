@@ -29,7 +29,8 @@ Internal network with your company's certificate (put `cert.pem` and `key.pem` i
 
 `install.sh` creates `.env` with random secrets, downloads the images, starts the services and
 waits until the platform is ready. Open the address it prints: the first screen creates your
-organization and the administrator account. It is shown only once.
+organization and the administrator account, with the setup code printed by the installer
+(also in `docker compose logs backend | grep "Setup code"`). It is shown only once.
 
 ## What runs
 
