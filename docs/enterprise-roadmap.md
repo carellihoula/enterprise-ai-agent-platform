@@ -34,7 +34,7 @@ Without these, a company cannot install the platform at all, whatever its featur
 
 1. ~~**Fix the critical and high Dependabot alerts.**~~ Done; the remaining medium and low alerts
    are next. A security team looks at this first.
-2. ~~**Publish the first release.**~~ Done: v0.1.0 and v0.2.0 are published, with public GHCR
+2. ~~**Publish the first release.**~~ Done: v0.1.0 to v0.3.0 are published, with public GHCR
    images and, from v0.2.0, a GitHub release with the one-command installer.
 3. **Test the install from scratch** on a clean VM with the published images, following
    `docs/self-hosted.md` word for word.
