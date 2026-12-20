@@ -282,10 +282,32 @@ and the files, and restarts the platform.
 
 ## Troubleshooting
 
+Start with the doctor. It checks the configuration, the database (connection, version, pgvector,
+rights, schema), Redis, file storage and disk space, explains each problem and how to fix it, and
+changes nothing. It works even when the backend cannot start:
+
+```bash
+docker compose run --rm backend doctor
+```
+
+```text
+OK    Secret key: Set
+OK    Sign-in: Public URL https://ai.example.com
+OK    Database: PostgreSQL 16.4 at postgresql+psycopg://ai_platform:***@db.internal:5432/ai_platform
+FAIL  pgvector: The pgvector extension is not available on this PostgreSQL server. Install it ...
+WARN  Redis: Redis unreachable: using the in-memory fallback. ...
+```
+
+`FAIL` stops the platform from starting, `WARN` is a limitation it runs with. The backend runs
+the same checks each time it starts and stops with these lines in `docker compose logs backend`;
+`install.sh` shows them too. A database that starts at the same time gets 60 seconds to accept
+connections (`DATABASE_WAIT_SECONDS` in `.env`).
+
 | Symptom | Check |
 |---|---|
 | The page does not load | `docker compose ps`: every service `running`, the backend `healthy`. |
-| The backend restarts | `docker compose logs backend`: the first lines explain configuration errors (secret key, pgvector, database rights). |
+| The backend restarts | `docker compose run --rm backend doctor`, or the `[Preflight]` lines of `docker compose logs backend`. |
+| Nobody stays signed in | `PUBLIC_URL` is `http://` while `COOKIE_SECURE=true`: the doctor reports it. Serve over HTTPS. |
 | No HTTPS certificate | The domain must point to the server and ports 80 and 443 must be reachable; `docker compose logs caddy`. |
 | Caddy restarts with `HTTPS_MODE=certificate` | `certs/cert.pem` and `certs/key.pem` exist, the key has no passphrase, and `SITE_ADDRESS` is a domain, not `:80`. |
 | Answers appear all at once, or never | A reverse proxy in front buffers responses: turn buffering off (see [Behind your own reverse proxy](#behind-your-own-reverse-proxy)). |

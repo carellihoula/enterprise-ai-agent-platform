@@ -25,6 +25,7 @@ saved there take precedence over the variables below.
 | Variable | Default | Description |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///./platform.db` | PostgreSQL with pgvector in any real deployment, for example `postgresql+psycopg://user:password@host:5432/db`. |
+| `DATABASE_WAIT_SECONDS` | `60` | How long the container waits at start for the database to accept connections. |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Redis. Without Redis the backend falls back to an in-memory cache (single process only). |
 | `REDIS_URL` | — | Full Redis URL, overrides host and port. |
 | `STORAGE_BACKEND` | `local` | `local` (disk) or `s3` (any S3-compatible storage: MinIO, AWS S3...). |

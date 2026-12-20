@@ -112,6 +112,9 @@ must be allowed to run `CREATE EXTENSION vector`, or an administrator must run i
 
 ## Troubleshooting
 
-- `docker compose logs backend`: the first lines say whether the database was installed or
-  upgraded, and explain configuration errors (secret key, pgvector).
+- `docker compose run --rm backend doctor`: checks the configuration, database, Redis, storage
+  and disk space, and explains each problem. It changes nothing and works when the backend
+  cannot start.
+- `docker compose logs backend`: the `[Preflight]` lines show the same checks at each start;
+  the `[Database]` line says whether the schema was installed or upgraded.
 - `docker compose ps`: every service should be `running`, the backend `healthy`.
