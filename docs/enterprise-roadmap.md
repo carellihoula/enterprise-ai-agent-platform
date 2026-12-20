@@ -10,8 +10,8 @@ Status legend: **Done** (in the code), **Partial**, **Missing**.
 
 | Area | Status | What exists |
 |---|---|---|
-| Self-hosted install | Done | `deploy/self-hosted/install.sh`, Caddy with automatic HTTPS, backup and restore scripts, own PostgreSQL supported |
-| Published images | **Missing** | `release.yml` builds multi-arch images on `v*` tags, but no tag was ever pushed: the images the install pulls do not exist yet |
+| Self-hosted install | Done | One command (`curl .../get.sh \| bash`) with questions for address, HTTPS and database, startup checks and `doctor`, Caddy with automatic HTTPS, backup and restore scripts, own PostgreSQL supported |
+| Published images | Done | `release.yml` publishes multi-arch images (amd64, arm64) on GHCR for each `v*` tag, and a GitHub release with the self-hosted bundle and `get.sh` |
 | Public repository | Partial | The GitHub repository is public; no `SECURITY.md`, `CONTRIBUTING.md` or `CHANGELOG.md` yet |
 | SSO | Partial | OIDC (Entra ID, Google, Okta, Keycloak) with domain restriction, tested from the admin page; no SAML, no SCIM |
 | Roles and sharing | Done | Five roles, groups, agent sharing with users and groups |

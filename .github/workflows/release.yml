@@ -4,6 +4,10 @@ name: Release Images
 # release; the images get the version (1.0.0, 1.0) and "latest". To publish an existing tag
 # again, run this workflow by hand with that tag.
 #
+# It then creates the GitHub release with the self-hosted bundle (deploy/self-hosted pinned to
+# this version) and get.sh, the one-command installer:
+#   curl -fsSL https://github.com/<owner>/<repo>/releases/latest/download/get.sh | bash
+#
 # Each platform is built on a native runner (amd64 and arm64), then the two builds are joined
 # under the same tags: building arm64 under emulation made the Next.js build hang for hours.
 on:
@@ -137,3 +141,45 @@ jobs:
 
       - name: Show the Published Image
         run: docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/enterprise-ai-agent-platform-${{ matrix.image }}:${{ steps.meta.outputs.version }}
+
+  bundle:
+    name: Publish the self-hosted bundle
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Build the Bundle
+        env:
+          REGISTRY: ghcr.io/${{ github.repository_owner }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          mkdir -p dist/ai-platform
+          cp -R deploy/self-hosted/. dist/ai-platform/
+          # [Pinning] A bundle always runs the images of its own release, never "latest"
+          sed -i "s|^PLATFORM_VERSION=.*|PLATFORM_VERSION=${version}|" dist/ai-platform/.env.example
+          sed -i "s|^IMAGE_REGISTRY=.*|IMAGE_REGISTRY=${REGISTRY}|" dist/ai-platform/.env.example
+          tar -czf "dist/ai-platform-${version}.tar.gz" -C dist ai-platform
+          sed -e "s|__VERSION__|${version}|" -e "s|__REPOSITORY__|${GITHUB_REPOSITORY}|" \
+            deploy/get.sh > dist/get.sh
+          (cd dist && sha256sum "ai-platform-${version}.tar.gz" > "ai-platform-${version}.tar.gz.sha256")
+
+      - name: Create or Update the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          assets=(dist/get.sh "dist/ai-platform-${version}.tar.gz" "dist/ai-platform-${version}.tar.gz.sha256")
+          # [Re-run] Publishing an existing tag again replaces the assets of its release
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag --generate-notes \
+              --title "$RELEASE_TAG"
+          fi

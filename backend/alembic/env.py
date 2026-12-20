@@ -31,7 +31,11 @@ settings = get_settings()
 config = context.config
 
 # Overwrite sqlalchemy.url dynamically from Settings
-config.set_main_option("sqlalchemy.url", settings.database_url.get_secret_value())
+# [URL-Encoded Passwords] The option goes through configparser interpolation, where % starts a
+# reference: doubled, a password such as p%40ss reaches SQLAlchemy unchanged
+config.set_main_option(
+    "sqlalchemy.url", settings.database_url.get_secret_value().replace("%", "%%")
+)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
@@ -72,13 +76,15 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def _run_with_connection(connection: Any) -> None:
+def _run_with_connection(connection: Any, ensure_extension: bool = True) -> None:
     """Runs the migrations on an open connection.
 
     Args:
         connection (Any): Open SQLAlchemy connection.
+        ensure_extension (bool, optional): Whether to create pgvector first, committing it.
+            Defaults to True.
     """
-    if connection.dialect.name == "postgresql":
+    if ensure_extension and connection.dialect.name == "postgresql":
         # [pgvector] Vector columns need the extension before any migration references them
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         connection.commit()
@@ -95,7 +101,9 @@ def run_migrations_online() -> None:
     # [Startup Setup] app.core.db_setup passes the connection holding its migration lock
     provided = config.attributes.get("connection")
     if provided is not None:
-        _run_with_connection(provided)
+        # [Atomic Setup] db_setup created pgvector already and commits once at the end, so a
+        # failure leaves the database as it was instead of half installed
+        _run_with_connection(provided, ensure_extension=False)
         return
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),

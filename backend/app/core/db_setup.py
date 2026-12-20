@@ -105,18 +105,24 @@ def prepare_database() -> str:
             if "alembic_version" in tables:
                 config.attributes["connection"] = connection
                 command.upgrade(config, "head")
+                connection.commit()
                 return "upgraded"
             if app_tables:
                 raise DatabaseSetupError(
                     "This database already has platform tables but no migration version, so "
                     "its schema cannot be trusted. Restore a backup or use an empty database."
                 )
+            # [Atomic Setup] Tables and version marker are committed together: a failure in
+            # between would leave tables without a version, which the next start refuses
             Base.metadata.create_all(bind=connection)
-            connection.commit()
             config.attributes["connection"] = connection
             command.stamp(config, "head")
+            connection.commit()
             return "installed"
         finally:
+            # [Error Path] Undo what a failed step left open, so the unlock runs and the
+            # original error is the one reported
+            connection.rollback()
             connection.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": _MIGRATION_LOCK_ID})
             connection.commit()
 
