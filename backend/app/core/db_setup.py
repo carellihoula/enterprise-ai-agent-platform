@@ -10,9 +10,11 @@ instance installs and upgrades itself:
 - tables without a version: refused with an explanation, never guessed.
 
 A PostgreSQL advisory lock makes concurrent starts (several replicas) wait for one another.
-The pgvector extension, required by the knowledge bases, is checked first with a clear error.
+The checks in ``app.core.preflight`` run first, so a misconfigured instance stops with an
+explanation instead of a stack trace.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -24,6 +26,14 @@ from sqlalchemy.engine import Connection
 import app.models  # noqa: F401 - registers every model with the metadata
 from app.core.config import get_settings
 from app.core.database import Base, engine
+from app.core.preflight import (
+    check_config,
+    check_database,
+    check_services,
+    print_results,
+    run_checks,
+    wait_for_database,
+)
 
 # [Concurrency] Arbitrary constant shared by every replica of this application
 _MIGRATION_LOCK_ID = 7_355_608_421
@@ -69,29 +79,6 @@ def _ensure_pgvector(connection: Connection) -> None:
             "PostgreSQL server and allow this user to run CREATE EXTENSION vector. "
             f"Details: {exc}"
         ) from exc
-
-
-_INSECURE_SECRET = "insecure-default-change-in-production"
-_MIN_SECRET_LENGTH = 32
-
-
-def check_instance_config() -> None:
-    """Refuses to start a self-hosted instance with an unsafe configuration.
-
-    Raises:
-        DatabaseSetupError: If the secret key is the public default or too short; it signs
-            sessions and encrypts the provider keys stored in the database.
-    """
-    settings = get_settings()
-    if settings.deployment_mode != "self_hosted":
-        return
-    secret = settings.secret_key.get_secret_value()
-    if secret == _INSECURE_SECRET or len(secret) < _MIN_SECRET_LENGTH:
-        raise DatabaseSetupError(
-            f"SECRET_KEY must be set to a random value of at least {_MIN_SECRET_LENGTH} "
-            "characters (run install.sh, or: openssl rand -hex 32). Keep it safe: it encrypts "
-            "the provider keys stored in the database."
-        )
 
 
 def prepare_database() -> str:
@@ -140,9 +127,21 @@ def main() -> int:
     Returns:
         int: Process exit code.
     """
+    # [External DB] A database started at the same time may need a moment to accept connections
+    wait_for_database(float(os.environ.get("DATABASE_WAIT_SECONDS", "60")))
+    checks = [check_database, check_services]
+    if get_settings().deployment_mode == "self_hosted":
+        checks.insert(0, check_config)
+    results = run_checks(checks)
+    print_results(results, prefix="[Preflight] ")
+    if any(result.level == "fail" for result in results):
+        print(
+            "[Preflight] The platform cannot start. Fix the problems above, then restart. "
+            "Full report: docker compose run --rm backend doctor"
+        )
+        return 1
     # [Container Logs] Plain output: Alembic reconfigures logging while it runs
     try:
-        check_instance_config()
         outcome = prepare_database()
     except DatabaseSetupError as exc:
         print(f"[Database] ERROR: {exc}", file=sys.stderr)

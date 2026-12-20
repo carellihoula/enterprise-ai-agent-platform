@@ -95,6 +95,16 @@ for _ in $(seq 1 90); do
     echo "Ready. Open ${public_url} to create the administrator account."
     exit 0
   fi
+  # [Preflight] A failed startup check stops the container: show why instead of waiting
+  case "$(docker compose ps -a backend --format '{{.State}}' 2>/dev/null)" in
+    restarting|exited)
+      echo
+      docker compose logs --no-log-prefix backend 2>/dev/null \
+        | grep -E '^\[(Preflight|Database)\] (FAIL|WARN|ERROR|The platform)' | tail -n 20 >&2 || true
+      fail "The backend cannot start: fix the problems above in .env, then run: docker compose up -d
+       Full report: docker compose run --rm backend doctor"
+      ;;
+  esac
   echo -n "."
   sleep 2
 done
