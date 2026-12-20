@@ -41,8 +41,10 @@ from app.services.instance_settings import (
 from app.services.instance_status import (
     ComponentStatus,
     app_version,
+    backup_status,
     cache_status,
     database_status,
+    disk_status,
     storage_status,
 )
 from app.services.scim_tokens import create_scim_token, revoke_scim_token, scim_token_status
@@ -113,6 +115,8 @@ class InstanceStatusResponse(BaseModel):
     storage: ComponentDto
     email: ComponentDto
     sso: ComponentDto
+    disk: ComponentDto | None = None
+    backup: ComponentDto | None = None
     users: int
 
 
@@ -246,6 +250,9 @@ def get_status(
             ok=sso.ready,
             detail=sso.issuer_url if sso.ready else "Not configured: email and password only",
         ),
+        disk=_dto(disk) if (disk := disk_status()) is not None else None,
+        # [Self-Hosted] backup.sh records its runs; the SaaS database is backed up by the host
+        backup=_dto(backup_status(db)) if settings.deployment_mode == "self_hosted" else None,
         users=_account_count(db, ctx),
     )
 

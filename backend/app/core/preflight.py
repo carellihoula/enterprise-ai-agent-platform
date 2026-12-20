@@ -11,7 +11,6 @@ Each check returns ``ok``, ``warn`` (the platform runs with a limitation) or ``f
 cannot run).
 """
 
-import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -31,7 +30,6 @@ Level = Literal["ok", "warn", "fail"]
 # [Compatibility] pgvector 0.5 added the HNSW indexes the knowledge bases create
 _MIN_PGVECTOR = (0, 5)
 _MIN_POSTGRES_MAJOR = 13
-_LOW_DISK_BYTES = 1024**3
 _INSECURE_SECRET = "insecure-default-change-in-production"
 _MIN_SECRET_LENGTH = 32
 
@@ -357,12 +355,7 @@ def check_services() -> list[CheckResult]:
     Returns:
         list[CheckResult]: One result per service.
     """
-    from app.services.instance_status import cache_status, storage_status
-    from app.services.storage_service import (
-        LocalStorageBackend,
-        get_storage_backend,
-        get_upload_dir,
-    )
+    from app.services.instance_status import cache_status, disk_status, storage_status
 
     results = []
     cache = cache_status()
@@ -378,17 +371,9 @@ def check_services() -> list[CheckResult]:
     storage = storage_status()
     results.append(CheckResult("File storage", "ok" if storage.ok else "fail", storage.detail))
 
-    if isinstance(get_storage_backend(), LocalStorageBackend):
-        try:
-            free = shutil.disk_usage(get_upload_dir()).free
-        except OSError:
-            free = None
-        if free is not None:
-            level: Level = "warn" if free < _LOW_DISK_BYTES else "ok"
-            detail = f"{free / 1024**3:.1f} GB free for uploaded files"
-            if level == "warn":
-                detail += ": uploads and knowledge base ingestion will soon fail"
-            results.append(CheckResult("Disk space", level, detail))
+    disk = disk_status()
+    if disk is not None:
+        results.append(CheckResult("Disk space", "ok" if disk.ok else "warn", disk.detail))
     return results
 
 

@@ -151,4 +151,4 @@ tools at once.
 
 - `docker compose ps` shows the backend as `healthy` once it answers its health check.
 - **Settings > Instance > System status** checks the database, pgvector, the cache, file storage,
-  email and SSO from the app.
+  disk space, email, SSO and the last backup from the app.

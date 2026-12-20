@@ -288,7 +288,9 @@ the owner only) and keeps the 7 most recent. It can run while people use the pla
 ./backup.sh                         # BACKUP_DIR=/mnt/nas ./backup.sh, KEEP=14 ./backup.sh
 ```
 
-Run it nightly with cron, and copy the `backups` folder to another machine:
+Each run is recorded: **Settings > Instance > System status** shows the last backup and warns
+when it is more than two days old, so a broken schedule does not go unnoticed. Run it nightly with
+cron, and copy the `backups` folder to another machine:
 
 ```bash
 0 2 * * * /opt/ai-platform/deploy/self-hosted/backup.sh >> /var/log/ai-platform-backup.log 2>&1

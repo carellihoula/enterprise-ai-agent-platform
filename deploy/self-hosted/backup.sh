@@ -51,6 +51,15 @@ cp .env "$target/env"
 chmod 600 "$target"/*
 echo "  settings      .env"
 
+# [Status Page] Settings > Instance shows the last backup; a failure here never fails the backup
+size="$(du -sk "$target" | cut -f1)"
+included=no
+bundled_db && included=yes
+if docker compose ps --status running --services | grep -qx backend; then
+  docker compose exec -T backend python -m app.core.backup_record \
+    --size "$((size * 1024))" --database "$included" >/dev/null 2>&1 || true
+fi
+
 keep="${KEEP:-7}"
 if [ "$keep" -gt 0 ]; then
   # [Retention] Folder names sort by date, so everything before the last $keep is older

@@ -16,6 +16,10 @@ export interface InstanceStatus {
   storage: ComponentStatus;
   email: ComponentStatus;
   sso: ComponentStatus;
+  /** Free space for uploaded files; absent with S3 storage. */
+  disk?: ComponentStatus | null;
+  /** Last run of backup.sh; absent outside self-hosted deployments. */
+  backup?: ComponentStatus | null;
   users: number;
 }
 
