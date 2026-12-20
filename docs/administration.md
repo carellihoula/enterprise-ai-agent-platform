@@ -79,8 +79,11 @@ The same data is available through the API: `GET /api/v1/workspaces/{id}/audit-l
 owners and admins of the organization workspace; on the SaaS, only the platform operator. It lists every account of the instance. A team workspace's owner and admins
 manage their own people in **Members & Roles**, which only shows their workspace.
 
-- **System status**: version, deployment mode, database (PostgreSQL, pgvector, schema version),
-  cache, file storage (with a write test), email and SSO, number of accounts.
+- **System status**: version, deployment mode, database (PostgreSQL, pgvector, size, and whether
+  the schema matches this version), cache, file storage (with a write test), free disk space for
+  uploaded files (local storage), email and SSO, the last backup made with `backup.sh` (flagged
+  when there is none or it is more than two days old), number of accounts. It only reads: the
+  database connection itself is set in `.env` (see [self-hosted](self-hosted.md#use-your-own-postgresql)).
 - **Single sign-on**: OpenID Connect issuer URL, client ID and secret, button label, allowed email
   domains; the redirect URI to register at your provider; a provider test.
 - **Email server**: SMTP host, port, login, sender, STARTTLS; a test email to yourself. Use port

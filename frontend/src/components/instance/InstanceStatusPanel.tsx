@@ -14,6 +14,8 @@ const COMPONENTS = [
   ["storage", "File storage"],
   ["email", "Email server"],
   ["sso", "Single sign-on"],
+  ["disk", "Disk space"],
+  ["backup", "Last backup"],
 ] as const;
 
 /**
@@ -73,9 +75,11 @@ export const InstanceStatusPanel: React.FC = () => {
             </span>
           </div>
           <div>
-            {COMPONENTS.map(([key, label]) => (
-              <StatusRow key={key} label={label} status={data[key]} />
-            ))}
+            {COMPONENTS.map(([key, label]) => {
+              const status = data[key];
+              // [Optional Rows] Disk and backup only apply to some deployments
+              return status ? <StatusRow key={key} label={label} status={status} /> : null;
+            })}
           </div>
         </>
       )}
