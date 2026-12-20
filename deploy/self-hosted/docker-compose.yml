@@ -1,7 +1,8 @@
 # Self-hosted deployment: one server, Docker Compose.
 #
 # Everything stays on this server: PostgreSQL (with pgvector for the knowledge bases), Redis,
-# uploaded files, and the application. Caddy serves it over HTTPS on your domain and routes
+# uploaded files, and the application. To use your own PostgreSQL instead, set DATABASE_URL and
+# BUNDLED_POSTGRES=0 in .env (docs/self-hosted.md#use-your-own-postgresql). Caddy serves it over HTTPS on your domain and routes
 # /api to the backend, so the browser talks to a single origin.
 #
 # First install: ./install.sh        Upgrade: docker compose pull && docker compose up -d
@@ -11,9 +12,15 @@ services:
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    # [External DB] 0 replicas turns the bundled database off without editing this file, so
+    # upgrades replace it cleanly; installs without the variable keep it on
+    deploy:
+      replicas: ${BUNDLED_POSTGRES:-1}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-ai_platform}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (run install.sh)}
+      # [External DB] Not required here: Compose checks it even when the service is off, and the
+      # image itself refuses to start without a password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       POSTGRES_DB: ${POSTGRES_DB:-ai_platform}
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -42,7 +49,8 @@ services:
     environment:
       DEPLOYMENT_MODE: self_hosted
       ENVIRONMENT: production
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ai_platform}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_platform}
+      # [External DB] DATABASE_URL from .env wins; without it, the bundled database is used
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-ai_platform}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-ai_platform}}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
@@ -61,6 +69,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+        # [External DB] Lets the backend start when the bundled database is turned off
+        required: false
       redis:
         condition: service_healthy
     healthcheck:

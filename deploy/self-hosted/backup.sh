@@ -15,8 +15,12 @@ cd "$(dirname "$0")"
 fail() { echo "Error: $*" >&2; exit 1; }
 
 [ -f .env ] || fail "No .env here: run this script from the installation folder."
-docker compose ps --status running --services | grep -qx postgres \
-  || fail "The database is not running (docker compose up -d)."
+# [External DB] BUNDLED_POSTGRES=0 in .env means the database is the customer's own server
+bundled_db() { [ "$(grep -E '^BUNDLED_POSTGRES=' .env | tail -n1 | cut -d= -f2- | tr -d "\"' ")" != "0" ]; }
+if bundled_db; then
+  docker compose ps --status running --services | grep -qx postgres \
+    || fail "The database is not running (docker compose up -d)."
+fi
 
 root="${BACKUP_DIR:-$PWD/backups}"
 target="$root/$(date +%Y-%m-%d_%H%M%S)"
@@ -26,10 +30,14 @@ chmod 700 "$target"
 
 echo "Backing up to $target"
 
-# [Container Env] Read user and database names inside the container, so .env is never parsed here
-docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' \
-  > "$target/database.dump"
-echo "  database      $(du -h "$target/database.dump" | cut -f1)"
+if bundled_db; then
+  # [Container Env] Read user and database names inside the container, so .env is never parsed here
+  docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' \
+    > "$target/database.dump"
+  echo "  database      $(du -h "$target/database.dump" | cut -f1)"
+else
+  echo "  database      skipped: your own PostgreSQL, back it up with your usual tools"
+fi
 
 if docker compose ps --status running --services | grep -qx backend; then
   docker compose exec -T backend tar czf - -C /data uploads > "$target/uploads.tgz"

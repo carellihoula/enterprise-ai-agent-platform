@@ -188,11 +188,21 @@ A request to `docs.ai.example.com/agents` then shows the agents page.
 
 ## Use your own PostgreSQL
 
-Remove the `postgres` service from `docker-compose.yml` and set `DATABASE_URL` in `.env`:
+Set these two lines in `.env`, then run `docker compose up -d`. There is no need to edit
+`docker-compose.yml`, so upgrades keep working as usual:
 
 ```bash
 DATABASE_URL=postgresql+psycopg://ai_platform:PASSWORD@db.internal:5432/ai_platform
+BUNDLED_POSTGRES=0
 ```
+
+`BUNDLED_POSTGRES=0` stops the bundled PostgreSQL container; its data volume stays in place. In the
+URL, encode special characters of the password (`@` becomes `%40`, `:` becomes `%3A`, `/` becomes
+`%2F`). On first start the backend creates its tables in the database you point it to.
+
+`backup.sh` and `restore.sh` then handle only uploaded files and `.env`: back up the database
+with your own tools (managed-service snapshots, `pg_dump`), and restore both from the same point
+in time.
 
 The database must provide:
 

@@ -97,8 +97,10 @@ To restore, on the same server or on a fresh install (run `install.sh` first, th
 
 ## Use your own PostgreSQL
 
-Remove the `postgres` service and set `DATABASE_URL` in `.env`, for example
-`postgresql+psycopg://user:password@db.internal:5432/ai_platform`. The server needs the
+Set `DATABASE_URL` and `BUNDLED_POSTGRES=0` in `.env`, for example
+`DATABASE_URL=postgresql+psycopg://user:password@db.internal:5432/ai_platform`, then run
+`docker compose up -d`. `docker-compose.yml` stays unchanged. The backups then cover uploaded
+files and `.env` only: back up your database with your own tools. The server needs the
 `pgvector` extension (available on Amazon RDS, Azure Database, Google Cloud SQL), and the user
 must be allowed to run `CREATE EXTENSION vector`, or an administrator must run it once.
 
