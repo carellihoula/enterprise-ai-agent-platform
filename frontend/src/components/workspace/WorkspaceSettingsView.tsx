@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { Building2, LogOut, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,8 @@ import { WorkspaceMembersTab } from "./WorkspaceMembersTab";
 import { WorkspaceGroupsTab } from "./WorkspaceGroupsTab";
 import { WorkspaceAuditTab } from "./WorkspaceAuditTab";
 import { InstanceSettingsTab } from "@/components/instance";
+import { useViewState } from "@/lib/viewStateStore";
+import { SETTINGS_SUB_TAB_KEY, type SettingsSubTab } from "./settingsTab";
 
 export const WorkspaceSettingsView: React.FC = () => {
   const {
@@ -23,7 +25,9 @@ export const WorkspaceSettingsView: React.FC = () => {
     logout,
   } = useAuth();
 
-  const [activeSubTab, setActiveSubTab] = useState<"members" | "groups" | "audit" | "instance">(
+  // [Deep Link] View state, so the getting-started checklist can open the Instance tab
+  const [activeSubTab, setActiveSubTab] = useViewState<SettingsSubTab>(
+    SETTINGS_SUB_TAB_KEY,
     "members",
   );
 

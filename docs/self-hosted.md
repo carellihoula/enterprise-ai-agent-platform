@@ -49,7 +49,14 @@ release bundle (`ai-platform-<version>.tar.gz` on the releases page) and the ima
 From a clone of the repository, `deploy/self-hosted/install.sh` works the same way.
 
 Open the address it prints. The first page creates the **administrator account** and the
-**organization**. It is shown once: afterwards people join on invitation.
+**organization**. It asks for the **setup code** printed at the end of the installation, so that
+nobody who reaches the address before you can take over the instance. Lost it? On the server:
+`docker compose logs backend | grep "Setup code"`. The page is shown once: afterwards people join
+on invitation.
+
+The home page then lists what is left to set up (a model provider, the email server, single
+sign-on, your team), each with a button to the page where it is done. It disappears once done,
+or when you hide it.
 
 > Keep `.env` private and backed up. `SECRET_KEY` encrypts the provider keys and SSO/email secrets
 > stored in the database: without it they cannot be decrypted.
@@ -330,6 +337,7 @@ connections (`DATABASE_WAIT_SECONDS` in `.env`).
 |---|---|
 | The page does not load | `docker compose ps`: every service `running`, the backend `healthy`. |
 | The backend restarts | `docker compose run --rm backend doctor`, or the `[Preflight]` lines of `docker compose logs backend`. |
+| The setup page refuses the code | Copy it again from `docker compose logs backend \| grep "Setup code"`. It changes if `SECRET_KEY` changes. |
 | Nobody stays signed in | `PUBLIC_URL` is `http://` while `COOKIE_SECURE=true`: the doctor reports it. Serve over HTTPS. |
 | No HTTPS certificate | The domain must point to the server and ports 80 and 443 must be reachable; `docker compose logs caddy`. |
 | Caddy restarts with `HTTPS_MODE=certificate` | `certs/cert.pem` and `certs/key.pem` exist, the key has no passphrase, and `SITE_ADDRESS` is a domain, not `:80`. |

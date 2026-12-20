@@ -127,6 +127,21 @@ def prepare_database() -> str:
             connection.commit()
 
 
+def announce_setup_code() -> None:
+    """Prints the setup code while the instance still waits for its first administrator."""
+    from app.core.database import SessionLocal
+    from app.services.instance import instance_needs_setup, setup_code
+
+    with SessionLocal() as db:
+        if not instance_needs_setup(db):
+            return
+    # [Discoverability] install.sh and the docs read this exact line
+    print(
+        f"[Setup] Setup code: {setup_code()}  (asked when creating the administrator at "
+        f"{get_settings().frontend_url})"
+    )
+
+
 def main() -> int:
     """Command-line entry point used by the container before starting the API.
 
@@ -153,6 +168,7 @@ def main() -> int:
         print(f"[Database] ERROR: {exc}", file=sys.stderr)
         return 1
     print(f"[Database] Schema {outcome}.")
+    announce_setup_code()
     return 0
 
 

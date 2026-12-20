@@ -12,6 +12,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MIN_PASSWORD = 12;
 
 interface SetupFields {
+  setupCode: string;
   organizationName: string;
   fullName: string;
   email: string;
@@ -26,6 +27,7 @@ interface SetupFields {
  * @returns The first problem found, or null when the form is valid.
  */
 function validate(fields: SetupFields): string | null {
+  if (!fields.setupCode.trim()) return "Enter the setup code shown at the end of the installation.";
   if (!fields.organizationName.trim()) return "Enter the name of your organization.";
   if (!fields.fullName.trim()) return "Enter your name.";
   if (!EMAIL_RE.test(fields.email.trim())) return "Enter a valid email address.";
@@ -43,6 +45,7 @@ function validate(fields: SetupFields): string | null {
 export const SetupView: React.FC = () => {
   const { completeSetup } = useAuth();
   const [fields, setFields] = useState<SetupFields>({
+    setupCode: "",
     organizationName: "",
     fullName: "",
     email: "",
@@ -63,6 +66,7 @@ export const SetupView: React.FC = () => {
     setIsSubmitting(true);
     try {
       await completeSetup({
+        setupCode: fields.setupCode.trim(),
         organizationName: fields.organizationName.trim(),
         fullName: fields.fullName.trim(),
         email: fields.email.trim(),
@@ -88,8 +92,8 @@ export const SetupView: React.FC = () => {
             Set up your instance
           </h1>
           <p className="text-xs text-zinc-500">
-            Name your organization and create the administrator account. You will invite your
-            team afterwards.
+            Enter the setup code from the installation, name your organization and create the
+            administrator account. You will invite your team afterwards.
           </p>
         </div>
 
@@ -101,8 +105,25 @@ export const SetupView: React.FC = () => {
         )}
 
         <div className="space-y-1.5">
+          <Label htmlFor="setup-code" className="text-xs">Setup code</Label>
+          <Input
+            id="setup-code"
+            value={fields.setupCode}
+            onChange={update("setupCode")}
+            placeholder="XXXX-XXXX-XXXX"
+            autoComplete="off"
+            spellCheck={false}
+            className="font-mono uppercase"
+            autoFocus
+          />
+          <p className="text-[12px] text-zinc-500">
+            Shown at the end of the installation. On the server:{" "}
+            <code className="font-mono text-zinc-700">docker compose logs backend | grep &quot;Setup code&quot;</code>
+          </p>
+        </div>
+        <div className="space-y-1.5">
           <Label htmlFor="setup-org" className="text-xs">Organization name</Label>
-          <Input id="setup-org" value={fields.organizationName} onChange={update("organizationName")} placeholder="Acme Corp" autoFocus />
+          <Input id="setup-org" value={fields.organizationName} onChange={update("organizationName")} placeholder="Acme Corp" />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="setup-name" className="text-xs">Your name</Label>

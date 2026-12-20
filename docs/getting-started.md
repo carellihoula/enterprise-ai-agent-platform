@@ -17,7 +17,8 @@
 ## Your first agent
 
 1. **Sign in.** On a new self-hosted instance, the first page creates the administrator account
-   and the organization. On the hosted version, create an account.
+   and the organization, with the setup code printed by the installer. On the hosted version,
+   create an account.
 2. **Add a model key.** Open **Models**, choose a provider and paste your API key. It is stored
    encrypted. No key at hand? Google Gemini, Groq and OpenRouter have free tiers; on your own server
    you can use [Ollama](models.md#local-models).

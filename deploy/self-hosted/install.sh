@@ -231,7 +231,12 @@ echo -n "Waiting for the backend to be ready"
 for _ in $(seq 1 90); do
   if [ "$(docker compose ps backend --format '{{.Health}}' 2>/dev/null)" = "healthy" ]; then
     echo
-    if [ "$created_env" = 1 ]; then
+    code="$(docker compose logs --no-log-prefix backend 2>/dev/null |
+      grep -oE 'Setup code: [A-Z0-9-]+' | tail -n1 | cut -d' ' -f3 || true)"
+    if [ -n "$code" ]; then
+      echo "Ready. Open ${public_url} to create the administrator account."
+      echo "Setup code (asked on that page): ${code}"
+    elif [ "$created_env" = 1 ]; then
       echo "Ready. Open ${public_url} to create the administrator account."
     else
       echo "Ready: ${public_url}"

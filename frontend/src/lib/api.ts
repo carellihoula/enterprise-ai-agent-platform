@@ -699,6 +699,7 @@ export async function loginUser(email: string, password: string): Promise<AuthTo
 
 /** Creates the first administrator and organization of a self-hosted instance. */
 export async function setupInstance(params: {
+  setupCode: string;
   organizationName: string;
   fullName: string;
   email: string;
@@ -709,6 +710,7 @@ export async function setupInstance(params: {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      setup_code: params.setupCode,
       organization_name: params.organizationName,
       full_name: params.fullName,
       email: params.email,

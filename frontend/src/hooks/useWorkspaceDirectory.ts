@@ -9,13 +9,15 @@ import { queryKeys } from "@/lib/queryKeys";
 
 /**
  * Members of the active workspace.
+ *
+ * @param enabled - False to skip the request, e.g. for a checklist hidden to this person.
  */
-export function useWorkspaceMembers() {
+export function useWorkspaceMembers(enabled = true) {
   const { activeWorkspaceId } = useAuth();
   return useQuery({
     queryKey: queryKeys.members(activeWorkspaceId),
     queryFn: () => listWorkspaceMembers(activeWorkspaceId as string),
-    enabled: activeWorkspaceId !== null,
+    enabled: enabled && activeWorkspaceId !== null,
   });
 }
 

@@ -8,11 +8,22 @@ from fastapi.testclient import TestClient
 from app.api.v1 import setup as setup_api
 from app.core.database import SessionLocal
 from app.models.auth import User, Workspace, WorkspaceMember
+from app.services.instance import setup_code
 
 
-def _payload(email: str) -> dict[str, str]:
-    """Builds a setup request."""
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits() -> None:
+    """Starts each test with empty rate-limit counters (setup allows 5 attempts a minute)."""
+    from app.core.rate_limit import limiter
+
+    # [Isolation] Counters live in Redis and would carry over from earlier test runs
+    limiter._storage.reset()
+
+
+def _payload(email: str, code: str | None = None) -> dict[str, str]:
+    """Builds a setup request, with the instance's setup code unless another is given."""
     return {
+        "setup_code": setup_code() if code is None else code,
         "organization_name": "Acme Corp",
         "full_name": "Ada Admin",
         "email": email,
@@ -40,7 +51,14 @@ def test_setup_creates_the_first_admin_once(
     # [Empty Instance] The shared test database already has accounts
     monkeypatch.setattr(setup_api, "instance_needs_setup", lambda db: True)
     try:
-        created = api_client.post("/api/v1/auth/setup", json=_payload(email))
+        # [Takeover] Reaching the address first is not enough: the installer's code is required
+        stranger = api_client.post("/api/v1/auth/setup", json=_payload(email, "AAAA-BBBB-CCCC"))
+        assert stranger.status_code == 403
+        assert stranger.json()["error"]["code"] == "INVALID_SETUP_CODE"
+
+        # [Typing] Case, spaces and dashes do not matter
+        typed = setup_code().lower().replace("-", " ")
+        created = api_client.post("/api/v1/auth/setup", json=_payload(email, typed))
         assert created.status_code == 201, created.text
         body = created.json()
         assert body["access_token"] and body["user"]["is_superadmin"] is True

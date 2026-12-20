@@ -51,6 +51,7 @@ interface AuthContextValue {
   verifyEmailWithToken: (token: string) => Promise<void>;
   /** Creates the first administrator of a self-hosted instance and signs them in. */
   completeSetup: (params: {
+    setupCode: string;
     organizationName: string;
     fullName: string;
     email: string;
@@ -216,7 +217,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const completeSetup = useCallback(
-    async (params: { organizationName: string; fullName: string; email: string; password: string }) => {
+    async (params: {
+      setupCode: string;
+      organizationName: string;
+      fullName: string;
+      email: string;
+      password: string;
+    }) => {
       const data = await setupInstance(params);
       await applyTokenResponse(data);
     },
