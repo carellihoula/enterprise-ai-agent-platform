@@ -34,9 +34,8 @@ Without these, a company cannot install the platform at all, whatever its featur
 
 1. ~~**Fix the critical and high Dependabot alerts.**~~ Done; the remaining medium and low alerts
    are next. A security team looks at this first.
-2. **Publish the first release.** `PLATFORM_VERSION` is pinned to `0.1.0` and the images carry the
-   tag's version. Left to do: tag `v0.1.0`, let `release.yml` push the images, and make the GHCR
-   packages public.
+2. ~~**Publish the first release.**~~ Done: v0.1.0 and v0.2.0 are published, with public GHCR
+   images and, from v0.2.0, a GitHub release with the one-command installer.
 3. **Test the install from scratch** on a clean VM with the published images, following
    `docs/self-hosted.md` word for word.
 4. **Add the community files** to the now public repository: `SECURITY.md` (how to report a vulnerability, supported
