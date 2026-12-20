@@ -13,13 +13,15 @@ provider keys you add (encrypted in the database).
 ## Install
 
 ```bash
-git clone https://github.com/carellihoula/enterprise-ai-agent-platform.git
-cd enterprise-ai-agent-platform/deploy/self-hosted
-./install.sh ai.example.com
+curl -fsSL https://github.com/carellihoula/enterprise-ai-agent-platform/releases/latest/download/get.sh | bash
 ```
 
-To try it on your own machine over plain HTTP: `./install.sh localhost`, then open
-http://localhost.
+It downloads this folder for the latest release and runs `install.sh`, which asks for the
+address, the HTTPS mode and the database (included, or your own PostgreSQL, tested before
+starting). From a clone of the repository, run `./install.sh` here: it asks the same questions.
+
+To try it on your own machine over plain HTTP, answer `localhost` (or `./install.sh localhost`),
+then open http://localhost.
 
 Internal network with your company's certificate (put `cert.pem` and `key.pem` in `certs/`):
 `HTTPS_MODE=certificate ./install.sh ai.corp.internal`. Behind your own reverse proxy, see
@@ -63,12 +65,13 @@ After changing `.env`: `docker compose up -d`.
 ## Upgrade
 
 ```bash
-docker compose pull
-docker compose up -d
+./backup.sh
+curl -fsSL https://github.com/carellihoula/enterprise-ai-agent-platform/releases/latest/download/get.sh | bash
 ```
 
-The backend applies database migrations on start. To control upgrades, set
-`PLATFORM_VERSION` to a release (for example `1.0.0`) instead of `latest`.
+The installer downloads the new release, sets `PLATFORM_VERSION` in `.env` and restarts; `.env`,
+certificates and backups are kept. The backend applies database migrations on start. Without the
+installer: change `PLATFORM_VERSION` in `.env`, then `docker compose pull && docker compose up -d`.
 
 ## Backup and restore
 

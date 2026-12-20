@@ -55,12 +55,11 @@ platform on its own infrastructure, with its own models, keys and data.
 **Self-hosted (main edition).** Install it on a company server; data and keys stay inside:
 
 ```bash
-git clone https://github.com/carellihoula/enterprise-ai-agent-platform.git
-cd enterprise-ai-agent-platform/deploy/self-hosted
-./install.sh ai.example.com
+curl -fsSL https://github.com/carellihoula/enterprise-ai-agent-platform/releases/latest/download/get.sh | bash
 ```
 
-Then open the address shown and create the administrator account. See the
+It asks for the address, the HTTPS mode and the database (included, or your own PostgreSQL),
+then starts everything. Open the address shown and create the administrator account. See the
 [self-hosted guide](docs/self-hosted.md) for requirements, configuration, upgrades and backups.
 
 **Hosted version.** A hosted instance for individuals and small teams, mainly to discover the

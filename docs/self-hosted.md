@@ -15,18 +15,38 @@ The files live in [`deploy/self-hosted/`](../deploy/self-hosted/); its
 
 ## Install
 
+One command, on the server (from version 0.2.0):
+
 ```bash
-git clone https://github.com/carellihoula/enterprise-ai-agent-platform.git
-cd enterprise-ai-agent-platform/deploy/self-hosted
-./install.sh ai.example.com
+curl -fsSL https://github.com/carellihoula/enterprise-ai-agent-platform/releases/latest/download/get.sh | bash
 ```
 
-`install.sh`:
+It downloads the release bundle (`docker-compose.yml`, `Caddyfile`, scripts), checks its SHA-256,
+unpacks it into `/opt/ai-platform` (or `~/ai-platform` without write access to `/opt`; set
+`AI_PLATFORM_DIR` to choose), then runs `install.sh`, which asks three questions:
 
-1. creates `.env` from `.env.example` with a random `SECRET_KEY` and database password;
-2. downloads the platform images (`SKIP_PULL=1 ./install.sh ...` uses images already on the
-   server, for an offline install from `docker load`);
-3. starts the stack and waits until the backend is healthy.
+1. **Address**: a domain name such as `ai.example.com`, or `localhost` to try it;
+2. **HTTPS**: Let's Encrypt (public domain), your company's certificate, or the platform's own
+   authority (tests). See [HTTPS and networks](#https-and-networks);
+3. **Database**: the included PostgreSQL, or your own server. For your own, it asks host, port,
+   database, user and password, then tests the connection with the
+   [doctor](#troubleshooting) before starting, and asks again if something is wrong.
+
+`install.sh` then creates `.env` with a random `SECRET_KEY` and database password, downloads the
+images, starts the stack and waits until the backend is healthy.
+
+Unattended install: give the answers in advance, no question is asked without a terminal:
+
+```bash
+curl -fsSL https://github.com/carellihoula/enterprise-ai-agent-platform/releases/latest/download/get.sh | HTTPS_MODE=auto bash -s -- ai.example.com
+curl -fsSL https://github.com/carellihoula/enterprise-ai-agent-platform/releases/latest/download/get.sh \
+  | DATABASE_URL='postgresql+psycopg://ai_platform:PASSWORD@db.internal:5432/ai_platform' bash -s -- ai.example.com
+```
+
+A specific release: `AI_PLATFORM_VERSION=0.2.0`. Without internet access on the server, copy the
+release bundle (`ai-platform-<version>.tar.gz` on the releases page) and the images
+(`docker save` / `docker load`), unpack it and run `SKIP_PULL=1 ./install.sh ai.example.com`.
+From a clone of the repository, `deploy/self-hosted/install.sh` works the same way.
 
 Open the address it prints. The first page creates the **administrator account** and the
 **organization**. It is shown once: afterwards people join on invitation.
@@ -238,16 +258,19 @@ host. Enable them only if you accept that trade-off; see [tools and MCP](tools-a
 
 ## Upgrade
 
+Back up first, then run the installer again: it downloads the new release, sets
+`PLATFORM_VERSION` in `.env` and restarts. `.env`, certificates and backups are kept.
+
 ```bash
-cd deploy/self-hosted
-./backup.sh
-docker compose pull
-docker compose up -d
+/opt/ai-platform/backup.sh
+curl -fsSL https://github.com/carellihoula/enterprise-ai-agent-platform/releases/latest/download/get.sh | bash
 ```
 
 The backend upgrades the database on start (`docker compose logs backend` shows
-"Schema upgraded"). Read the release notes first: they list anything to do by hand. With a pinned
-`PLATFORM_VERSION`, change it in `.env` before pulling.
+"Schema upgraded"). Read the release notes first: they list anything to do by hand.
+
+Without the installer (a clone, or an offline server): change `PLATFORM_VERSION` in `.env`, then
+`docker compose pull && docker compose up -d`.
 
 ## Backup and restore
 
